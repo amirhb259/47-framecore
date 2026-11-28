@@ -70,6 +70,51 @@ public class ExperimentDecisionTests
         Assert.Equal(ExperimentOutcome.Kept, ExperimentDecision.Evaluate(Sched(1000, 100), Sched(850, 100), Sched(990, 100)).Outcome);
     }
 
+    // Pins the scheduler fallback exactly as documented in README.md ("Ersatzregel ohne FPS-Daten").
+    [Theory]
+    [InlineData(900.0, 105.0, ExperimentOutcome.Running)]   // p99 −10 %, preemptions +5 % → rule 1 at the boundary
+    [InlineData(900.0, 106.0, ExperimentOutcome.Reverted)]  // p99 −10 %, preemptions +6 % → too much regression
+    [InlineData(910.0, 100.0, ExperimentOutcome.Reverted)]  // p99 −9 % → below the 10 % threshold
+    [InlineData(1050.0, 90.0, ExperimentOutcome.Running)]   // preemptions −10 %, p99 +5 % → rule 2 at the boundary
+    [InlineData(1060.0, 90.0, ExperimentOutcome.Reverted)]  // preemptions −10 %, p99 +6 % → too much regression
+    [InlineData(1000.0, 91.0, ExperimentOutcome.Reverted)]  // preemptions −9 % → below the 10 % threshold
+    public void Scheduler_fallback_thresholds_match_documentation(double trialP99, double trialPreemptions, ExperimentOutcome expected)
+    {
+        Assert.Equal(expected, ExperimentDecision.Evaluate(Sched(1000, 100), Sched(trialP99, trialPreemptions)).Outcome);
+    }
+
+    [Fact]
+    public void Scheduler_fallback_requires_control_fallback_and_foreground()
+    {
+        // Control keeps more than half of the trial's gain → drift, not kept.
+        Assert.Equal(ExperimentOutcome.Inconclusive,
+            ExperimentDecision.Evaluate(Sched(1000, 100), Sched(850, 100), Sched(900, 100)).Outcome);
+        // Game in the background → window does not count.
+        Assert.Equal(ExperimentOutcome.Inconclusive,
+            ExperimentDecision.Evaluate(Sched(1000, 100), Sched(850, 100, fg: false)).Outcome);
+    }
+
+    [Fact]
+    public void Frame_data_takes_precedence_over_scheduler_metrics()
+    {
+        // Scheduler metrics improve by 20 %, but FPS/1 % low do not → frame rule decides → reverted.
+        var baseline = new MeasurementWindow(15, true, 1500, 100, 70, 30, 1.0, 1000, 100);
+        var trial = new MeasurementWindow(15, true, 1500, 100, 70, 30, 1.0, 800, 80);
+        Assert.Equal(ExperimentOutcome.Reverted, ExperimentDecision.Evaluate(baseline, trial).Outcome);
+    }
+
+    [Fact]
+    public void Documented_thresholds_match_constants()
+    {
+        // README.md, section "Adaptive Core Engine", quotes these numbers.
+        Assert.Equal(2, ExperimentDecision.KeepFpsGainPercent);
+        Assert.Equal(4, ExperimentDecision.KeepLowGainPercent);
+        Assert.Equal(1, ExperimentDecision.MaxRegressionPercent);
+        Assert.Equal(10, ExperimentDecision.KeepSchedulerGainPercent);
+        Assert.Equal(5, ExperimentDecision.MaxSchedulerRegressionPercent);
+        Assert.Equal(250, ExperimentDecision.StallFrameTimeMs);
+    }
+
     [Fact]
     public void Validate_reports_only_invalid_windows()
     {

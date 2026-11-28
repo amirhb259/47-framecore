@@ -348,6 +348,18 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     private string _gameAdapterText = Dash;
     public string GameAdapterText { get => _gameAdapterText; private set => SetField(ref _gameAdapterText, value); }
 
+    /// <summary>Adapter currently shown in <see cref="GameAdapterText"/> (UI thread only).</summary>
+    private GpuAdapter? _shownGameAdapter;
+
+    /// <summary>Header text for the GPU that renders the game ("(iGPU!)" marks an integrated GPU).</summary>
+    public static string FormatGameAdapter(GpuAdapter? adapter) =>
+        adapter is null ? "unbekannt" : adapter.IsIntegrated ? adapter.Name + "  (iGPU!)" : adapter.Name;
+
+    /// <summary>Status line once the boost runs – only claims optimisation when adaptive experiments are enabled.</summary>
+    public static string BoostActiveStatus(bool adaptiveEnabled) => adaptiveEnabled
+        ? "Boost aktiv – die Adaptive Core Engine misst und übernimmt Optimierungen nur bei messbarem Vorteil."
+        : "Boost aktiv – nur Messung und Anzeige: Adaptive Experimente sind deaktiviert (EnableAdaptive = false).";
+
     private string _sessionElapsedText = "00:00:00";
     public string SessionElapsedText { get => _sessionElapsedText; private set => SetField(ref _sessionElapsedText, value); }
 
@@ -483,22 +495,47 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         ShowToast($"Update auf {AppInfo.DisplayVersion} installiert", message, isError: false);
     }
 
-    /// <summary>Called after a failed update that was rolled back (<c>--update-failed "&lt;reason&gt;"</c>). Thread-safe.</summary>
-    public void NotifyUpdateFailed(string reason)
+    /// <summary>
+    /// Called after a failed update (<c>--update-failed "&lt;reason&gt;"</c>). Thread-safe. Whether the rollback itself
+    /// failed is taken from the reason text (the update helper appends <see cref="RollbackFailedMarker"/>).
+    /// </summary>
+    public void NotifyUpdateFailed(string reason) => NotifyUpdateFailed(reason, IndicatesRollbackFailure(reason));
+
+    /// <summary>
+    /// Called after a failed update. <paramref name="rollbackFailed"/> = the update helper could not restore the previous
+    /// version completely (exit code <c>ExitRollbackFailed</c>); the running build may then be a partial new installation,
+    /// so nothing is claimed about which version runs. Thread-safe.
+    /// </summary>
+    public void NotifyUpdateFailed(string reason, bool rollbackFailed)
     {
         if (!_dispatcher.CheckAccess())
         {
-            Post(() => NotifyUpdateFailed(reason));
+            Post(() => NotifyUpdateFailed(reason, rollbackFailed));
             return;
         }
         if (IsShutdown) return;
+        rollbackFailed |= IndicatesRollbackFailure(reason);
         string why = string.IsNullOrWhiteSpace(reason) ? "unbekannter Fehler" : reason.Trim();
-        string message = $"Das Update konnte nicht installiert werden ({why}). {AppInfo.DisplayVersion} wurde wiederhergestellt " +
-                         "und läuft unverändert weiter.";
-        AddLog("Update fehlgeschlagen: " + why);
-        Log.Warn(Src, "Update fehlgeschlagen und zurückgerollt: " + why);
-        ShowToast("Update fehlgeschlagen", message, isError: true);
+        string message = UpdateFailedMessage(why, rollbackFailed, AppInfo.DisplayVersion);
+        AddLog((rollbackFailed ? "Update fehlgeschlagen, Wiederherstellung unvollständig: " : "Update fehlgeschlagen: ") + why);
+        if (rollbackFailed) Log.Error(Src, "Update fehlgeschlagen und Wiederherstellung unvollständig: " + why);
+        else Log.Warn(Src, "Update fehlgeschlagen und zurückgerollt: " + why);
+        ShowToast(rollbackFailed ? "Update fehlgeschlagen – Wiederherstellung unvollständig" : "Update fehlgeschlagen",
+            message, isError: true);
     }
+
+    /// <summary>Text the update helper appends to the failure reason when restoring the backup failed.</summary>
+    public const string RollbackFailedMarker = "Wiederherstellung fehl";
+
+    /// <summary>True when the failure reason reports that the rollback itself failed.</summary>
+    public static bool IndicatesRollbackFailure(string? reason) =>
+        !string.IsNullOrEmpty(reason) && reason.Contains(RollbackFailedMarker, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Toast text after a failed update. Claims the previous version runs unchanged only after a complete rollback.</summary>
+    public static string UpdateFailedMessage(string why, bool rollbackFailed, string runningVersion) => rollbackFailed
+        ? $"Das Update konnte nicht installiert werden ({why}). Die vorherige Version konnte nicht vollständig " +
+          "wiederhergestellt werden – bitte das Setup von 47 ZENKAI BOOSTER erneut ausführen. Details stehen im Log-Ordner."
+        : $"Das Update konnte nicht installiert werden ({why}). Die bisherige Version {runningVersion} läuft unverändert weiter.";
 
     private void OnUpdatePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -892,6 +929,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         ResetMetrics();
         _boostStartedUtc = DateTime.UtcNow;
         SessionElapsedText = "00:00:00";
+        _shownGameAdapter = null;
         GameAdapterText = "wird ermittelt …";
         State = AppState.Boosting;
         StatusText = "Boost wird gestartet …";
@@ -929,10 +967,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
                 return;
             }
 
-            var adapter = session.GameAdapter;
-            GameAdapterText = adapter is null ? "unbekannt"
-                : adapter.IsIntegrated ? adapter.Name + "  (iGPU!)" : adapter.Name;
-            StatusText = "Boost aktiv – die Adaptive Core Engine misst und optimiert nanos world.";
+            // The session keeps probing the render GPU while it is unknown (loading screen); OnUiTick follows up.
+            _shownGameAdapter = session.GameAdapter;
+            GameAdapterText = FormatGameAdapter(_shownGameAdapter);
+            StatusText = BoostActiveStatus(_cfg.EnableAdaptive);
             AddLog("Boost aktiv.");
             UpdateOverlayVisibility();
         }
@@ -1166,6 +1204,14 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             _lastAdaptiveApplyUtc = now;
             Adaptive = Volatile.Read(ref _pendingAdaptive);
             _adaptivePanelStale = true;
+        }
+
+        // 2b. render GPU: unknown at boost start (e.g. loading screen) → the session keeps probing; show it once found
+        if (_shownGameAdapter is null && GameAdapterText == FormatGameAdapter(null) &&
+            _session?.GameAdapter is { } foundAdapter)
+        {
+            _shownGameAdapter = foundAdapter;
+            GameAdapterText = FormatGameAdapter(foundAdapter);
         }
 
         // 3. dashboard bindings at a rate that matches what the user can see
@@ -1404,6 +1450,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         GameImagePath = "";
         Findings.Clear();
         FindingsSummary = "";
+        _shownGameAdapter = null;
         GameAdapterText = Dash;
         RefreshCommands();
     }

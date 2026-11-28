@@ -157,6 +157,41 @@ public sealed class AdaptiveCoreViewModel : ObservableObject
     private bool _hasActiveOptimizations;
     public bool HasActiveOptimizations { get => _hasActiveOptimizations; private set => SetField(ref _hasActiveOptimizations, value); }
 
+    // ---- empty-state texts (they must describe what was actually measured/decided in the current mode)
+    public const string ExperimentsEmptyEnabled =
+        "Jede Optimierung wird einzeln gemessen: Basislinie → Änderung → Kontrolle. Behalten wird nur, was messbar mehr FPS " +
+        "oder bessere 1 % Lows bringt – ohne Frame-Daten nur, was Ready-Latenz oder Verdrängungen der Spiel-Threads " +
+        "um mindestens 10 % senkt.";
+    public const string ExperimentsEmptyDisabled =
+        "Adaptive Experimente sind in der Konfiguration deaktiviert (EnableAdaptive = false) – es wird nichts getestet " +
+        "oder übernommen, die Kernel-Analyse läuft nur zur Anzeige.";
+    public const string ActiveOptimizationsEmptyEnabled =
+        "Keine – bisher hat keine Änderung einen messbaren Vorteil gebracht oder die Basislinie läuft noch.";
+    public const string ActiveOptimizationsEmptyDisabled = "Keine – Adaptive Experimente sind deaktiviert.";
+    public const string ContendersMeasuredNone = "Keine nennenswerte Konkurrenz um die Spiel-Kerne gemessen.";
+    public const string ContendersNoWindow = "Noch kein Analysefenster abgeschlossen – noch keine Kernel-Daten.";
+    public const string ContendersUnavailable = "Keine Kernel-Daten (Kernel-Analyse nicht verfügbar) – Konkurrenz nicht messbar.";
+    public const string DriversMeasuredNone = "Im letzten Messfenster wurde keine DPC/ISR-Last erfasst.";
+    public const string DriversNoWindow = "Noch kein Analysefenster abgeschlossen – noch keine Treiberdaten.";
+    public const string DriversUnavailable = "Keine Kernel-Daten (Kernel-Analyse nicht verfügbar) – Treiberlatenz nicht messbar.";
+
+    /// <summary>Shown while no experiment is listed; names both keep criteria (frames, scheduler fallback).</summary>
+    public string ExperimentsEmptyText => IsEnabledByConfig ? ExperimentsEmptyEnabled : ExperimentsEmptyDisabled;
+
+    /// <summary>Shown while no optimization is active.</summary>
+    public string ActiveOptimizationsEmptyText => IsEnabledByConfig ? ActiveOptimizationsEmptyEnabled : ActiveOptimizationsEmptyDisabled;
+
+    private string _contendersEmptyText = ContendersNoWindow;
+    /// <summary>
+    /// Shown while no contender is listed. Only a completed, valid analysis window may claim "no contention measured";
+    /// without kernel data (no window yet, or kernel ETW unavailable) the text says so.
+    /// </summary>
+    public string ContendersEmptyText { get => _contendersEmptyText; private set => SetField(ref _contendersEmptyText, value); }
+
+    private string _driversEmptyText = DriversNoWindow;
+    /// <summary>Shown while no driver is listed (same rules as <see cref="ContendersEmptyText"/>).</summary>
+    public string DriversEmptyText { get => _driversEmptyText; private set => SetField(ref _driversEmptyText, value); }
+
     // ================================================================== update
     public void Apply(AdaptiveCoreStatus? s)
     {
@@ -215,6 +250,8 @@ public sealed class AdaptiveCoreViewModel : ObservableObject
             IsSchedulerAvailable = false;
             HasSchedulerError = false;
             SchedulerNote = "Noch kein Analysefenster abgeschlossen.";
+            ContendersEmptyText = ContendersNoWindow;
+            DriversEmptyText = DriversNoWindow;
             ClearSchedulerValues();
             return;
         }
@@ -225,12 +262,16 @@ public sealed class AdaptiveCoreViewModel : ObservableObject
             SchedulerNote = string.IsNullOrWhiteSpace(st.Error)
                 ? "Kernel-Analyse nicht verfügbar."
                 : "Kernel-Analyse nicht verfügbar: " + st.Error!.Trim();
+            ContendersEmptyText = ContendersUnavailable;
+            DriversEmptyText = DriversUnavailable;
             ClearSchedulerValues();
             return;
         }
 
         IsSchedulerAvailable = true;
         HasSchedulerError = false;
+        ContendersEmptyText = ContendersMeasuredNone;
+        DriversEmptyText = DriversMeasuredNone;
         SchedulerNote = $"Kernel-ETW · Messfenster {Num(st.WindowSeconds, "0.#")} s · " +
                         st.TimeUtc.ToLocalTime().ToString("HH:mm:ss", De);
         ReadyP50Text = Micro(st.ReadyLatencyP50Us);

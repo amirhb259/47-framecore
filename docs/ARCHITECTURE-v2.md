@@ -166,7 +166,8 @@ session end like everything else.
   gradients, text #F4F4F6 / secondary #9A9AA6, ok #2BD67B, warn #FFB020. Font Segoe UI Variable; numbers Bahnschrift.
   Restrained: red as accent, not everywhere.
 - Keep all v1 flows/states (Searching / Ready with preflight + START / Boosting dashboard / Restoring / Error), the
-  warning dialog with the exact German text, overlay window, Ctrl+O.
+  warning dialog with the exact German text, overlay window, Ctrl+O (a window key binding of the booster window, not a
+  global hotkey – it does nothing while the game has focus).
 - Animated background: reuse/retint `UI/AuroraBackground.cs` (opaque bitmap, ≤ 12 fps) + particles (≤ 40) — must stop when
   minimized / not visible / game in foreground. Smooth transitions between states (fade/slide, ≤ 300 ms).
 - Title bar right: **animated update icon** (circular arrows; spins while `Update.IsBusy`, red pulsing dot when
@@ -235,9 +236,9 @@ session end like everything else.
 - **Elevated writes in the data dir – `Core/DataDirGuard.cs`**: `Pin(dir)` opens each folder from the data dir down without
   following reparse points, checks final paths and holds the handles without FILE_SHARE_DELETE; `OpenWrite`/
   `OpenAppendHandle` refuse reparse points and hard links. Used by FileLogger, ChangeJournal, GpuPreferenceStore,
-  KernelSchedulerMonitor, CsvSessionLogger, App startup folder creation and "Ordner öffnen". Active only when elevated;
-  a failed check refuses the operation. (`BoosterConfig.Save`/`AppPaths.EnsureCreated` in Contracts.cs are not yet routed
-  through it.)
+  KernelSchedulerMonitor, CsvSessionLogger, App startup folder creation, "Ordner öffnen", `AppPaths.EnsureCreated`
+  (pins DataDir/LogDir/SessionDir) and `BoosterConfig.Save` (pins DataDir, temp file via `OpenWrite`). Active only when
+  elevated; a failed check refuses the operation.
 - **Restore mutex**: `Global\47ZenkaiBooster.Restore.<UserSID>` (fallback `Local\…<SID>`), created with a DACL for SYSTEM,
   Administrators and the user; an existing object is used only if its owner is one of those. If neither name is usable the
   restore runs without the cross-process lock.

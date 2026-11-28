@@ -1071,7 +1071,7 @@
                                                        HorizontalAlignment="Right" />
                                         </Grid>
                                         <TextBlock Grid.Row="1" Style="{StaticResource T.Caption}" TextWrapping="Wrap" Margin="0,0,6,0"
-                                                   Text="Keine nennenswerte Konkurrenz um die Spiel-Kerne gemessen."
+                                                   Text="{Binding ContendersEmptyText}"
                                                    Visibility="{Binding HasContenders, Converter={StaticResource BoolToVisInv}}" />
                                         <ScrollViewer Grid.Row="1" Style="{StaticResource SV.Slim}">
                                             <ItemsControl ItemsSource="{Binding Contenders}" Focusable="False" Margin="0,0,4,0">
@@ -1118,7 +1118,7 @@
                                             <TextBlock Text="max. DPC / ISR" Style="{StaticResource T.Caption}" FontSize="10.5" HorizontalAlignment="Right" />
                                         </Grid>
                                         <TextBlock Grid.Row="1" Style="{StaticResource T.Caption}" TextWrapping="Wrap" Margin="0,0,6,0"
-                                                   Text="Noch keine Treiberdaten im Messfenster."
+                                                   Text="{Binding DriversEmptyText}"
                                                    Visibility="{Binding HasDrivers, Converter={StaticResource BoolToVisInv}}" />
                                         <ScrollViewer Grid.Row="1" Style="{StaticResource SV.Slim}">
                                             <ItemsControl ItemsSource="{Binding Drivers}" Focusable="False" Margin="0,0,4,0">
@@ -1174,7 +1174,7 @@
                                             <TextBlock Text="{Binding SummaryText}" Style="{StaticResource T.Caption}" FontSize="10.5" HorizontalAlignment="Right" />
                                         </Grid>
                                         <TextBlock Grid.Row="1" Style="{StaticResource T.Caption}" TextWrapping="Wrap" Margin="0,0,6,0"
-                                                   Text="Jede Optimierung wird einzeln gemessen: Basislinie → Änderung → Kontrolle. Behalten wird nur, was messbar mehr FPS oder bessere 1 % Lows bringt."
+                                                   Text="{Binding ExperimentsEmptyText, Mode=OneTime}"
                                                    Visibility="{Binding HasExperiments, Converter={StaticResource BoolToVisInv}}" />
                                         <ScrollViewer Grid.Row="1" Style="{StaticResource SV.Slim}">
                                             <ItemsControl ItemsSource="{Binding Experiments}" Focusable="False" Margin="0,0,4,0">
@@ -1224,7 +1224,7 @@
                                         </Grid.RowDefinitions>
                                         <TextBlock Text="AKTIVE OPTIMIERUNGEN" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
                                         <TextBlock Grid.Row="1" Style="{StaticResource T.Caption}" TextWrapping="Wrap" Margin="0,0,6,0"
-                                                   Text="Keine – bisher hat keine Änderung einen messbaren Vorteil gebracht oder die Basislinie läuft noch."
+                                                   Text="{Binding ActiveOptimizationsEmptyText, Mode=OneTime}"
                                                    Visibility="{Binding HasActiveOptimizations, Converter={StaticResource BoolToVisInv}}" />
                                         <ScrollViewer Grid.Row="1" Style="{StaticResource SV.Slim}">
                                             <ItemsControl ItemsSource="{Binding ActiveOptimizations}" Focusable="False" Margin="0,0,4,0">

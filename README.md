@@ -8,7 +8,8 @@ Adaptiver Leistungs-Booster für **nanos world / Zenkai RP** (Unreal Engine 5) u
 Ryzen 7 7800X3D + Radeon RX 9070 XT, funktioniert aber auf jedem x64-System.
 
 Statt pauschaler „Tweaks“ **misst** der Booster, was dein Spiel tatsächlich bremst, probiert gezielte Gegenmaßnahmen aus
-und behält nur, was nachweislich mehr FPS oder bessere 1 % Lows bringt. Jede Änderung wird vorab protokolliert und
+und behält nur, was nachweislich mehr FPS oder bessere 1 % Lows bringt (ohne FPS-Messung: messbar weniger
+Scheduler-Wartezeit bzw. Verdrängung der Spiel-Threads, siehe unten). Jede Änderung wird vorab protokolliert und
 zuverlässig zurückgesetzt – auch nach einem Absturz.
 
 ---
@@ -55,7 +56,8 @@ aber nicht selbst – lade dann einfach die neue ZIP herunter.
    Energieplan, Radeon Chill / FPS-Limit im Treiber. Kritisches lässt sich per Klick beheben.
 3. **START** → Warnhinweis bestätigen → UAC → die App startet mit Adminrechten neu und beginnt den Boost.
 4. Im Dashboard siehst du live FPS, Frametimes, 1 %/0,1 % Lows, CPU/GPU-Last, Temperaturen, die Engpass-Analyse und
-   die Arbeit der **Adaptive Core Engine**. Overlay im Spiel: `Strg+O`.
+   die Arbeit der **Adaptive Core Engine**. FPS-Overlay im Spiel ein/aus: Schalter im Dashboard oder `Strg+O` im
+   Booster-Fenster (kein globaler Hotkey – solange das Spiel den Fokus hat, kommt `Strg+O` beim Spiel an).
 5. Spiel beenden oder **BOOST BEENDEN & WIEDERHERSTELLEN** → alles wird zurückgesetzt.
 
 ### Adaptive Core Engine
@@ -67,6 +69,13 @@ aber nicht selbst – lade dann einfach die neue ZIP herunter.
   Kontrolle. Behalten wird nur, wenn **Ø FPS ≥ +2 %** (1 % Low nicht schlechter als −1 %) oder **1 % Low ≥ +4 %**
   (Ø FPS nicht schlechter als −1 %) und die Kontrollmessung ohne Maßnahme wieder auf das Ausgangsniveau fällt. Messungen
   mit Ladebildschirm, Rucklern über 250 ms, zu wenig Frames oder Spiel im Hintergrund zählen nicht.
+- **Ersatzregel ohne FPS-Daten:** Liefert die Frame-Messung keine Werte, entscheidet die Engine (nur wenn die
+  Kernel-ETW-Messung verfügbar ist) anhand der Scheduler-Messwerte der Spiel-Threads – gleicher A/B/A-Ablauf, niedriger
+  ist besser.
+  Behalten wird nur, wenn die **Ready-Latenz p99 ≥ 10 % sinkt** (Verdrängungen durch andere Prozesse höchstens +5 %)
+  oder die **Verdrängungen ≥ 10 % sinken** (Ready-Latenz p99 höchstens +5 %) und die Kontrollmessung wieder zum
+  Ausgangsniveau zurückfällt. Messungen mit Spiel im Hintergrund zählen auch hier nicht. Diese Regel belegt weniger
+  Wartezeit des Spiels auf die CPU, aber keinen direkten FPS-Gewinn.
 - **Maßnahmen:** Energieplan Höchstleistung, Spielpriorität „Höher als normal“, High-QoS für das Spiel, EcoQoS +
   niedrigere Priorität für konkurrierende Hintergrundprozesse (`DeprioritizeBackgroundProcesses`, Standard an),
   Hintergrundprozesse per CPU Sets auf wenige Kerne begrenzen (nur mit `UseCpuSetsForBackground`, Standard aus).

@@ -307,7 +307,7 @@ public static class Watchdog
 
             try
             {
-                return RestoreAfterParentExit(parentPid, journal, handlerFactory);
+                return RestoreAfterParentExit(parentPid, parentStartTime, journal, handlerFactory);
             }
             finally
             {
@@ -331,9 +331,10 @@ public static class Watchdog
         }
     }
 
-    private static int RestoreAfterParentExit(int parentPid, IChangeJournal journal, Func<IEnumerable<IRestoreHandler>> handlerFactory)
+    private static int RestoreAfterParentExit(int parentPid, long parentStartTime, IChangeJournal journal,
+        Func<IEnumerable<IRestoreHandler>> handlerFactory)
     {
-        var scoped = new ParentScopedJournal(journal, parentPid);
+        var scoped = new ParentScopedJournal(journal, parentPid, parentStartTime);
         scoped.Reload();
         if (!scoped.HasPendingEntries)
         {
@@ -588,36 +589,46 @@ public static class Watchdog
     }
 
     /// <summary>
+    /// True when the watchdog of the dead parent (<paramref name="parentPid"/>, creation time
+    /// <paramref name="parentStartTime"/>, 0 = unknown) may revert <paramref name="entry"/>. An entry is the parent's only
+    /// when pid AND creation time match: a new instance that got the recycled pid records its own (later) creation time
+    /// and its live changes must never be reverted. Every other entry is included only when its owner is provably no
+    /// longer running (or when it carries no owner information).
+    /// </summary>
+    internal static bool IsRestorableAfterParentExit(JournalEntry? entry, int parentPid, long parentStartTime)
+    {
+        if (entry == null) return false;
+        if (!ChangeJournal.TryGetOwner(entry, out int ownerPid, out long ownerStart)) return true;
+        if (ownerPid == parentPid && (parentStartTime == 0 || ownerStart == parentStartTime)) return true;
+        return !ProcessIdentity.IsSameProcess(ownerPid, ownerStart); // owner dead → ours to restore
+    }
+
+    /// <summary>
     /// Journal view that hides entries owned by another process that is still alive (e.g. a new app instance that
-    /// started boosting right after the parent died) – the watchdog must only revert the parent's (dead) changes.
-    /// Entries without owner information are included.
+    /// started boosting right after the parent died, possibly under the parent's recycled pid) – the watchdog must only
+    /// revert the parent's (dead) changes. Entries without owner information are included.
     /// </summary>
     private sealed class ParentScopedJournal : IChangeJournal
     {
         private readonly IChangeJournal _inner;
         private readonly int _parentPid;
+        private readonly long _parentStartTime;
 
-        public ParentScopedJournal(IChangeJournal inner, int parentPid)
+        public ParentScopedJournal(IChangeJournal inner, int parentPid, long parentStartTime)
         {
             _inner = inner;
             _parentPid = parentPid;
+            _parentStartTime = parentStartTime;
         }
 
         public string FilePath => _inner.FilePath;
-        public IReadOnlyList<JournalEntry> Entries => _inner.Entries.Where(Include).ToList();
+        public IReadOnlyList<JournalEntry> Entries =>
+            _inner.Entries.Where(e => IsRestorableAfterParentExit(e, _parentPid, _parentStartTime)).ToList();
         public bool HasPendingEntries => Entries.Count > 0;
         public JournalEntry Record(string kind, string description, IDictionary<string, string> data) =>
             _inner.Record(kind, description, data);
         public void Remove(string entryId) => _inner.Remove(entryId);
         public void Reload() => _inner.Reload();
-
-        private bool Include(JournalEntry entry)
-        {
-            if (entry == null) return false;
-            if (!ChangeJournal.TryGetOwner(entry, out int ownerPid, out long ownerStart)) return true;
-            if (ownerPid == _parentPid || ownerPid == Environment.ProcessId) return true;
-            return !ProcessIdentity.IsSameProcess(ownerPid, ownerStart); // owner dead → ours to restore
-        }
     }
 
     private static class WatchdogNative
