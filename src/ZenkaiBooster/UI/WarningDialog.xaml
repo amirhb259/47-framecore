@@ -13,6 +13,8 @@
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
         Language="de-DE"
+        Typography.NumeralAlignment="Tabular"
+        TextOptions.TextFormattingMode="Ideal"
         FontFamily="{StaticResource F.UI}"
         Foreground="{StaticResource B.Text}">
     <!-- outer margin leaves room for the soft shadow -->
@@ -38,8 +40,8 @@
                 </Grid.ColumnDefinitions>
                 <!-- warning icon -->
                 <Grid Width="52" Height="52" VerticalAlignment="Top">
-                    <Ellipse Fill="#1FE10600" />
-                    <Ellipse Margin="4" Stroke="#66E10600" StrokeThickness="1" />
+                    <Ellipse Fill="#1FFF2038" />
+                    <Ellipse Margin="4" Stroke="#66FF2038" StrokeThickness="1" />
                     <Path Data="M 26,13 L 39,37 L 13,37 Z" Fill="{StaticResource B.Accent}" StrokeLineJoin="Round"
                           Stroke="{StaticResource B.Accent}" StrokeThickness="3" Effect="{StaticResource E.RedGlow}" />
                     <Path Data="M 26,21 L 26,29" Stroke="{StaticResource B.OnAccent}" StrokeThickness="3" StrokeStartLineCap="Round"
@@ -47,7 +49,7 @@
                     <Ellipse Width="3.4" Height="3.4" Fill="{StaticResource B.OnAccent}" Margin="0,15,0,0" />
                 </Grid>
                 <StackPanel Grid.Column="1" Margin="18,2,0,0">
-                    <TextBlock Text="ACHTUNG – SYSTEMEINGRIFF" FontFamily="{StaticResource F.Number}" FontSize="22"
+                    <TextBlock Text="ACHTUNG – SYSTEMEINGRIFF" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="22"
                                Foreground="{StaticResource B.Text}" />
                     <TextBlock Text="Bitte lies die folgenden Hinweise sorgfältig." Style="{StaticResource T.Dim}" Margin="0,2,0,0" />
                 </StackPanel>

@@ -24,13 +24,13 @@ internal sealed class UpdateHelperWindow : Window
         ShowInTaskbar = true;
         Topmost = true;
         Background = Brush(0x0E, 0x0E, 0x12);
-        BorderBrush = Brush(0xE1, 0x06, 0x00);
+        BorderBrush = Brush(0xFF, 0x20, 0x38);
         BorderThickness = new Thickness(1);
 
         var title = new TextBlock
         {
             Text = $"47 ZENKAI BOOSTER wird auf {targetVersion} aktualisiert",
-            Foreground = Brush(0xF4, 0xF4, 0xF6),
+            Foreground = Brush(0xF4, 0xF4, 0xF5),
             FontSize = 15,
             FontWeight = FontWeights.SemiBold,
             TextWrapping = TextWrapping.Wrap
@@ -38,7 +38,7 @@ internal sealed class UpdateHelperWindow : Window
         _status = new TextBlock
         {
             Text = "Update wird vorbereitet …",
-            Foreground = Brush(0x9A, 0x9A, 0xA6),
+            Foreground = Brush(0xA1, 0xA1, 0xAA),
             FontSize = 12.5,
             Margin = new Thickness(0, 8, 0, 14),
             TextWrapping = TextWrapping.Wrap
@@ -47,7 +47,7 @@ internal sealed class UpdateHelperWindow : Window
         {
             IsIndeterminate = true,
             Height = 4,
-            Foreground = Brush(0xE1, 0x06, 0x00),
+            Foreground = Brush(0xFF, 0x20, 0x38),
             Background = Brush(0x1C, 0x1C, 0x22),
             BorderThickness = new Thickness(0)
         };

@@ -51,9 +51,10 @@ public sealed class FrameTimeGraph : FrameworkElement
 
     private static readonly Pen GridPen = FrozenPen(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF), 1, dashed: false);
     private static readonly Pen GuidePen = FrozenPen(Color.FromArgb(0x30, 0xD6, 0xD6, 0xDE), 1, dashed: true);
-    private static readonly Brush LabelBrush = Palette.Frozen(Color.FromArgb(0x90, 0x9A, 0x9A, 0xA6));
-    private static readonly Brush EmptyBrush = Palette.Frozen(Color.FromArgb(0xB0, 0x9A, 0x9A, 0xA6));
-    private static readonly Typeface LabelFace = new(new FontFamily("Bahnschrift, Segoe UI"), FontStyles.Normal,
+    private static readonly Brush LabelBrush = Palette.Frozen(Color.FromArgb(0x90, 0xA1, 0xA1, 0xAA));
+    private static readonly Brush LabelBackdrop = Palette.Frozen(Color.FromArgb(0xD8, 0x11, 0x11, 0x14));
+    private static readonly Brush EmptyBrush = Palette.Frozen(Color.FromArgb(0xB0, 0xA1, 0xA1, 0xAA));
+    private static readonly Typeface LabelFace = new(new FontFamily("Segoe UI Variable Text, Segoe UI"), FontStyles.Normal,
         FontWeights.Normal, FontStretches.Normal);
 
     private Pen _linePen = null!;
@@ -145,6 +146,7 @@ public sealed class FrameTimeGraph : FrameworkElement
 
         // Guides for common refresh targets inside the scale (skip ones whose labels would overlap)
         var usedGuideY = new List<double>(Guides.Length);
+        var guideLabels = new List<(FormattedText Text, double Y)>(Guides.Length);
         foreach (var (ms, label) in Guides)
         {
             if (ms >= scale * 0.97 || ms <= scale * 0.06) continue;
@@ -152,8 +154,7 @@ public sealed class FrameTimeGraph : FrameworkElement
             if (usedGuideY.Any(u => Math.Abs(u - y) < 16)) continue;
             usedGuideY.Add(y);
             dc.DrawLine(GuidePen, new Point(0, y), new Point(w, y));
-            var ft = new FormattedText(label + " FPS", De, FlowDirection.LeftToRight, LabelFace, 10, LabelBrush, pixelsPerDip);
-            dc.DrawText(ft, new Point(6, y - ft.Height - 1));
+            guideLabels.Add((new FormattedText(label + " FPS", De, FlowDirection.LeftToRight, LabelFace, 10, LabelBrush, pixelsPerDip), y));
         }
 
         // Scale label (top right)
@@ -192,6 +193,14 @@ public sealed class FrameTimeGraph : FrameworkElement
             if (v < spikeThreshold) continue;
             double x = X(i);
             dc.DrawLine(_spikePen, new Point(x, h), new Point(x, Y(v)));
+        }
+
+        // Guide labels on top of the trace, on a small backdrop so the line never runs through the text.
+        foreach (var (text, gy) in guideLabels)
+        {
+            var box = new Rect(4, gy - text.Height / 2 - 1, text.Width + 8, text.Height + 2);
+            dc.DrawRoundedRectangle(LabelBackdrop, null, box, 4, 4);
+            dc.DrawText(text, new Point(8, gy - text.Height / 2));
         }
 
         // Max marker label

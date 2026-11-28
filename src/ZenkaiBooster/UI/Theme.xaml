@@ -3,17 +3,17 @@
                     xmlns:ui="clr-namespace:ZenkaiBooster.UI">
 
     <!-- ============================================================ palette (black / red, red is the accent – not the fill) -->
-    <Color x:Key="C.Bg">#FF07070A</Color>
-    <Color x:Key="C.Bg2">#FF0B0B0F</Color>
-    <Color x:Key="C.Surface">#FF0E0E12</Color>
-    <Color x:Key="C.Surface2">#FF15151B</Color>
-    <Color x:Key="C.Stroke">#FF202028</Color>
-    <Color x:Key="C.Red">#FFE10600</Color>
-    <Color x:Key="C.RedHot">#FFFF2A2A</Color>
-    <Color x:Key="C.Crimson">#FF7A0010</Color>
-    <Color x:Key="C.Text">#FFF4F4F6</Color>
-    <Color x:Key="C.TextDim">#FF9A9AA6</Color>
-    <Color x:Key="C.TextMute">#FF5E5E6B</Color>
+    <Color x:Key="C.Bg">#FF09090B</Color>
+    <Color x:Key="C.Bg2">#FF0D0D10</Color>
+    <Color x:Key="C.Surface">#FF111114</Color>
+    <Color x:Key="C.Surface2">#FF18181C</Color>
+    <Color x:Key="C.Stroke">#FF25252B</Color>
+    <Color x:Key="C.Red">#FFFF2038</Color>
+    <Color x:Key="C.RedHot">#FFFF4D61</Color>
+    <Color x:Key="C.Crimson">#FF8C0E1E</Color>
+    <Color x:Key="C.Text">#FFF4F4F5</Color>
+    <Color x:Key="C.TextDim">#FFA1A1AA</Color>
+    <Color x:Key="C.TextMute">#FF83838D</Color>
     <Color x:Key="C.Ok">#FF2BD67B</Color>
     <Color x:Key="C.Warn">#FFFFB020</Color>
     <Color x:Key="C.Neutral">#FFD6D6DE</Color>
@@ -24,15 +24,15 @@
     <SolidColorBrush x:Key="B.Surface" Color="{StaticResource C.Surface}" />
     <SolidColorBrush x:Key="B.Surface2" Color="{StaticResource C.Surface2}" />
     <!-- Tiles are almost opaque: the ambient background only shimmers through, text contrast stays constant. -->
-    <SolidColorBrush x:Key="B.SurfaceGlass" Color="#E60E0E12" />
-    <SolidColorBrush x:Key="B.SurfaceGlassStrong" Color="#FA0E0E12" />
+    <SolidColorBrush x:Key="B.SurfaceGlass" Color="#E6111114" />
+    <SolidColorBrush x:Key="B.SurfaceGlassStrong" Color="#FA111114" />
     <SolidColorBrush x:Key="B.Stroke" Color="{StaticResource C.Stroke}" />
     <SolidColorBrush x:Key="B.StrokeSoft" Color="#14FFFFFF" />
     <SolidColorBrush x:Key="B.Track" Color="#1AFFFFFF" />
     <SolidColorBrush x:Key="B.Red" Color="{StaticResource C.Red}" />
     <SolidColorBrush x:Key="B.RedHot" Color="{StaticResource C.RedHot}" />
     <SolidColorBrush x:Key="B.Crimson" Color="{StaticResource C.Crimson}" />
-    <SolidColorBrush x:Key="B.RedSoft" Color="#1FE10600" />
+    <SolidColorBrush x:Key="B.RedSoft" Color="#1FFF2038" />
     <SolidColorBrush x:Key="B.Ok" Color="{StaticResource C.Ok}" />
     <SolidColorBrush x:Key="B.OkSoft" Color="#1A2BD67B" />
     <SolidColorBrush x:Key="B.Warn" Color="{StaticResource C.Warn}" />
@@ -43,7 +43,7 @@
     <SolidColorBrush x:Key="B.TextDim" Color="{StaticResource C.TextDim}" />
     <SolidColorBrush x:Key="B.TextMute" Color="{StaticResource C.TextMute}" />
     <SolidColorBrush x:Key="B.OnAccent" Color="#FFFFFFFF" />
-    <SolidColorBrush x:Key="B.Backdrop" Color="#D605050A" />
+    <SolidColorBrush x:Key="B.Backdrop" Color="#D609090B" />
 
     <LinearGradientBrush x:Key="B.Accent" StartPoint="0,0" EndPoint="1,0">
         <GradientStop Color="{StaticResource C.Red}" Offset="0" />
@@ -65,10 +65,10 @@
     <LinearGradientBrush x:Key="B.TileStroke" StartPoint="0,0" EndPoint="0.7,1">
         <GradientStop Color="#24FFFFFF" Offset="0" />
         <GradientStop Color="#0AFFFFFF" Offset="0.55" />
-        <GradientStop Color="#1CE10600" Offset="1" />
+        <GradientStop Color="#1CFF2038" Offset="1" />
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="B.HeroStroke" StartPoint="0,0" EndPoint="1,1">
-        <GradientStop Color="#99E10600" Offset="0" />
+        <GradientStop Color="#99FF2038" Offset="0" />
         <GradientStop Color="#1AFFFFFF" Offset="0.45" />
         <GradientStop Color="#0DFFFFFF" Offset="1" />
     </LinearGradientBrush>
@@ -77,7 +77,7 @@
         <GradientStop Color="#00FFFFFF" Offset="0.5" />
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="B.TitleRule" StartPoint="0,0" EndPoint="1,0">
-        <GradientStop Color="#80E10600" Offset="0" />
+        <GradientStop Color="#80FF2038" Offset="0" />
         <GradientStop Color="#1AFFFFFF" Offset="0.4" />
         <GradientStop Color="#00FFFFFF" Offset="1" />
     </LinearGradientBrush>
@@ -85,12 +85,12 @@
     <!-- ============================================================ fonts -->
     <FontFamily x:Key="F.UI">Segoe UI Variable Text, Segoe UI</FontFamily>
     <FontFamily x:Key="F.Display">Segoe UI Variable Display, Segoe UI</FontFamily>
-    <FontFamily x:Key="F.Number">Bahnschrift SemiBold, Bahnschrift, Segoe UI</FontFamily>
-    <FontFamily x:Key="F.NumberLight">Bahnschrift Light, Bahnschrift, Segoe UI</FontFamily>
+    <FontFamily x:Key="F.Number">Segoe UI Variable Display, Segoe UI</FontFamily>
+    <FontFamily x:Key="F.NumberLight">Segoe UI Variable Text, Segoe UI</FontFamily>
     <FontFamily x:Key="F.Mono">Cascadia Mono, Consolas</FontFamily>
 
     <!-- ============================================================ effects (static only – never animate effect parameters) -->
-    <DropShadowEffect x:Key="E.RedGlow" Color="#FFE10600" ShadowDepth="0" BlurRadius="18" Opacity="0.55" />
+    <DropShadowEffect x:Key="E.RedGlow" Color="#FFFF2038" ShadowDepth="0" BlurRadius="18" Opacity="0.55" />
     <DropShadowEffect x:Key="E.SoftShadow" Color="#FF000000" ShadowDepth="0" BlurRadius="30" Opacity="0.6" />
 
     <!-- ============================================================ converters -->
@@ -110,6 +110,8 @@
     <ui:ExperimentOutcomeToLabelConverter x:Key="OutcomeToLabel" />
     <ui:SignToBrushConverter x:Key="SignToBrush" />
     <ui:VersionLabelConverter x:Key="VersionLabel" />
+    <ui:MatchToActiveTagConverter x:Key="MatchToActive" />
+    <ui:HexToBrushConverter x:Key="HexToBrush" />
 
     <!-- ============================================================ text -->
     <Style x:Key="T.Label" TargetType="TextBlock">
@@ -144,6 +146,8 @@
     </Style>
     <Style x:Key="T.Num.Huge" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource F.Number}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
         <Setter Property="FontSize" Value="72" />
         <Setter Property="Foreground" Value="{StaticResource B.Text}" />
         <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
@@ -151,6 +155,8 @@
     </Style>
     <Style x:Key="T.Num.Big" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource F.Number}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
         <Setter Property="FontSize" Value="36" />
         <Setter Property="Foreground" Value="{StaticResource B.Text}" />
         <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
@@ -158,11 +164,15 @@
     </Style>
     <Style x:Key="T.Num" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource F.Number}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
         <Setter Property="FontSize" Value="24" />
         <Setter Property="Foreground" Value="{StaticResource B.Text}" />
     </Style>
     <Style x:Key="T.Num.Small" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource F.Number}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="Foreground" Value="{StaticResource B.Text}" />
     </Style>
@@ -217,7 +227,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToolTip">
-                    <Border Background="{StaticResource B.SurfaceGlassStrong}" BorderBrush="#40E10600" BorderThickness="1"
+                    <Border Background="{StaticResource B.SurfaceGlassStrong}" BorderBrush="#40FF2038" BorderThickness="1"
                             CornerRadius="8" Padding="10,6" MaxWidth="380">
                         <ContentPresenter>
                             <ContentPresenter.Resources>
@@ -243,7 +253,7 @@
                     <Border x:Name="Bd" CornerRadius="3" Background="#2EFFFFFF" />
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="#99E10600" />
+                            <Setter TargetName="Bd" Property="Background" Value="#99FF2038" />
                         </Trigger>
                         <Trigger Property="IsDragging" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource B.Red}" />
@@ -506,10 +516,10 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource B.Red}" />
-                            <Setter TargetName="Bd" Property="Background" Value="#16E10600" />
+                            <Setter TargetName="Bd" Property="Background" Value="#16FF2038" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="#2CE10600" />
+                            <Setter TargetName="Bd" Property="Background" Value="#2CFF2038" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.4" />
@@ -635,6 +645,8 @@
         <Setter Property="OverridesDefaultStyle" Value="True" />
         <Setter Property="Foreground" Value="{StaticResource B.TextDim}" />
         <Setter Property="FontFamily" Value="{StaticResource F.Number}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
         <Setter Property="FontSize" Value="11.5" />
         <Setter Property="Padding" Value="16,6" />
         <Setter Property="Cursor" Value="Hand" />
@@ -650,8 +662,8 @@
                             <Setter Property="Foreground" Value="{StaticResource B.Text}" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="#22E10600" />
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="#70E10600" />
+                            <Setter TargetName="Bd" Property="Background" Value="#22FF2038" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#70FF2038" />
                             <Setter Property="Foreground" Value="{StaticResource B.Text}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -754,6 +766,213 @@
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+
+    <!-- ============================================================ editor controls -->
+    <Style x:Key="T.Section" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource F.UI}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource B.TextDim}" />
+        <Setter Property="Margin" Value="0,18,0,8" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+    </Style>
+
+    <Style x:Key="SliderThumb.Accent" TargetType="Thumb">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                    <Ellipse x:Name="Knob" Width="14" Height="14" Fill="{StaticResource B.Text}" Stroke="{StaticResource B.Red}" StrokeThickness="2" />
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Knob" Property="Fill" Value="#FFFFFFFF" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="SliderRepeat" TargetType="RepeatButton">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Border Background="Transparent" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="SliderRepeatFill" TargetType="RepeatButton" BasedOn="{StaticResource SliderRepeat}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Grid Background="Transparent">
+                        <Border Height="4" CornerRadius="2" Background="{StaticResource B.Accent}" VerticalAlignment="Center" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="Slider.Accent" TargetType="Slider">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Height" Value="22" />
+        <Setter Property="IsMoveToPointEnabled" Value="True" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Slider">
+                    <Grid>
+                        <Border Height="4" CornerRadius="2" Background="{StaticResource B.Track}" VerticalAlignment="Center" />
+                        <Track x:Name="PART_Track">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource SliderRepeatFill}" Command="Slider.DecreaseLarge" />
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource SliderRepeat}" Command="Slider.IncreaseLarge" />
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Style="{StaticResource SliderThumb.Accent}" />
+                            </Track.Thumb>
+                        </Track>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="Input" TargetType="TextBox">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Foreground" Value="{StaticResource B.Text}" />
+        <Setter Property="CaretBrush" Value="{StaticResource B.Text}" />
+        <Setter Property="SelectionBrush" Value="{StaticResource B.Red}" />
+        <Setter Property="FontFamily" Value="{StaticResource F.UI}" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+        <Setter Property="Padding" Value="8,5" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <Border x:Name="Bd" CornerRadius="7" Background="#0FFFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1">
+                        <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
+                                      Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#45FFFFFF" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource B.Red}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="List.Choice" TargetType="ListBox">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{StaticResource B.Text}" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBox">
+                    <ItemsPresenter />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="ItemContainerStyle">
+            <Setter.Value>
+                <Style TargetType="ListBoxItem">
+                    <Setter Property="OverridesDefaultStyle" Value="True" />
+                    <Setter Property="Cursor" Value="Hand" />
+                    <Setter Property="Foreground" Value="{StaticResource B.TextDim}" />
+                    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ListBoxItem">
+                                <Border x:Name="Bd" CornerRadius="8" Background="#08FFFFFF" BorderBrush="#18FFFFFF" BorderThickness="1"
+                                        Padding="11,7" Margin="0,0,0,5">
+                                    <ContentPresenter />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bd" Property="BorderBrush" Value="#40FFFFFF" />
+                                        <Setter Property="Foreground" Value="{StaticResource B.Text}" />
+                                    </Trigger>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="#1FFF2038" />
+                                        <Setter TargetName="Bd" Property="BorderBrush" Value="#90FF2038" />
+                                        <Setter Property="Foreground" Value="{StaticResource B.Text}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- anchor grid cell (Tag="Active" marks the current anchor) -->
+    <Style x:Key="Btn.Anchor" TargetType="Button">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Width" Value="34" />
+        <Setter Property="Height" Value="22" />
+        <Setter Property="Margin" Value="2" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="5" Background="#0DFFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1">
+                        <Ellipse x:Name="Dot" Width="5" Height="5" Fill="{StaticResource B.TextMute}" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource B.Red}" />
+                            <Setter TargetName="Dot" Property="Fill" Value="{StaticResource B.Text}" />
+                        </Trigger>
+                        <Trigger Property="Tag" Value="Active">
+                            <Setter TargetName="Bd" Property="Background" Value="#33FF2038" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource B.Red}" />
+                            <Setter TargetName="Dot" Property="Fill" Value="{StaticResource B.RedHot}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- colour swatch -->
+    <Style x:Key="Btn.Swatch" TargetType="Button">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Width" Value="20" />
+        <Setter Property="Height" Value="20" />
+        <Setter Property="Margin" Value="0,0,6,0" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="10" Background="{TemplateBinding Background}" BorderBrush="#40FFFFFF" BorderThickness="1" />
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#FFFFFFFF" />
+                            <Setter TargetName="Bd" Property="BorderThickness" Value="2" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

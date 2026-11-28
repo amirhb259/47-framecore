@@ -32,8 +32,8 @@ public sealed partial class MainViewModel
                 "Windows entscheidet selbst, welche Grafikkarte nanos world nutzt. Empfohlen: „Hohe Leistung“.", "gpu-pref"));
             Findings.Add(new DiagnosticFinding("chill", FindingSeverity.Info, "Radeon Chill ist aktiv",
                 "Chill begrenzt die Bildrate dynamisch – wird während des Boosts deaktiviert.", null));
-            Findings.Add(new DiagnosticFinding("adapter", FindingSeverity.Ok, "AMD Radeon RX 9070 XT",
-                "nanos world rendert auf der dedizierten Grafikkarte (16 GB VRAM).", null));
+            Findings.Add(new DiagnosticFinding("adapter", FindingSeverity.Ok, "Dedizierte Grafikkarte (Demo)",
+                "nanos world rendert auf der dedizierten Grafikkarte (Demo-Daten).", null));
             FindingsSummary = "1 Warnung(en)";
             StatusText = "Bereit für den Boost.";
             LastRestoreText = "7 Änderung(en) vollständig zurückgesetzt.";
@@ -42,7 +42,7 @@ public sealed partial class MainViewModel
 
         ResetMetrics();
         _boostStartedUtc = DateTime.UtcNow - TimeSpan.FromMinutes(12.4);
-        GameAdapterText = "AMD Radeon RX 9070 XT";
+        GameAdapterText = "Dedizierte Grafikkarte (Demo)";
         State = AppState.Boosting;
         StatusText = "Boost aktiv – die Adaptive Core Engine misst und optimiert nanos world.";
         AddLog("Radeon Chill deaktiviert.");
@@ -111,7 +111,7 @@ public sealed partial class MainViewModel
             new FrameStats(1000.0 / avg, avg, low1, low01, sorted[^1], 712, frames),
             new CpuTelemetry(41 + _previewRng.NextDouble() * 4, 33 + _previewRng.NextDouble() * 3, 94 + _previewRng.NextDouble() * 4, 13512,
                 8.2, cores, 5050 - _previewRng.NextDouble() * 60),
-            new GpuTelemetry(true, "ADLX", "AMD Radeon RX 9070 XT", 96 + _previewRng.NextDouble() * 3, 2970, 2518, 62, 78, 287,
+            new GpuTelemetry(true, "ADLX", "Dedizierte Grafikkarte (Demo)", 96 + _previewRng.NextDouble() * 3, 2970, 2518, 62, 78, 287,
                 9830, 16304, false, false, null),
             Bottleneck.GpuBound,
             "Die Grafikkarte ist voll ausgelastet – das ist das optimale Ziel. Mehr FPS nur über Grafikeinstellungen.");

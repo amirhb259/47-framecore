@@ -33,7 +33,7 @@ public sealed class ParticleField : FrameworkElement
 
     public static readonly DependencyProperty ParticleColorProperty = DependencyProperty.Register(
         nameof(ParticleColor), typeof(Color), typeof(ParticleField),
-        new PropertyMetadata(Color.FromRgb(0xE1, 0x06, 0x00), (d, _) => ((ParticleField)d).BuildResources()));
+        new PropertyMetadata(Color.FromRgb(0xFF, 0x20, 0x38), (d, _) => ((ParticleField)d).BuildResources()));
 
     public static readonly DependencyProperty AccentColorProperty = DependencyProperty.Register(
         nameof(AccentColor), typeof(Color), typeof(ParticleField),

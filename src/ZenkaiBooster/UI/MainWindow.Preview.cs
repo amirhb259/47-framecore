@@ -1,7 +1,11 @@
 #if DEBUG
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using ZenkaiBooster.ViewModels;
 
 namespace ZenkaiBooster.UI;
@@ -29,8 +33,46 @@ public partial class MainWindow
         source.Flush();
     }
 
+    /// <summary>
+    /// <c>ZB_UI_SNAPSHOT=&lt;png&gt;</c> (optional <c>ZB_UI_SNAPSHOT_DELAY</c> ms, default 2500): renders the window into a PNG
+    /// at the monitor DPI after the delay and exits. Used to produce README screenshots and to review layouts.
+    /// </summary>
+    private void ScheduleSnapshotFromEnvironment()
+    {
+        string? path = Environment.GetEnvironmentVariable("ZB_UI_SNAPSHOT");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        int delay = int.TryParse(Environment.GetEnvironmentVariable("ZB_UI_SNAPSHOT_DELAY"), out int d) ? d : 2500;
+        string? size = Environment.GetEnvironmentVariable("ZB_UI_SIZE");
+        if (size?.Split('x') is [var sw, var sh] && double.TryParse(sw, out double w0) && double.TryParse(sh, out double h0))
+            Loaded += (_, _) => { MaxHeight = double.PositiveInfinity; Width = w0; Height = h0; };
+        Loaded += (_, _) =>
+        {
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(delay) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                try
+                {
+                    var root = (FrameworkElement)Content;
+                    var dpi = VisualTreeHelper.GetDpi(this);
+                    int w = (int)Math.Round(root.ActualWidth * dpi.DpiScaleX), h = (int)Math.Round(root.ActualHeight * dpi.DpiScaleY);
+                    var rtb = new RenderTargetBitmap(w, h, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+                    rtb.Render(root);
+                    var enc = new PngBitmapEncoder();
+                    enc.Frames.Add(BitmapFrame.Create(rtb));
+                    using var fs = System.IO.File.Create(path);
+                    enc.Save(fs);
+                }
+                catch (Exception ex) { Core.Log.Warn("UI", "Snapshot fehlgeschlagen.", ex); }
+                Environment.Exit(0);
+            };
+            timer.Start();
+        };
+    }
+
     private void ApplyDesignPreviewFromEnvironment()
     {
+        ScheduleSnapshotFromEnvironment();
         string? raw = Environment.GetEnvironmentVariable("ZB_UI_PREVIEW");
         if (string.IsNullOrWhiteSpace(raw)) return;
         var modes = new HashSet<string>(raw.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
@@ -47,6 +89,8 @@ public partial class MainWindow
             Loaded += (_, _) => Dispatcher.BeginInvoke(new Action(() =>
                 Core.Log.Info("UI", "Design-Vorschau: Zustimmungsdialog → " + WarningDialog.Confirm(this, App.Config))));
         }
+        if (modes.Contains("editor")) Loaded += (_, _) => _vm.OverlayEditor.IsOpen = true;
+        if (modes.Contains("desktop-overlay")) Loaded += (_, _) => _vm.Overlay.DesktopPreview = true;
         if (modes.Contains("toast")) _vm.ShowPreviewToast(error: false);
         if (modes.Contains("toast-error")) _vm.ShowPreviewToast(error: true);
 

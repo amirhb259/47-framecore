@@ -36,7 +36,7 @@ public sealed class MarkdownView : StackPanel
     private static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas");
     private static readonly Brush CodeBackground = Palette.Frozen(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
     private static readonly Brush RuleBrush = Palette.Frozen(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush QuoteBar = Palette.Frozen(Color.FromArgb(0x80, 0xE1, 0x06, 0x00));
+    private static readonly Brush QuoteBar = Palette.Frozen(Color.FromArgb(0x80, 0xFF, 0x20, 0x38));
 
     private void Rebuild()
     {

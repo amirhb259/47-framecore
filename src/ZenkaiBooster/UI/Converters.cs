@@ -9,16 +9,16 @@ namespace ZenkaiBooster.UI;
 /// <summary>Shared frozen brushes used by converters and code-behind (mirrors the colors in Theme.xaml).</summary>
 internal static class Palette
 {
-    public static readonly Color Bg = Color.FromRgb(0x07, 0x07, 0x0A);
-    public static readonly Color Red = Color.FromRgb(0xE1, 0x06, 0x00);
-    public static readonly Color RedHot = Color.FromRgb(0xFF, 0x2A, 0x2A);
-    public static readonly Color Crimson = Color.FromRgb(0x7A, 0x00, 0x10);
+    public static readonly Color Bg = Color.FromRgb(0x09, 0x09, 0x0B);
+    public static readonly Color Red = Color.FromRgb(0xFF, 0x20, 0x38);
+    public static readonly Color RedHot = Color.FromRgb(0xFF, 0x4D, 0x61);
+    public static readonly Color Crimson = Color.FromRgb(0x8C, 0x0E, 0x1E);
     public static readonly Color Ok = Color.FromRgb(0x2B, 0xD6, 0x7B);
     public static readonly Color Warn = Color.FromRgb(0xFF, 0xB0, 0x20);
     public static readonly Color Neutral = Color.FromRgb(0xD6, 0xD6, 0xDE);
-    public static readonly Color Text = Color.FromRgb(0xF4, 0xF4, 0xF6);
-    public static readonly Color TextDim = Color.FromRgb(0x9A, 0x9A, 0xA6);
-    public static readonly Color Mute = Color.FromRgb(0x5E, 0x5E, 0x6B);
+    public static readonly Color Text = Color.FromRgb(0xF4, 0xF4, 0xF5);
+    public static readonly Color TextDim = Color.FromRgb(0xA1, 0xA1, 0xAA);
+    public static readonly Color Mute = Color.FromRgb(0x83, 0x83, 0x8D);
 
     public static readonly SolidColorBrush RedBrush = Frozen(Red);
     public static readonly SolidColorBrush RedHotBrush = Frozen(RedHot);
@@ -280,6 +280,24 @@ public sealed class VersionLabelConverter : IValueConverter
     }
 
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => Format(value as string);
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+/// <summary>"Active" when the value's name matches the parameter, otherwise null (drives Tag-based style triggers).</summary>
+public sealed class MatchToActiveTagConverter : IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        EnumMatchConverter.Matches(value, parameter) ? "Active" : null;
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+/// <summary>Hex colour string ("#RRGGBB") → frozen brush (transparent when invalid).</summary>
+public sealed class HexToBrushConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        ZenkaiBooster.Overlay.OverlaySettings.TryParseColor(value as string, out var c) ? Palette.Frozen(c) : Brushes.Transparent;
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }

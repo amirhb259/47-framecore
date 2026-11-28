@@ -8,6 +8,8 @@
         Background="{StaticResource B.Bg}" Foreground="{StaticResource B.Text}"
         FontFamily="{StaticResource F.UI}" FontSize="13"
         Language="de-DE"
+        Typography.NumeralAlignment="Tabular"
+        TextOptions.TextFormattingMode="Ideal"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
 
     <WindowChrome.WindowChrome>
@@ -241,21 +243,22 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <!-- emblem -->
                     <Grid Width="30" Height="30">
                         <Border Width="21" Height="21" CornerRadius="5" BorderThickness="1.6" BorderBrush="{StaticResource B.AccentDiag}"
-                                Background="#26E10600" RenderTransformOrigin="0.5,0.5">
+                                Background="#26FF2038" RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
                                 <RotateTransform Angle="45" />
                             </Border.RenderTransform>
                         </Border>
-                        <TextBlock Text="47" FontFamily="{StaticResource F.Number}" FontSize="11" Foreground="{StaticResource B.Text}"
+                        <TextBlock Text="47" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="11" Foreground="{StaticResource B.Text}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Grid>
-                    <TextBlock FontFamily="{StaticResource F.Number}" FontSize="18" VerticalAlignment="Center" Margin="11,0,0,0">
+                    <TextBlock FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="18" VerticalAlignment="Center" Margin="11,0,0,0">
                         <Run Text="47 " Foreground="{StaticResource B.TextDim}" /><Run Text="ZENKAI" Foreground="{StaticResource B.RedHot}" /><Run Text=" BOOSTER" Foreground="{StaticResource B.Text}" />
                     </TextBlock>
                     <Border Width="1" Height="16" Background="#24FFFFFF" Margin="14,1,0,0" />
@@ -286,7 +289,7 @@
                                 </Style>
                             </Ellipse.Style>
                         </Ellipse>
-                        <TextBlock Text="{Binding StateTitle}" FontFamily="{StaticResource F.Number}" FontSize="11"
+                        <TextBlock Text="{Binding StateTitle}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="11"
                                    Foreground="{StaticResource B.TextDim}" VerticalAlignment="Center" />
                     </StackPanel>
                 </Border>
@@ -308,13 +311,23 @@
                                 </Style>
                             </Path.Style>
                         </Path>
-                        <TextBlock Text="{Binding ElevationText}" FontFamily="{StaticResource F.Number}" FontSize="11"
+                        <TextBlock Text="{Binding ElevationText}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="11"
                                    Foreground="{StaticResource B.TextDim}" VerticalAlignment="Center" />
                     </StackPanel>
                 </Border>
 
+                <!-- overlay editor -->
+                <Button x:Name="OverlayButton" Grid.Column="4" Style="{StaticResource Btn.TitleIcon}" Margin="0,0,2,0"
+                        Command="{Binding OverlayEditor.OpenCommand}" AutomationProperties.Name="Overlay-Editor"
+                        ToolTip="In-Game-Overlay anpassen (Position, Darstellung, Messwerte, Tastenkürzel)">
+                    <Path Width="18" Height="14" Margin="10,0" Stretch="Uniform" StrokeThickness="1.5" VerticalAlignment="Center"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          Data="M 1,1 H 19 V 13 H 1 Z M 4,4 H 10 M 4,7 H 8 M 12,10 L 14,7 L 16,9 L 18,4" />
+                </Button>
+
                 <!-- animated update indicator (DataContext = UpdateViewModel) -->
-                <Button x:Name="UpdateButton" Grid.Column="4" DataContext="{Binding Update}" Style="{StaticResource Btn.TitleIcon}"
+                <Button x:Name="UpdateButton" Grid.Column="5" DataContext="{Binding Update}" Style="{StaticResource Btn.TitleIcon}"
                         Command="{Binding OpenOverlayCommand}" Margin="0,0,4,0" AutomationProperties.Name="Updates">
                     <Button.ToolTip>
                         <StackPanel>
@@ -344,17 +357,17 @@
                                 <Ellipse Fill="{StaticResource B.RedHot}" Stroke="{StaticResource B.Bg}" StrokeThickness="1.2" />
                             </Grid>
                         </Grid>
-                        <TextBlock Text="{Binding AvailableVersion, Converter={StaticResource VersionLabel}}" FontFamily="{StaticResource F.Number}"
+                        <TextBlock Text="{Binding AvailableVersion, Converter={StaticResource VersionLabel}}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold"
                                    FontSize="11" Foreground="{StaticResource B.RedHot}" VerticalAlignment="Center" Margin="8,1,0,0"
                                    Visibility="{Binding IsUpdateAvailable, Converter={StaticResource BoolToVis}}" />
                     </StackPanel>
                 </Button>
 
-                <Button x:Name="MinimizeButton" Grid.Column="5" Style="{StaticResource Btn.Chrome}" Click="MinimizeButton_Click"
+                <Button x:Name="MinimizeButton" Grid.Column="6" Style="{StaticResource Btn.Chrome}" Click="MinimizeButton_Click"
                         ToolTip="Minimieren">
                     <Rectangle Width="11" Height="1.2" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                 </Button>
-                <Button x:Name="CloseButton" Grid.Column="6" Style="{StaticResource Btn.ChromeClose}" Click="CloseButton_Click"
+                <Button x:Name="CloseButton" Grid.Column="7" Style="{StaticResource Btn.ChromeClose}" Click="CloseButton_Click"
                         ToolTip="Schließen (stellt alle Änderungen wieder her)">
                     <Path Data="M 0,0 L 10,10 M 10,0 L 0,10" StrokeThickness="1.3"
                           Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
@@ -414,7 +427,7 @@
                             </Ellipse>
                             <Ellipse Width="4" Height="4" Fill="{StaticResource B.RedHot}" Opacity="0.7" Margin="-120,-80,0,0" />
                             <Ellipse Width="3" Height="3" Fill="{StaticResource B.Neutral}" Opacity="0.45" Margin="100,130,0,0" />
-                            <Ellipse Width="26" Height="26" Fill="#33E10600" />
+                            <Ellipse Width="26" Height="26" Fill="#33FF2038" />
                             <Ellipse Width="12" Height="12" Fill="{StaticResource B.Accent}" />
                         </Grid>
 
@@ -471,7 +484,7 @@
                                     <TextBlock Text="SPIEL ERKANNT" Style="{StaticResource T.Label}" Foreground="{StaticResource B.Ok}" />
                                     <TextBlock Text="{Binding GameName}" FontFamily="{StaticResource F.Display}" FontSize="27"
                                                FontWeight="SemiBold" Margin="0,2,0,0" />
-                                    <TextBlock Text="{Binding GameProcessText}" FontFamily="{StaticResource F.Number}" FontSize="13"
+                                    <TextBlock Text="{Binding GameProcessText}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="13"
                                                Foreground="{StaticResource B.TextDim}" Margin="0,2,0,0" />
                                     <TextBlock Text="{Binding GameImagePath}" Style="{StaticResource T.Caption}"
                                                TextTrimming="CharacterEllipsis" Margin="0,6,0,0" ToolTip="{Binding GameImagePath}" />
@@ -521,7 +534,7 @@
                                                         <StackPanel Grid.Column="1" Margin="14,10,10,11">
                                                             <StackPanel Orientation="Horizontal">
                                                                 <TextBlock Text="{Binding Severity, Converter={StaticResource SeverityToLabel}}"
-                                                                           FontFamily="{StaticResource F.Number}" FontSize="10.5"
+                                                                           FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="10.5"
                                                                            Foreground="{Binding Severity, Converter={StaticResource SeverityToBrush}}"
                                                                            VerticalAlignment="Center" Margin="0,1,10,0" />
                                                                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13.5"
@@ -561,12 +574,12 @@
                                 <Ellipse x:Name="StartRing" Width="250" Height="250" StrokeThickness="3" RenderTransformOrigin="0.5,0.5" CacheMode="{StaticResource ContentCache}">
                                     <Ellipse.Stroke>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                            <GradientStop Color="#FFFF2A2A" Offset="0" />
-                                            <GradientStop Color="#FFE10600" Offset="0.2" />
+                                            <GradientStop Color="#FFFF4D61" Offset="0" />
+                                            <GradientStop Color="#FFFF2038" Offset="0.2" />
                                             <GradientStop Color="#FF5A0710" Offset="0.45" />
                                             <GradientStop Color="#FF1D1416" Offset="0.6" />
-                                            <GradientStop Color="#FF7A0010" Offset="0.85" />
-                                            <GradientStop Color="#FFFF2A2A" Offset="1" />
+                                            <GradientStop Color="#FF8C0E1E" Offset="0.85" />
+                                            <GradientStop Color="#FFFF4D61" Offset="1" />
                                         </LinearGradientBrush>
                                     </Ellipse.Stroke>
                                     <Ellipse.RenderTransform>
@@ -589,11 +602,11 @@
                                         </RadialGradientBrush>
                                     </Ellipse.Fill>
                                     <Ellipse.Effect>
-                                        <DropShadowEffect Color="#FFE10600" ShadowDepth="0" BlurRadius="40" Opacity="0.45" />
+                                        <DropShadowEffect Color="#FFFF2038" ShadowDepth="0" BlurRadius="40" Opacity="0.45" />
                                     </Ellipse.Effect>
                                 </Ellipse>
                                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
-                                    <TextBlock Text="START" FontFamily="{StaticResource F.Number}" FontSize="50"
+                                    <TextBlock Text="START" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="50"
                                                Foreground="{StaticResource B.Text}" HorizontalAlignment="Center" />
                                     <TextBlock Text="BOOST AKTIVIEREN" Style="{StaticResource T.Label}" Foreground="{StaticResource B.RedHot}"
                                                HorizontalAlignment="Center" Margin="0,-2,0,0" />
@@ -601,7 +614,7 @@
                                 </Grid>
                             </Grid>
                         </Button>
-                        <TextBlock Text="EIN KLICK – MESSBAR MEHR LEISTUNG" FontFamily="{StaticResource F.Number}" FontSize="14"
+                        <TextBlock Text="EIN KLICK – MESSEN, TESTEN, NUR WIRKSAMES BEHALTEN" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="14"
                                    Foreground="{StaticResource B.Text}" HorizontalAlignment="Center" Margin="0,14,0,0" />
                         <TextBlock Text="Die Adaptive Core Engine behält nur Änderungen, die nachweislich helfen. Beim Beenden wird alles automatisch zurückgesetzt."
                                    Style="{StaticResource T.Dim}" HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="420"
@@ -967,7 +980,7 @@
                                     </Grid.ColumnDefinitions>
                                     <!-- core glyph -->
                                     <Grid Width="40" Height="40" VerticalAlignment="Center">
-                                        <Border CornerRadius="10" Background="#1FE10600" BorderBrush="#66E10600" BorderThickness="1" />
+                                        <Border CornerRadius="10" Background="#1FFF2038" BorderBrush="#66FF2038" BorderThickness="1" />
                                         <Path Data="M 13,13 H 27 V 27 H 13 Z M 17,9 V 13 M 23,9 V 13 M 17,27 V 31 M 23,27 V 31 M 9,17 H 13 M 9,23 H 13 M 27,17 H 31 M 27,23 H 31"
                                               Stroke="{StaticResource B.RedHot}" StrokeThickness="1.6" StrokeLineJoin="Round"
                                               StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
@@ -993,14 +1006,14 @@
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                         <Border Style="{StaticResource Chip}" Background="{StaticResource B.OkSoft}" BorderBrush="#402BD67B">
                                             <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding KeptCount}" FontFamily="{StaticResource F.Number}" FontSize="12"
+                                                <TextBlock Text="{Binding KeptCount}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="12"
                                                            Foreground="{StaticResource B.Ok}" />
                                                 <TextBlock Text=" behalten" FontSize="11" Foreground="{StaticResource B.TextDim}" VerticalAlignment="Center" />
                                             </StackPanel>
                                         </Border>
                                         <Border Style="{StaticResource Chip}" Margin="8,0,0,0">
                                             <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding ExperimentCount}" FontFamily="{StaticResource F.Number}" FontSize="12" />
+                                                <TextBlock Text="{Binding ExperimentCount}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="12" />
                                                 <TextBlock Text=" Experimente" FontSize="11" Foreground="{StaticResource B.TextDim}" VerticalAlignment="Center" />
                                             </StackPanel>
                                         </Border>
@@ -1089,7 +1102,7 @@
                                                             <TextBlock TextTrimming="CharacterEllipsis" FontSize="12">
                                                                 <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding PidText, Mode=OneWay}" Foreground="{StaticResource B.TextMute}" FontSize="10.5" />
                                                             </TextBlock>
-                                                            <TextBlock Grid.Column="1" FontFamily="{StaticResource F.Number}" FontSize="11.5" Margin="8,0,0,0">
+                                                            <TextBlock Grid.Column="1" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="11.5" Margin="8,0,0,0">
                                                                 <Run Text="{Binding StolenText, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding ShareText, Mode=OneWay}" Foreground="{StaticResource B.TextDim}" />
                                                             </TextBlock>
                                                             <Grid Grid.Row="1" Grid.ColumnSpan="2" Height="3" Margin="0,4,0,0">
@@ -1135,7 +1148,7 @@
                                                                 <RowDefinition Height="Auto" />
                                                             </Grid.RowDefinitions>
                                                             <TextBlock Text="{Binding Module}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                            <TextBlock Grid.Column="1" Text="{Binding MaxText}" FontFamily="{StaticResource F.Number}" FontSize="11.5"
+                                                            <TextBlock Grid.Column="1" Text="{Binding MaxText}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="11.5"
                                                                        Margin="8,0,0,0" />
                                                             <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding LoadText}" Style="{StaticResource T.Caption}"
                                                                        FontSize="10.5" />
@@ -1191,7 +1204,7 @@
                                                                      Fill="{Binding Outcome, Converter={StaticResource OutcomeToBrush}}" />
                                                             <StackPanel Grid.Column="1" Margin="8,0,10,0">
                                                                 <TextBlock TextTrimming="CharacterEllipsis" FontSize="12.5">
-                                                                    <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="   " /><Run Text="{Binding TimeText, Mode=OneWay}" FontFamily="{StaticResource F.Number}" FontSize="10.5" Foreground="{StaticResource B.TextMute}" />
+                                                                    <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="   " /><Run Text="{Binding TimeText, Mode=OneWay}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="10.5" Foreground="{StaticResource B.TextMute}" />
                                                                 </TextBlock>
                                                                 <TextBlock Text="{Binding Verdict}" Style="{StaticResource T.Dim}" FontSize="11.5" Margin="0,2,0,0"
                                                                            Visibility="{Binding Verdict, Converter={StaticResource NullToCollapsed}}" />
@@ -1202,10 +1215,10 @@
                                                                 <Border CornerRadius="8" Padding="7,1,7,2" BorderThickness="1" HorizontalAlignment="Right"
                                                                         BorderBrush="{Binding Outcome, Converter={StaticResource OutcomeToBrush}}">
                                                                     <TextBlock Text="{Binding Outcome, Converter={StaticResource OutcomeToLabel}}"
-                                                                               FontFamily="{StaticResource F.Number}" FontSize="10"
+                                                                               FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="10"
                                                                                Foreground="{Binding Outcome, Converter={StaticResource OutcomeToBrush}}" />
                                                                 </Border>
-                                                                <TextBlock Text="{Binding DeltaText}" FontFamily="{StaticResource F.Number}" FontSize="13"
+                                                                <TextBlock Text="{Binding DeltaText}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="13"
                                                                            HorizontalAlignment="Right" Margin="0,4,0,0"
                                                                            Foreground="{Binding Delta, Converter={StaticResource SignToBrush}}" />
                                                             </StackPanel>
@@ -1279,10 +1292,10 @@
                                             </Ellipse>
                                             <Ellipse Width="8" Height="8" Fill="{StaticResource B.RedHot}" />
                                         </Grid>
-                                        <TextBlock Text="BOOST AKTIV" FontFamily="{StaticResource F.Number}" FontSize="16"
+                                        <TextBlock Text="BOOST AKTIV" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="16"
                                                    Foreground="{StaticResource B.Text}" Margin="10,0,0,0" VerticalAlignment="Center" />
                                     </StackPanel>
-                                    <TextBlock Text="{Binding SessionElapsedText}" FontFamily="{StaticResource F.Number}" FontSize="16"
+                                    <TextBlock Text="{Binding SessionElapsedText}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="16"
                                                Foreground="{StaticResource B.TextDim}" HorizontalAlignment="Right" VerticalAlignment="Center"
                                                ToolTip="Sitzungsdauer" />
                                 </Grid>
@@ -1307,7 +1320,7 @@
                                 <StackPanel Grid.Column="1">
                                     <TextBlock Text="ENGPASS-ANALYSE" Style="{StaticResource T.Label}" />
                                     <TextBlock Text="{Binding Verdict, Converter={StaticResource BottleneckToTitle}}"
-                                               FontFamily="{StaticResource F.Number}" FontSize="17" Margin="0,3,0,0"
+                                               FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="17" Margin="0,3,0,0"
                                                Foreground="{Binding Verdict, Converter={StaticResource BottleneckToBrush}}" />
                                     <TextBlock Text="{Binding VerdictText}" Style="{StaticResource T.Dim}" FontSize="11.5" Margin="0,3,0,0" />
                                 </StackPanel>
@@ -1359,13 +1372,28 @@
                         <!-- controls -->
                         <Border Grid.Row="8" Style="{StaticResource Tile}" CacheMode="{StaticResource ContentCache}">
                             <StackPanel>
-                                <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding IsOverlayEnabled, Mode=TwoWay}"
-                                              ToolTip="Kleines FPS-Overlay oben links (klick-durchlässig). Umschalten auch mit Strg+O.">
-                                    <StackPanel>
-                                        <TextBlock Text="In-Game-Overlay" />
-                                        <TextBlock Text="FPS · 1 % Low · CPU · GPU · Temperatur · Strg+O" Style="{StaticResource T.Caption}" FontWeight="Normal" />
-                                    </StackPanel>
-                                </ToggleButton>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding IsOverlayEnabled, Mode=TwoWay}"
+                                                  ToolTip="Klick-durchlässiges FPS-Overlay über nanos world. Umschalten auch mit Strg+O (in diesem Fenster) oder dem globalen Tastenkürzel.">
+                                        <StackPanel>
+                                            <TextBlock Text="In-Game-Overlay" />
+                                            <TextBlock Style="{StaticResource T.Caption}" FontWeight="Normal">
+                                                <Run Text="Anzeige: " /><Run Text="{Binding Overlay.DisplayModeText, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </ToggleButton>
+                                    <Button Grid.Column="1" Style="{StaticResource Btn.Ghost}" Padding="11,6" VerticalAlignment="Center"
+                                            Command="{Binding OverlayEditor.OpenCommand}" Content="Anpassen" />
+                                </Grid>
+                                <Border Background="{StaticResource B.WarnSoft}" BorderBrush="#66F5B02E" BorderThickness="1" CornerRadius="9" Padding="10,7" Margin="0,10,0,0"
+                                        Visibility="{Binding Overlay.ShowExclusiveFullscreenHint, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Style="{StaticResource T.Caption}" Foreground="{StaticResource B.Warn}" TextWrapping="Wrap"
+                                               Text="Exklusives Vollbild: Overlay wird nicht zuverlässig angezeigt. In nanos world „Randloses Vollbild“ wählen." />
+                                </Border>
                                 <Button Style="{StaticResource Btn.Danger}" Command="{Binding StopCommand}"
                                         Content="BOOST BEENDEN &amp; WIEDERHERSTELLEN" Margin="0,14,0,0" HorizontalAlignment="Stretch"
                                         Padding="16,12" />
@@ -1389,7 +1417,7 @@
                                 </Ellipse.RenderTransform>
                             </Ellipse>
                         </Grid>
-                        <TextBlock Text="WIEDERHERSTELLUNG" FontFamily="{StaticResource F.Number}" FontSize="25"
+                        <TextBlock Text="WIEDERHERSTELLUNG" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="25"
                                    Foreground="{StaticResource B.Text}" HorizontalAlignment="Center" Margin="0,24,0,0" />
                         <TextBlock Text="{Binding StatusText}" Style="{StaticResource T.Dim}" FontSize="14" HorizontalAlignment="Center"
                                    TextAlignment="Center" Margin="0,8,0,0" />
@@ -1415,12 +1443,12 @@
                     </Grid.RenderTransform>
                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="640">
                         <Grid Width="82" Height="82" HorizontalAlignment="Center">
-                            <Ellipse Fill="#1AFF2A2A" />
-                            <Ellipse Margin="5" Stroke="#80FF2A2A" StrokeThickness="1.5" />
+                            <Ellipse Fill="#1AFF4D61" />
+                            <Ellipse Margin="5" Stroke="#80FF4D61" StrokeThickness="1.5" />
                             <Path Data="M 29,29 L 53,53 M 53,29 L 29,53" Stroke="{StaticResource B.RedHot}" StrokeThickness="3.5"
                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                         </Grid>
-                        <TextBlock Text="FEHLER" FontFamily="{StaticResource F.Number}" FontSize="25" Foreground="{StaticResource B.RedHot}"
+                        <TextBlock Text="FEHLER" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="25" Foreground="{StaticResource B.RedHot}"
                                    HorizontalAlignment="Center" Margin="0,22,0,0" />
                         <TextBlock Text="{Binding ErrorText}" Style="{StaticResource T.Body}" FontSize="14" HorizontalAlignment="Center"
                                    TextAlignment="Center" Margin="0,10,0,0" />
@@ -1490,15 +1518,345 @@
                     <Button x:Name="FooterVersion" Style="{StaticResource Btn.Link}" DataContext="{Binding Update}"
                             Command="{Binding OpenOverlayCommand}" ToolTip="Version und Updates">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{Binding CurrentVersion}" FontFamily="{StaticResource F.Number}" FontSize="11.5" VerticalAlignment="Center" />
-                            <Border CornerRadius="6" Background="#26E10600" BorderBrush="#66E10600" BorderThickness="1" Padding="5,0,5,1"
+                            <TextBlock Text="{Binding CurrentVersion}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center" />
+                            <Border CornerRadius="6" Background="#26FF2038" BorderBrush="#66FF2038" BorderThickness="1" Padding="5,0,5,1"
                                     Margin="7,0,0,0" VerticalAlignment="Center"
                                     Visibility="{Binding IsUpdateAvailable, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="UPDATE" FontFamily="{StaticResource F.Number}" FontSize="9.5" Foreground="{StaticResource B.RedHot}" />
+                                <TextBlock Text="UPDATE" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="9.5" Foreground="{StaticResource B.RedHot}" />
                             </Border>
                         </StackPanel>
                     </Button>
                 </StackPanel>
+            </Grid>
+
+            <!-- ====== overlay editor (in-window panel; changes apply live and are saved automatically) -->
+            <Grid x:Name="OverlayEditorPanel" Grid.Row="1" Grid.RowSpan="2" DataContext="{Binding OverlayEditor}"
+                  Visibility="{Binding IsOpen, Converter={StaticResource BoolToVis}}">
+                <Border Background="{StaticResource B.Backdrop}" />
+                <Border x:Name="OverlayEditorCard" Style="{StaticResource Card.Modal}" Margin="22,8,22,14" MaxWidth="1240"
+                        KeyboardNavigation.TabNavigation="Cycle">
+                    <Grid Margin="26,20,26,20">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- header -->
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="40" Height="40" CornerRadius="11" Background="#1FFF2038" BorderBrush="#55FF2038" BorderThickness="1">
+                                <Path Width="20" Height="16" Stretch="Uniform" StrokeThickness="1.6" Stroke="{StaticResource B.RedHot}"
+                                      StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Data="M 1,1 H 19 V 13 H 1 Z M 4,4 H 10 M 4,7 H 8 M 12,10 L 14,7 L 16,9 L 18,4" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="Overlay-Editor" Style="{StaticResource T.Title}" FontSize="19" />
+                                <TextBlock Text="Änderungen wirken sofort auf das In-Game-Overlay und werden automatisch gespeichert."
+                                           Style="{StaticResource T.Dim}" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <Button Grid.Column="2" Style="{StaticResource Btn.IconGhost}" VerticalAlignment="Top"
+                                    Command="{Binding CloseCommand}" ToolTip="Schließen (Esc)" AutomationProperties.Name="Overlay-Editor schließen">
+                                <Path Data="M 0,0 L 10,10 M 10,0 L 0,10" StrokeThickness="1.4"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                            </Button>
+                        </Grid>
+
+                        <Grid Grid.Row="1" Margin="0,16,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" MinWidth="440" />
+                                <ColumnDefinition Width="26" />
+                                <ColumnDefinition Width="0.85*" MinWidth="360" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- ============ settings -->
+                            <ScrollViewer Style="{StaticResource SV.Slim}" VerticalScrollBarVisibility="Auto" Padding="0,0,12,0">
+                                <StackPanel>
+                                    <TextBlock Text="ALLGEMEIN" Style="{StaticResource T.Section}" Margin="0,0,0,10" />
+                                    <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding Enabled, Mode=TwoWay}">
+                                        <StackPanel>
+                                            <TextBlock Text="Overlay aktiv" />
+                                            <TextBlock Text="Sichtbar, solange der Boost läuft und nanos world im Vordergrund ist."
+                                                       Style="{StaticResource T.Caption}" FontWeight="Normal" />
+                                        </StackPanel>
+                                    </ToggleButton>
+                                    <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding DesktopPreview, Mode=TwoWay}" Margin="0,12,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="Desktop-Vorschau" />
+                                            <TextBlock Text="Zeigt das Overlay auch ohne Spiel – ohne Live-Daten mit gekennzeichneten Beispielwerten."
+                                                       Style="{StaticResource T.Caption}" FontWeight="Normal" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </ToggleButton>
+
+                                    <TextBlock Text="POSITION" Style="{StaticResource T.Section}" />
+                                    <ListBox Style="{StaticResource List.Choice}" ItemsSource="{Binding Monitors}" SelectedValuePath="Device"
+                                             SelectedValue="{Binding SelectedMonitor, Mode=TwoWay}">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Label}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <Grid Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="22" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="Vordefinierte Position" Style="{StaticResource T.Caption}" Margin="0,0,0,5" />
+                                            <UniformGrid Columns="3" Rows="3" HorizontalAlignment="Left">
+                                                <Button Style="{StaticResource Btn.Anchor}" Command="{Binding SetAnchorCommand}" CommandParameter="TopLeft" ToolTip="Oben links" Tag="{Binding AnchorName, Converter={StaticResource MatchToActive}, ConverterParameter=TopLeft}" />
+                                                <Button Style="{StaticResource Btn.Anchor}" Command="{Binding SetAnchorCommand}" CommandParameter="TopCenter" ToolTip="Oben mittig" Tag="{Binding AnchorName, Converter={StaticResource MatchToActive}, ConverterParameter=TopCenter}" />
+                                                <Button Style="{StaticResource Btn.Anchor}" Command="{Binding SetAnchorCommand}" CommandParameter="TopRight" ToolTip="Oben rechts" Tag="{Binding AnchorName, Converter={StaticResource MatchToActive}, ConverterParameter=TopRight}" />
+                                                <Button Style="{StaticResource Btn.Anchor}" Command="{Binding SetAnchorCommand}" CommandParameter="MiddleLeft" ToolTip="Mitte links" Tag="{Binding AnchorName, Converter={StaticResource MatchToActive}, ConverterParameter=MiddleLeft}" />
+                                                <Button Style="{StaticResource Btn.Anchor}" Command="{Binding SetAnchorCommand}" CommandParameter="Center" ToolTip="Bildschirmmitte" Tag="{Binding AnchorName, Converter={StaticResource MatchToActive}, ConverterParameter=Center}" />
+                                                <Button Style="{StaticResource Btn.Anchor}" Command="{Binding SetAnchorCommand}" CommandParameter="MiddleRight" ToolTip="Mitte rechts" Tag="{Binding AnchorName, Converter={StaticResource MatchToActive}, ConverterParameter=MiddleRight}" />
+                                                <Button Style="{StaticResource Btn.Anchor}" Command="{Binding SetAnchorCommand}" CommandParameter="BottomLeft" ToolTip="Unten links" Tag="{Binding AnchorName, Converter={StaticResource MatchToActive}, ConverterParameter=BottomLeft}" />
+                                                <Button Style="{StaticResource Btn.Anchor}" Command="{Binding SetAnchorCommand}" CommandParameter="BottomCenter" ToolTip="Unten mittig" Tag="{Binding AnchorName, Converter={StaticResource MatchToActive}, ConverterParameter=BottomCenter}" />
+                                                <Button Style="{StaticResource Btn.Anchor}" Command="{Binding SetAnchorCommand}" CommandParameter="BottomRight" ToolTip="Unten rechts" Tag="{Binding AnchorName, Converter={StaticResource MatchToActive}, ConverterParameter=BottomRight}" />
+                                            </UniformGrid>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Abstand zur gewählten Ecke (px bei 100 % Skalierung)" Style="{StaticResource T.Caption}" Margin="0,0,0,5" TextWrapping="Wrap" />
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="12" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="X" Style="{StaticResource T.Caption}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                                <TextBox Grid.Column="1" Style="{StaticResource Input}" KeyDown="EditorInput_KeyDown" VerticalAlignment="Center"
+                                                         Text="{Binding OffsetX, UpdateSourceTrigger=LostFocus, StringFormat=0.#}" AutomationProperties.Name="Abstand X" />
+                                                <TextBlock Grid.Column="3" Text="Y" Style="{StaticResource T.Caption}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                                <TextBox Grid.Column="4" Style="{StaticResource Input}" KeyDown="EditorInput_KeyDown" VerticalAlignment="Center"
+                                                         Text="{Binding OffsetY, UpdateSourceTrigger=LostFocus, StringFormat=0.#}" AutomationProperties.Name="Abstand Y" />
+                                            </Grid>
+                                            <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding SnapToEdges, Mode=TwoWay}" Margin="0,10,0,0"
+                                                          Content="An Bildschirmrändern einrasten" FontWeight="Normal" />
+                                            <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding Locked, Mode=TwoWay}" Margin="0,8,0,0"
+                                                          Content="Position sperren" FontWeight="Normal" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock Text="DARSTELLUNG" Style="{StaticResource T.Section}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Style="{StaticResource Chip}" Padding="3" CornerRadius="10">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton Style="{StaticResource Tab.Segment}" GroupName="OvOrientation" Content="Vertikal" IsChecked="{Binding IsVertical, Mode=TwoWay}" Padding="12,5" />
+                                                <RadioButton Style="{StaticResource Tab.Segment}" GroupName="OvOrientation" Content="Horizontal" IsChecked="{Binding IsHorizontal, Mode=TwoWay}" Padding="12,5" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Style="{StaticResource Chip}" Padding="3" CornerRadius="10" Margin="10,0,0,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton Style="{StaticResource Tab.Segment}" GroupName="OvDensity" Content="Ausführlich" IsChecked="{Binding IsDetailed, Mode=TwoWay}" Padding="12,5" />
+                                                <RadioButton Style="{StaticResource Tab.Segment}" GroupName="OvDensity" Content="Kompakt" IsChecked="{Binding IsCompact, Mode=TwoWay}" Padding="12,5" />
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                    <Grid Margin="0,12,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="150" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="74" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="32" />
+                                            <RowDefinition Height="32" />
+                                            <RowDefinition Height="32" />
+                                            <RowDefinition Height="32" />
+                                            <RowDefinition Height="32" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Text="Größe" Style="{StaticResource T.Dim}" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="0" Grid.Column="1" Style="{StaticResource Slider.Accent}" Minimum="0.6" Maximum="2" SmallChange="0.05" LargeChange="0.1" Value="{Binding Scale, Mode=TwoWay}" AutomationProperties.Name="Größe" />
+                                        <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding ScaleText}" Style="{StaticResource T.Dim}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                        <TextBlock Grid.Row="1" Text="Schriftgröße" Style="{StaticResource T.Dim}" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource Slider.Accent}" Minimum="9" Maximum="22" SmallChange="0.5" LargeChange="1" Value="{Binding FontSize, Mode=TwoWay}" AutomationProperties.Name="Schriftgröße" />
+                                        <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding FontSizeText}" Style="{StaticResource T.Dim}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                        <TextBlock Grid.Row="2" Text="Hintergrund-Deckkraft" Style="{StaticResource T.Dim}" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="2" Grid.Column="1" Style="{StaticResource Slider.Accent}" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="{Binding BackgroundOpacity, Mode=TwoWay}" AutomationProperties.Name="Hintergrund-Deckkraft" />
+                                        <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding BackgroundOpacityText}" Style="{StaticResource T.Dim}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                        <TextBlock Grid.Row="3" Text="Rahmenstärke" Style="{StaticResource T.Dim}" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="3" Grid.Column="1" Style="{StaticResource Slider.Accent}" Minimum="0" Maximum="4" SmallChange="0.5" LargeChange="1" Value="{Binding BorderThickness, Mode=TwoWay}" AutomationProperties.Name="Rahmenstärke" />
+                                        <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding BorderThicknessText}" Style="{StaticResource T.Dim}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                        <TextBlock Grid.Row="4" Text="Abgerundete Ecken" Style="{StaticResource T.Dim}" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="4" Grid.Column="1" Style="{StaticResource Slider.Accent}" Minimum="0" Maximum="24" SmallChange="1" LargeChange="4" Value="{Binding CornerRadius, Mode=TwoWay}" AutomationProperties.Name="Eckenradius" />
+                                        <TextBlock Grid.Row="4" Grid.Column="2" Text="{Binding CornerRadiusText}" Style="{StaticResource T.Dim}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                    </Grid>
+
+                                    <Grid Margin="0,10,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="150" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="96" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="36" />
+                                            <RowDefinition Height="36" />
+                                            <RowDefinition Height="36" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Text="Schriftfarbe" Style="{StaticResource T.Dim}" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Style="{StaticResource Btn.Swatch}" Background="#F4F4F5" Command="{Binding SetColorCommand}" CommandParameter="text:#F4F4F5" ToolTip="#F4F4F5" />
+                                            <Button Style="{StaticResource Btn.Swatch}" Background="#FFFFFF" Command="{Binding SetColorCommand}" CommandParameter="text:#FFFFFF" ToolTip="#FFFFFF" />
+                                            <Button Style="{StaticResource Btn.Swatch}" Background="#A1A1AA" Command="{Binding SetColorCommand}" CommandParameter="text:#A1A1AA" ToolTip="#A1A1AA" />
+                                            <Button Style="{StaticResource Btn.Swatch}" Background="#FDE047" Command="{Binding SetColorCommand}" CommandParameter="text:#FDE047" ToolTip="#FDE047" />
+                                            <Button Style="{StaticResource Btn.Swatch}" Background="#4ADE80" Command="{Binding SetColorCommand}" CommandParameter="text:#4ADE80" ToolTip="#4ADE80" />
+                                        </StackPanel>
+                                        <TextBox Grid.Column="2" Style="{StaticResource Input}" KeyDown="EditorInput_KeyDown" Text="{Binding TextColor, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Schriftfarbe (Hex)" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Row="1" Text="Akzentfarbe" Style="{StaticResource T.Dim}" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Style="{StaticResource Btn.Swatch}" Background="#FF2038" Command="{Binding SetColorCommand}" CommandParameter="accent:#FF2038" ToolTip="#FF2038" />
+                                            <Button Style="{StaticResource Btn.Swatch}" Background="#F97316" Command="{Binding SetColorCommand}" CommandParameter="accent:#F97316" ToolTip="#F97316" />
+                                            <Button Style="{StaticResource Btn.Swatch}" Background="#22D3EE" Command="{Binding SetColorCommand}" CommandParameter="accent:#22D3EE" ToolTip="#22D3EE" />
+                                            <Button Style="{StaticResource Btn.Swatch}" Background="#A78BFA" Command="{Binding SetColorCommand}" CommandParameter="accent:#A78BFA" ToolTip="#A78BFA" />
+                                            <Button Style="{StaticResource Btn.Swatch}" Background="#4ADE80" Command="{Binding SetColorCommand}" CommandParameter="accent:#4ADE80" ToolTip="#4ADE80" />
+                                        </StackPanel>
+                                        <TextBox Grid.Row="1" Grid.Column="2" Style="{StaticResource Input}" KeyDown="EditorInput_KeyDown" Text="{Binding AccentColor, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Akzentfarbe (Hex)" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Row="2" Text="Hintergrundfarbe" Style="{StaticResource T.Dim}" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Style="{StaticResource Btn.Swatch}" Background="#09090B" Command="{Binding SetColorCommand}" CommandParameter="bg:#09090B" ToolTip="#09090B" />
+                                            <Button Style="{StaticResource Btn.Swatch}" Background="#18181B" Command="{Binding SetColorCommand}" CommandParameter="bg:#18181B" ToolTip="#18181B" />
+                                            <Button Style="{StaticResource Btn.Swatch}" Background="#1E1B4B" Command="{Binding SetColorCommand}" CommandParameter="bg:#1E1B4B" ToolTip="#1E1B4B" />
+                                            <Button Style="{StaticResource Btn.Swatch}" Background="#3F0A12" Command="{Binding SetColorCommand}" CommandParameter="bg:#3F0A12" ToolTip="#3F0A12" />
+                                        </StackPanel>
+                                        <TextBox Grid.Row="2" Grid.Column="2" Style="{StaticResource Input}" KeyDown="EditorInput_KeyDown" Text="{Binding BackgroundColor, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Hintergrundfarbe (Hex)" VerticalAlignment="Center" />
+                                    </Grid>
+
+                                    <TextBlock Text="MESSWERTE" Style="{StaticResource T.Section}" />
+                                    <ItemsControl ItemsSource="{Binding Metrics}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <UniformGrid Columns="2" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <CheckBox Style="{StaticResource Check.Accent}" IsChecked="{Binding IsOn, Mode=TwoWay}" Margin="0,0,10,9"
+                                                          FontSize="12.5" FontWeight="Normal" ToolTip="{Binding Hint}">
+                                                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                                </CheckBox>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <TextBlock Text="TASTENKÜRZEL (GLOBAL)" Style="{StaticResource T.Section}" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="150" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="38" />
+                                            <RowDefinition Height="38" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Text="Ein-/Ausblenden" Style="{StaticResource T.Dim}" VerticalAlignment="Center" />
+                                        <Button Grid.Column="1" Style="{StaticResource Btn.Ghost}" HorizontalAlignment="Left" MinWidth="240" Padding="12,6"
+                                                Command="{Binding CaptureHotkeyCommand}" CommandParameter="toggle" Content="{Binding ToggleHotkeyText}"
+                                                ToolTip="Klicken und neue Tastenkombination drücken (Esc bricht ab)" />
+                                        <TextBlock Grid.Row="1" Text="Bearbeiten" Style="{StaticResource T.Dim}" VerticalAlignment="Center" />
+                                        <Button Grid.Row="1" Grid.Column="1" Style="{StaticResource Btn.Ghost}" HorizontalAlignment="Left" MinWidth="240" Padding="12,6"
+                                                Command="{Binding CaptureHotkeyCommand}" CommandParameter="edit" Content="{Binding EditHotkeyText}"
+                                                ToolTip="Klicken und neue Tastenkombination drücken (Esc bricht ab)" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding CaptureHint}" Style="{StaticResource T.Caption}" Foreground="{StaticResource B.Warn}" TextWrapping="Wrap"
+                                               Visibility="{Binding CaptureHint, Converter={StaticResource NullToCollapsed}}" Margin="0,4,0,0" />
+                                    <TextBlock Text="{Binding HotkeyError}" Style="{StaticResource T.Caption}" Foreground="{StaticResource B.Warn}" TextWrapping="Wrap"
+                                               Visibility="{Binding HasHotkeyError, Converter={StaticResource BoolToVis}}" Margin="0,4,0,0" />
+
+                                    <TextBlock Text="LEISTUNG" Style="{StaticResource T.Section}" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="150" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="130" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Aktualisierung" Style="{StaticResource T.Dim}" VerticalAlignment="Center" />
+                                        <Slider Grid.Column="1" Style="{StaticResource Slider.Accent}" Minimum="250" Maximum="2000" SmallChange="50" LargeChange="250"
+                                                Value="{Binding RefreshIntervalMs, Mode=TwoWay}" AutomationProperties.Name="Aktualisierungsintervall" />
+                                        <TextBlock Grid.Column="2" Text="{Binding RefreshText}" Style="{StaticResource T.Dim}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                    </Grid>
+                                    <TextBlock Style="{StaticResource T.Caption}" TextWrapping="Wrap" Margin="0,8,0,6"
+                                               Text="Das Overlay liest dieselben Messwerte wie das Dashboard – es fragt die Hardware nicht zusätzlich ab, zeichnet nur bei neuen Werten neu und pausiert vollständig, solange es ausgeblendet ist." />
+                                </StackPanel>
+                            </ScrollViewer>
+
+                            <!-- ============ live preview + status -->
+                            <Grid Grid.Column="2">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" MinHeight="220" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <DockPanel>
+                                    <TextBlock Text="LIVE-VORSCHAU" Style="{StaticResource T.Section}" Margin="0,0,0,8" />
+                                    <TextBlock x:Name="EditorPreviewSource" Style="{StaticResource T.Caption}" HorizontalAlignment="Right" VerticalAlignment="Top" />
+                                </DockPanel>
+                                <Border Grid.Row="1" CornerRadius="14" BorderBrush="{StaticResource B.Stroke}" BorderThickness="1" ClipToBounds="True">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#FF2A3340" Offset="0" />
+                                            <GradientStop Color="#FF4B5563" Offset="0.45" />
+                                            <GradientStop Color="#FF1F2937" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <Grid>
+                                        <!-- a stylised "game scene" so the overlay contrast can be judged on a bright, busy background -->
+                                        <Path Data="M 0,170 L 70,120 L 130,150 L 210,85 L 300,140 L 380,100 L 460,150 L 460,400 L 0,400 Z" Stretch="Fill"
+                                              VerticalAlignment="Bottom" Height="140" Fill="#40000000" />
+                                        <Ellipse Width="120" Height="120" Fill="#30FFF3C4" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,24,40,0" />
+                                        <ContentControl x:Name="EditorPreviewHost" Margin="16" />
+                                    </Grid>
+                                </Border>
+                                <StackPanel Grid.Row="2" Margin="0,14,0,0">
+                                    <Border Style="{StaticResource Tile.Inner}">
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource T.Caption}">
+                                                <Run Text="Anzeigemodus von nanos world: " /><Run Text="{Binding DisplayModeText, Mode=OneWay}" Foreground="{StaticResource B.Text}" />
+                                            </TextBlock>
+                                            <TextBlock Style="{StaticResource T.Caption}" Margin="0,3,0,0"
+                                                       Visibility="{Binding TargetMonitorText, Converter={StaticResource NullToCollapsed}}">
+                                                <Run Text="Ziel: " /><Run Text="{Binding TargetMonitorText, Mode=OneWay}" Foreground="{StaticResource B.Text}" />
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding FrameGenerationText}" Style="{StaticResource T.Caption}" TextWrapping="Wrap" Margin="0,3,0,0"
+                                                       Visibility="{Binding FrameGenerationText, Converter={StaticResource NullToCollapsed}}" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="{StaticResource B.WarnSoft}" BorderBrush="#66F5B02E" BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,10,0,0"
+                                            Visibility="{Binding ShowExclusiveFullscreenHint, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel>
+                                            <TextBlock Text="Exklusives Vollbild erkannt" FontWeight="SemiBold" Foreground="{StaticResource B.Warn}" />
+                                            <TextBlock Style="{StaticResource T.Dim}" Margin="0,3,0,0"
+                                                       Text="Im exklusiven Vollbild gibt Windows die Anzeige direkt an das Spiel ab – externe Overlays werden dort nicht zuverlässig dargestellt. In nanos world unter Einstellungen → Grafik den Anzeigemodus „Randloses Vollbild“ wählen; danach erscheint das Overlay über dem Spiel." />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                                <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+                                    <Button Style="{StaticResource Btn.Link}" Command="{Binding ResetCommand}" Content="Standard wiederherstellen" VerticalAlignment="Center" Margin="0,0,14,0" />
+                                    <Button Command="{Binding ToggleEditModeCommand}" Padding="16,9" Margin="0,0,10,0">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource Btn.Ghost}">
+                                                <Setter Property="Content" Value="Position bearbeiten" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding EditMode}" Value="True">
+                                                        <Setter Property="Content" Value="Bearbeitung beenden" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Style="{StaticResource Btn.Primary}" Command="{Binding CloseCommand}" Content="Fertig" Padding="22,9" />
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+                    </Grid>
+                </Border>
             </Grid>
 
             <!-- ====== update overlay (in-window modal; title bar stays usable) -->
@@ -1532,7 +1890,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <Grid Width="44" Height="44" VerticalAlignment="Top">
-                                <Ellipse Fill="#1FE10600" Stroke="#66E10600" StrokeThickness="1" />
+                                <Ellipse Fill="#1FFF2038" Stroke="#66FF2038" StrokeThickness="1" />
                                 <Path Width="16" Height="16" StrokeThickness="1.6" Stroke="{StaticResource B.RedHot}"
                                       StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                       Data="M 13.17,6.12 A 5.5,5.5 0 0 0 2.83,6.12 M 1.81,3.30 L 2.83,6.12 L 5.41,4.62 M 2.83,9.88 A 5.5,5.5 0 0 0 13.17,9.88 M 14.19,12.70 L 13.17,9.88 L 10.59,11.38"
@@ -1570,16 +1928,16 @@
                             <Border Style="{StaticResource Chip}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="Installiert " FontSize="11" Foreground="{StaticResource B.TextMute}" VerticalAlignment="Center" />
-                                    <TextBlock Text="{Binding CurrentVersion}" FontFamily="{StaticResource F.Number}" FontSize="12" />
+                                    <TextBlock Text="{Binding CurrentVersion}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="12" />
                                 </StackPanel>
                             </Border>
                             <StackPanel Orientation="Horizontal" Visibility="{Binding AvailableVersion, Converter={StaticResource NullToCollapsed}}">
                                 <Path Data="M 0,4 L 14,4 M 10,0 L 14,4 L 10,8" Stroke="{StaticResource B.TextMute}" StrokeThickness="1.4"
                                       VerticalAlignment="Center" Margin="10,0" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
-                                <Border Style="{StaticResource Chip}" Background="#26E10600" BorderBrush="#80E10600">
+                                <Border Style="{StaticResource Chip}" Background="#26FF2038" BorderBrush="#80FF2038">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="Neu " FontSize="11" Foreground="{StaticResource B.TextDim}" VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding AvailableVersion, Converter={StaticResource VersionLabel}}" FontFamily="{StaticResource F.Number}"
+                                        <TextBlock Text="{Binding AvailableVersion, Converter={StaticResource VersionLabel}}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold"
                                                    FontSize="12" Foreground="{StaticResource B.Text}" />
                                     </StackPanel>
                                 </Border>
@@ -1684,23 +2042,23 @@
                                         </Border.RenderTransform>
                                     </Border>
                                 </Grid>
-                                <TextBlock Grid.Column="1" FontFamily="{StaticResource F.Number}" FontSize="13" Margin="12,0,0,0" MinWidth="44"
+                                <TextBlock Grid.Column="1" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="13" Margin="12,0,0,0" MinWidth="44"
                                            TextAlignment="Right" Text="{Binding ProgressPercent, StringFormat={}{0:0} %}" />
                             </Grid>
                             <Grid Margin="0,8,0,0"
                                   Visibility="{Binding State, Converter={StaticResource EnumToVis}, ConverterParameter='Downloading,Verifying,ReadyToInstall,Installing'}">
-                                <TextBlock Text="{Binding ProgressText}" Style="{StaticResource T.Caption}" FontFamily="{StaticResource F.Number}"
+                                <TextBlock Text="{Binding ProgressText}" Style="{StaticResource T.Caption}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold"
                                            HorizontalAlignment="Left" />
-                                <TextBlock Text="{Binding SpeedText}" Style="{StaticResource T.Caption}" FontFamily="{StaticResource F.Number}"
+                                <TextBlock Text="{Binding SpeedText}" Style="{StaticResource T.Caption}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold"
                                            HorizontalAlignment="Center" />
-                                <TextBlock Text="{Binding EtaText}" Style="{StaticResource T.Caption}" FontFamily="{StaticResource F.Number}"
+                                <TextBlock Text="{Binding EtaText}" Style="{StaticResource T.Caption}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold"
                                            HorizontalAlignment="Right" />
                             </Grid>
                         </StackPanel>
 
                         <!-- error -->
-                        <Border Grid.Row="5" Margin="0,16,0,0" CornerRadius="10" Padding="12,10" Background="#1AFF2A2A"
-                                BorderBrush="#59FF2A2A" BorderThickness="1"
+                        <Border Grid.Row="5" Margin="0,16,0,0" CornerRadius="10" Padding="12,10" Background="#1AFF4D61"
+                                BorderBrush="#59FF4D61" BorderThickness="1"
                                 Visibility="{Binding ErrorText, Converter={StaticResource NullToCollapsed}}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -1830,9 +2188,9 @@
         </Grid>
 
         <!-- ====================================================== shown while closing restores synchronously -->
-        <Grid x:Name="ClosingOverlay" Visibility="Collapsed" Background="#F207070A">
+        <Grid x:Name="ClosingOverlay" Visibility="Collapsed" Background="#F209090B">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                <TextBlock Text="WIEDERHERSTELLUNG" FontFamily="{StaticResource F.Number}" FontSize="25" Foreground="{StaticResource B.Text}"
+                <TextBlock Text="WIEDERHERSTELLUNG" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="25" Foreground="{StaticResource B.Text}"
                            HorizontalAlignment="Center" />
                 <TextBlock Text="Alle Änderungen werden zurückgesetzt – das Fenster schließt sich danach automatisch."
                            Style="{StaticResource T.Dim}" FontSize="14" HorizontalAlignment="Center" Margin="0,8,0,0" />

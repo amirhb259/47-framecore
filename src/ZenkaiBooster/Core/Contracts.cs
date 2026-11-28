@@ -330,6 +330,7 @@ public sealed partial class BoosterConfig
         ServicesToPause ??= new();
         BackgroundProcessesToDeprioritize ??= new();
         NeverTouchProcesses ??= new();
+        Overlay = (Overlay ?? new()).Sanitize();
         return this;
     }
 

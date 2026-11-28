@@ -71,6 +71,7 @@ public partial class MainWindow : Window
         _vm.PropertyChanged += OnVmPropertyChanged;
         _updateSource.PropertyChanged += OnUpdatePropertyChanged;
         if (Application.Current is not null) Application.Current.SessionEnding += OnSessionEnding;
+        InitOverlayEditor();
 
 #if DEBUG
         ApplyDesignPreviewFromEnvironment();
@@ -167,6 +168,12 @@ public partial class MainWindow : Window
             // loop busy for nothing.
             SetRunning(_updateSpinSb, ambient && _updateIsBusy(), stopInsteadOfPause: true);
             _updateDotPulse.Set(ambient && _updateIsAvailable());
+            // The editor preview refreshes only while the editor is open and the window can be seen.
+            if (_editorPreviewTimer is not null)
+            {
+                if (visible && _vm.OverlayEditor.IsOpen) _editorPreviewTimer.Start();
+                else _editorPreviewTimer.Stop();
+            }
 
             // While the update dialog covers the dashboard, it only needs the slow (1 Hz) refresh.
             _vm.SetViewActivity(!visible ? ViewActivity.Hidden
@@ -475,6 +482,7 @@ public partial class MainWindow : Window
     {
         _closed = true;
         StopAllAnimations();
+        _editorPreviewTimer?.Stop();
         _vm.PropertyChanged -= OnVmPropertyChanged;
         _updateSource.PropertyChanged -= OnUpdatePropertyChanged;
         if (Application.Current is not null) Application.Current.SessionEnding -= OnSessionEnding;

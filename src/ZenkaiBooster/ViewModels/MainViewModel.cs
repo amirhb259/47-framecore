@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using ZenkaiBooster.Core;
 using ZenkaiBooster.Engine;
 using ZenkaiBooster.Gpu;
+using ZenkaiBooster.Overlay;
 using ZenkaiBooster.UI;
 using System.IO;
 using UpdateState = ZenkaiBooster.Update.UpdateState;
@@ -92,7 +93,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
 
     private volatile BoostSession? _session;
     private GameProcessInfo? _game;
-    private OverlayWindow? _overlay;
     private MetricsSnapshot? _pendingSnapshot;
     private MetricsSnapshot? _lastSnapshot;
     private int _snapshotVersion;
@@ -140,7 +140,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         }
 
         IsElevated = Elevation.IsElevated;
-        _isOverlayEnabled = _cfg.EnableOverlay;
+        Overlay = CreateOverlay();
+        OverlayEditor = new OverlayEditorViewModel(Overlay);
         WatchedProcessesText = "Überwachte Prozesse: " +
                                string.Join(", ", _cfg.GameProcessNames.Select(n => BoosterConfig.StripExe(n) + ".exe"));
 
@@ -291,18 +292,18 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>True when the last restore left changes open (shown with a warning glyph instead of the success check).</summary>
     public bool LastRestoreFailed { get => _lastRestoreFailed; private set => SetField(ref _lastRestoreFailed, value); }
 
-    private bool _isOverlayEnabled;
+    /// <summary>Master switch of the in-game overlay (bound by the dashboard toggle, Strg+O and the global shortcut).</summary>
     public bool IsOverlayEnabled
     {
-        get => _isOverlayEnabled;
-        set
-        {
-            if (!SetField(ref _isOverlayEnabled, value)) return;
-            _cfg.EnableOverlay = value;
-            _cfg.Save();
-            UpdateOverlayVisibility();
-        }
+        get => Overlay.Enabled;
+        set => Overlay.Enabled = value;
     }
+
+    /// <summary>The in-game overlay (visibility, placement, display mode of the game).</summary>
+    public OverlayController Overlay { get; }
+
+    /// <summary>Settings panel of the overlay editor.</summary>
+    public OverlayEditorViewModel OverlayEditor { get; }
 
     // ================================================================== Adaptive Core
     private AdaptiveCoreStatus? _adaptive;
@@ -972,6 +973,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             GameAdapterText = FormatGameAdapter(_shownGameAdapter);
             StatusText = BoostActiveStatus(_cfg.EnableAdaptive);
             AddLog("Boost aktiv.");
+            _fullscreenHintShown = false;
+            Overlay.OnSessionStarted();
             UpdateOverlayVisibility();
         }
         catch (Exception ex)
@@ -1030,6 +1033,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             var report = await RestoreAndCloseSessionAsync().ConfigureAwait(true);
             if (IsShutdown) return;
             _lastStopReport = report;
+            Overlay.OnSessionEnded();
             ReportRestore(report);
             ResetMetrics();
             GoToIdleState();
@@ -1191,7 +1195,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             {
                 _lastSnapshot = s;
                 _dashboardStale = true;
-                _overlay?.Update(s);
             }
         }
 
@@ -1377,38 +1380,44 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     }
 
     // ================================================================== overlay
-    private void UpdateOverlayVisibility()
+    private OverlayController CreateOverlay()
     {
-        bool want = !IsShutdown && IsOverlayEnabled && State == AppState.Boosting && _session is not null;
-        if (want && _overlay is null)
+        var overlay = new OverlayController(_cfg,
+            () => Volatile.Read(ref _pendingSnapshot) ?? _lastSnapshot,
+            () => !IsShutdown && State == AppState.Boosting && _session is not null,
+            () => _game?.Pid ?? 0);
+        overlay.PropertyChanged += OnOverlayPropertyChanged;
+        return overlay;
+    }
+
+    private bool _fullscreenHintShown;
+
+    private void OnOverlayPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (IsShutdown) return;
+        switch (e.PropertyName)
         {
-            try
-            {
-                var overlay = new OverlayWindow();
-                overlay.Closed += (_, _) => { if (ReferenceEquals(_overlay, overlay)) _overlay = null; };
-                overlay.Show();
-                _overlay = overlay;
-                if (_lastSnapshot is not null) overlay.Update(_lastSnapshot);
-            }
-            catch (Exception ex)
-            {
-                Log.Warn(Src, "Overlay konnte nicht angezeigt werden.", ex);
-                _overlay = null;
-            }
-        }
-        else if (!want && _overlay is not null)
-        {
-            CloseOverlay();
+            case nameof(OverlayController.Enabled):
+                OnPropertyChanged(nameof(IsOverlayEnabled));
+                break;
+            case nameof(OverlayController.ShowExclusiveFullscreenHint):
+                if (Overlay.ShowExclusiveFullscreenHint && !_fullscreenHintShown && IsOverlayEnabled)
+                {
+                    _fullscreenHintShown = true;
+                    AddLog("Exklusives Vollbild erkannt – Overlay wird dort nicht zuverlässig angezeigt.");
+                    ShowToast("nanos world läuft im exklusiven Vollbild",
+                        "Windows zeigt externe Overlays über exklusivem Vollbild nicht zuverlässig an. Für ein sichtbares " +
+                        "FPS-Overlay in nanos world unter Einstellungen → Grafik den Anzeigemodus „Randloses Vollbild“ wählen.",
+                        isError: false);
+                }
+                break;
         }
     }
 
-    private void CloseOverlay()
+    private void UpdateOverlayVisibility()
     {
-        var overlay = _overlay;
-        _overlay = null;
-        if (overlay is null) return;
-        try { overlay.Close(); }
-        catch (Exception ex) { Log.Warn(Src, "Overlay konnte nicht geschlossen werden.", ex); }
+        if (IsShutdown) return;
+        Overlay.Refresh();
     }
 
     // ================================================================== helpers
@@ -1537,7 +1546,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
 
         try { _uiTimer.Stop(); } catch (Exception ex) { Log.Warn(Src, "UI-Timer konnte nicht gestoppt werden.", ex); }
         try { _toastTimer.Stop(); } catch (Exception ex) { Log.Warn(Src, "Hinweis-Timer konnte nicht gestoppt werden.", ex); }
-        CloseOverlay();
+        try { Overlay.Dispose(); } catch (Exception ex) { Log.Warn(Src, "Overlay konnte nicht beendet werden.", ex); }
 
         try
         {

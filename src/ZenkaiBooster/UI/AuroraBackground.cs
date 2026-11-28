@@ -31,7 +31,7 @@ public sealed class AuroraBackground : FrameworkElement
     private const int LutSize = 1024;
 
     /// <summary>Base colour (#07070A). Blending happens in sRGB space – exactly like WPF's own alpha blending.</summary>
-    private static readonly (float R, float G, float B) BaseColor = Srgb(0x07, 0x07, 0x0A);
+    private static readonly (float R, float G, float B) BaseColor = Srgb(0x09, 0x09, 0x0B);
 
     /// <summary>
     /// One drifting glow (window-relative anchor). Motion is a sine-eased auto-reversing drift:
@@ -67,16 +67,16 @@ public sealed class AuroraBackground : FrameworkElement
     private static readonly Blob[] Blobs =
     {
         // deep crimson, top-left (main light source)
-        new((w, h) => new Point(110, 30), 470, Srgb(0x7A, 0x00, 0x10),
+        new((w, h) => new Point(110, 30), 470, Srgb(0x8C, 0x0E, 0x1E),
             new[] { (0.0, 0x5C / 255.0), (0.5, 0x1C / 255.0), (1.0, 0.0) }, 160, 23, 100, 17),
         // primary red, bottom-right – faint
-        new((w, h) => new Point(w - 90, h - 40), 440, Srgb(0xE1, 0x06, 0x00),
+        new((w, h) => new Point(w - 90, h - 40), 440, Srgb(0xFF, 0x20, 0x38),
             new[] { (0.0, 0x22 / 255.0), (0.5, 0x09 / 255.0), (1.0, 0.0) }, -170, 27, -90, 19),
         // dark red, top-right
         new((w, h) => new Point(w - 340, 20), 300, Srgb(0x5A, 0x00, 0x0A),
             new[] { (0.0, 0x34 / 255.0), (1.0, 0.0) }, -130, 21, 120, 25),
         // crimson, bottom-left
-        new((w, h) => new Point(400, h + 90), 360, Srgb(0x7A, 0x00, 0x10),
+        new((w, h) => new Point(400, h + 90), 360, Srgb(0x8C, 0x0E, 0x1E),
             new[] { (0.0, 0x2C / 255.0), (1.0, 0.0) }, 120, 29, -80, 22),
     };
 
