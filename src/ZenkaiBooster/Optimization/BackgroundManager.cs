@@ -8,10 +8,13 @@ namespace ZenkaiBooster.Optimization;
 
 /// <summary>
 /// Background load reduction during a boost: pauses configured services, optionally closes OneDrive (opt-in), and – for
-/// the Adaptive Core Engine – EcoQoS + lower priority (<see cref="BoosterConfig.DeprioritizeBackgroundProcesses"/>) or
-/// CPU-set confinement (<see cref="BoosterConfig.UseCpuSetsForBackground"/>) of <b>measured</b> contender processes.
-/// There is no blind deprioritization: processes are only changed as part of an A/B/A experiment. Every change is
-/// journaled write-ahead.
+/// the Adaptive Core Engine – EcoQoS + one-step lower priority (<see cref="BoosterConfig.DeprioritizeBackgroundProcesses"/>),
+/// lower memory priority (<see cref="BoosterConfig.LowerBackgroundMemoryPriority"/>) or CPU-set confinement
+/// (<see cref="BoosterConfig.UseCpuSetsForBackground"/>) of <b>measured</b> contender processes. The contender monitor
+/// (<see cref="StartContenderMonitoring"/>, <see cref="GetContenders"/>) measures CPU, working set, I/O and – on demand –
+/// GPU per process. There is no blind deprioritization: processes are only changed as part of an A/B/A experiment, never
+/// the foreground program, never anything on the never-touch list, and no application is ever closed (OneDrive only with
+/// explicit opt-in). Every change is journaled write-ahead and restored exactly.
 /// </summary>
 public sealed class BackgroundManager
 {
@@ -36,7 +39,14 @@ public sealed class BackgroundManager
         ArgumentNullException.ThrowIfNull(cpu);
         _cfg = cfg;
         _cpu = cpu;
+        _monitor = new ContenderMonitor(cfg);
     }
+
+    private readonly ContenderMonitor _monitor;
+
+    /// <summary>Contender actions by caller-chosen action id → journal + created entry ids (guarded by _actionsLock).</summary>
+    private readonly Dictionary<string, (IChangeJournal Journal, List<string> EntryIds)> _actions = new(StringComparer.Ordinal);
+    private readonly object _actionsLock = new();
 
     // Stop flag: own tiny lock (never held across work) so BeginStop never waits for a busy _sync.
     private readonly object _stopLock = new();
@@ -49,6 +59,7 @@ public sealed class BackgroundManager
     public void BeginStop()
     {
         lock (_stopLock) _stopping = true;
+        StopContenderMonitoring();
     }
 
     /// <summary>True once <see cref="BeginStop"/> was called.</summary>
@@ -237,16 +248,18 @@ public sealed class BackgroundManager
     // ================================================================== processes
 
     /// <summary>
-    /// Normal / Above normal → Below normal (journaled). Returns the journal entry id, null when nothing was changed.
-    /// Caller holds _sync and passes the current priority class.
+    /// Lowers the priority class by exactly one step (Above normal → Normal, Normal → Below normal; journaled). Returns the
+    /// journal entry id, null when nothing was changed. Caller holds _sync and passes the current priority class.
     /// </summary>
     private string? TryLowerPriorityLocked(SafeKernelHandle h, int pid, long start, string name, uint current, IChangeJournal journal)
     {
-        // Only Normal / Above normal are lowered: a High (or Realtime) process was set so deliberately, and restoring
-        // "High" from the user-writable journal is refused by the replay guard (RestoreGuards.DecidePriorityRestore).
-        if (current is not (NORMAL_PRIORITY_CLASS or ABOVE_NORMAL_PRIORITY_CLASS) || IsStopping) return null;
+        // Only Normal / Above normal are lowered, by one step: a High (or Realtime) process was set so deliberately, and
+        // restoring "High" from the user-writable journal is refused by the replay guard (RestoreGuards.DecidePriorityRestore).
+        if (RestoreGuards.ContenderPriorityTarget(current) is not { } target || IsStopping) return null;
+        // Already lowered by us (another action, not yet reverted) → never a second step below the original.
+        if (HasPendingEntry(journal, ChangeKinds.ProcessPriority, pid, start)) return null;
         JournalEntry? pe = TryRecord(journal, Src, ChangeKinds.ProcessPriority,
-            $"Priorität {name} ({pid}): {PriorityName(current)} → {PriorityName(BELOW_NORMAL_PRIORITY_CLASS)}",
+            $"Priorität {name} ({pid}): {PriorityName(current)} → {PriorityName(target)}",
             new Dictionary<string, string>
             {
                 ["pid"] = Inv(pid),
@@ -255,14 +268,14 @@ public sealed class BackgroundManager
             });
         if (pe is null) return null; // not durably journaled → priority stays unchanged
 
-        if (!SetPriorityClass(h, BELOW_NORMAL_PRIORITY_CLASS))
+        if (!SetPriorityClass(h, target))
         {
             int err = Marshal.GetLastWin32Error();
             TryRemove(journal, Src, pe.Id);
             Log.Warn(Src, $"{name} ({pid}): Priorität nicht änderbar: {ErrorText(err)}");
             return null;
         }
-        Log.Info(Src, $"{name} ({pid}): Priorität {PriorityName(current)} → {PriorityName(BELOW_NORMAL_PRIORITY_CLASS)}.");
+        Log.Info(Src, $"{name} ({pid}): Priorität {PriorityName(current)} → {PriorityName(target)}.");
         if (IsStopping)
         {
             CpuOptimizer.RevertIfStopping(true, CpuOptimizer.PriorityRestorer, pe, journal, Src);
@@ -275,7 +288,9 @@ public sealed class BackgroundManager
 
     /// <summary>
     /// True when <paramref name="pid"/> may be throttled as a contender of the game: a live process of the user's session,
-    /// not the game, not this app, not on the never-touch list. Returns the process name.
+    /// not the game, not this app, not on the never-touch list (config + compiled list incl. prefix patterns) and not the
+    /// process owning the current foreground window (the program the user is interacting with is never deprioritised).
+    /// Returns the process name.
     /// </summary>
     public bool IsEligibleContender(int pid, GameProcessInfo game, out string name)
     {
@@ -283,6 +298,7 @@ public sealed class BackgroundManager
         try
         {
             if (pid <= 4 || pid == Environment.ProcessId || (game is not null && pid == game.Pid)) return false;
+            if (pid == GetForegroundProcessId()) return false;
             string? path = GetImagePath(pid);
             if (string.IsNullOrEmpty(path)) return false; // protected / exited → never touched
             name = BoosterConfig.StripExe(Path.GetFileName(path));
@@ -586,6 +602,274 @@ public sealed class BackgroundManager
         return qe.Id;
     }
 
+    // ================================================================== contender monitor + actions (public API)
+
+    /// <summary>
+    /// Starts the resource-friendly contender measurement for this game instance (CPU, working set + growth, I/O; GPU on
+    /// demand). Adaptive interval 5–30 s; nothing runs before this call or after <see cref="StopContenderMonitoring"/> /
+    /// <see cref="BeginStop"/>. Never throws.
+    /// </summary>
+    public void StartContenderMonitoring(GameProcessInfo game)
+    {
+        if (game is null || IsStopping) return;
+        _monitor.Start(game);
+    }
+
+    /// <summary>Synchronous scan of the contender monitor (tests / diagnostics).</summary>
+    internal void ScanContendersNow() => _monitor.ScanNow();
+
+    /// <summary>Stops the contender measurement (also done by <see cref="BeginStop"/>). Idempotent, never throws.</summary>
+    public void StopContenderMonitoring()
+    {
+        try { _monitor.Stop(); }
+        catch (Exception ex) { Log.Warn(Src, "Hintergrund-Messung konnte nicht beendet werden", ex); }
+    }
+
+    /// <summary>
+    /// Measured background processes competing for <paramref name="kind"/>, strongest first (at most
+    /// <paramref name="max"/>). Only eligible processes appear (own session, not the game/app, never-touch list honoured;
+    /// the foreground check is done again when an action is applied). Reads the last scan – no system calls. Empty while
+    /// monitoring is off. The first <see cref="ResourceKind.Gpu"/> request enables per-process GPU sampling. Never throws.
+    /// </summary>
+    public IReadOnlyList<ContenderInfo> GetContenders(ResourceKind kind, int max = 8)
+    {
+        try { return _monitor.GetContenders(kind, max); }
+        catch (Exception ex)
+        {
+            Log.Debug(Src, "Konkurrenzprozesse nicht lesbar: " + ex.Message);
+            return Array.Empty<ContenderInfo>();
+        }
+    }
+
+    /// <summary>
+    /// Efficiency action for measured contenders: EcoQoS (Windows 11, original state journaled) + priority class one step
+    /// lower (Above normal → Normal, Normal → Below normal; never High/Realtime). Every change is journaled write-ahead and
+    /// filed under <paramref name="actionId"/> for <see cref="RevertContenderActions"/>. Requires
+    /// <see cref="BoosterConfig.DeprioritizeBackgroundProcesses"/>. Returns the number of processes changed; never throws.
+    /// </summary>
+    public int ApplyEfficiency(IEnumerable<int> pids, GameProcessInfo game, IChangeJournal journal, string actionId) =>
+        RunAction(nameof(ApplyEfficiency), pids, game, journal, actionId, priority: true, ecoQos: true, memory: false);
+
+    /// <summary>
+    /// Lowers the memory priority (SetProcessInformation / ProcessMemoryPriority) of measured contenders from Normal (5) to
+    /// Low (2): their pages leave the standby list before the game's. Journaled under <paramref name="actionId"/>; a
+    /// process that set its own memory priority is left alone. Requires
+    /// <see cref="BoosterConfig.DeprioritizeBackgroundProcesses"/> and <see cref="BoosterConfig.LowerBackgroundMemoryPriority"/>.
+    /// Returns the number of processes changed; never throws.
+    /// </summary>
+    public int LowerMemoryPriority(IEnumerable<int> pids, GameProcessInfo game, IChangeJournal journal, string actionId) =>
+        RunAction(nameof(LowerMemoryPriority), pids, game, journal, actionId, priority: false, ecoQos: false, memory: true);
+
+    /// <summary>
+    /// For I/O-heavy contenders (see <see cref="GetContenders"/> with <see cref="ResourceKind.DiskIo"/>): priority class one
+    /// step lower + memory priority Low – the documented means available for another process. (Its I/O priority itself is
+    /// not changed: Windows offers no documented API to set the I/O priority of another process; the lower CPU priority
+    /// makes it issue I/O less often while the game runs.) Journaled under <paramref name="actionId"/>. Returns the number
+    /// of processes changed; never throws.
+    /// </summary>
+    public int DeprioritizeDiskHeavy(IEnumerable<int> pids, GameProcessInfo game, IChangeJournal journal, string actionId) =>
+        RunAction(nameof(DeprioritizeDiskHeavy), pids, game, journal, actionId, priority: true, ecoQos: false, memory: true);
+
+    /// <summary>
+    /// Reverts exactly the changes filed under <paramref name="actionId"/> (through the same restore handlers and replay
+    /// guards as a full restore). Entries that cannot be restored right now stay journaled (and filed) for the session
+    /// restore. Unknown ids → 0. Returns the number of reverted changes; never throws.
+    /// </summary>
+    public int RevertContenderActions(string actionId)
+    {
+        if (string.IsNullOrEmpty(actionId)) return 0;
+        try
+        {
+            IChangeJournal journal;
+            string[] ids;
+            lock (_actionsLock)
+            {
+                if (!_actions.TryGetValue(actionId, out var action)) return 0;
+                journal = action.Journal;
+                ids = action.EntryIds.ToArray();
+            }
+            if (ids.Length == 0)
+            {
+                lock (_actionsLock) _actions.Remove(actionId);
+                return 0;
+            }
+
+            RestoreReport report = RestoreCoordinator.RestoreEntries(journal, ContenderRestoreHandlers(), ids);
+            var stillPending = new HashSet<string>(journal.Entries.Select(e => e.Id), StringComparer.Ordinal);
+            lock (_actionsLock)
+            {
+                if (_actions.TryGetValue(actionId, out var action))
+                {
+                    action.EntryIds.RemoveAll(id => !stillPending.Contains(id));
+                    if (action.EntryIds.Count == 0) _actions.Remove(actionId);
+                }
+            }
+            Log.Info(Src, $"Aktion „{actionId}“ zurückgesetzt: {report.Restored} Änderung(en)" +
+                          (report.Failed > 0 ? $", {report.Failed} offen (bleiben im Journal)." : "."));
+            return report.Restored;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn(Src, $"Aktion „{actionId}“ konnte nicht zurückgesetzt werden", ex);
+            return 0;
+        }
+    }
+
+    /// <summary>Journal entry ids currently filed under an action id (empty when unknown).</summary>
+    public IReadOnlyList<string> GetActionEntryIds(string actionId)
+    {
+        lock (_actionsLock)
+            return _actions.TryGetValue(actionId ?? "", out var a) ? a.EntryIds.ToArray() : Array.Empty<string>();
+    }
+
+    private static IEnumerable<IRestoreHandler> ContenderRestoreHandlers() => new[]
+    {
+        CpuOptimizer.PriorityRestorer,
+        CpuOptimizer.ThrottlingRestorer,
+        new ProcessDefaultCpuSetsRestoreHandler(),
+        MemoryPriorityRestorer
+    };
+
+    private static readonly IRestoreHandler MemoryPriorityRestorer = new ProcessMemoryPriorityRestoreHandler();
+
+    private int RunAction(string what, IEnumerable<int> pids, GameProcessInfo game, IChangeJournal journal, string actionId,
+        bool priority, bool ecoQos, bool memory)
+    {
+        if (pids is null || journal is null || string.IsNullOrWhiteSpace(actionId)) return 0;
+        if (!_cfg.DeprioritizeBackgroundProcesses)
+        {
+            Log.Info(Src, "Drosselung von Hintergrundprozessen ist in der Konfiguration deaktiviert – keine Änderung.");
+            return 0;
+        }
+        memory &= _cfg.LowerBackgroundMemoryPriority;
+        if (!priority && !ecoQos && !memory) return 0;
+
+        var created = new List<string>();
+        int changed = 0;
+        try
+        {
+            lock (_sync)
+            {
+                foreach (int pid in pids.Distinct())
+                {
+                    if (IsStopping) break;
+                    try
+                    {
+                        if (!IsEligibleContender(pid, game!, out string name)) continue;
+                        long start = ProcessIdentity.GetStartTime(pid);
+                        if (start == 0) continue;
+                        using SafeKernelHandle h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_INFORMATION, false, pid);
+                        if (h.IsInvalid)
+                        {
+                            Log.Debug(Src, $"{name} ({pid}) kann nicht geöffnet werden: {ErrorText(Marshal.GetLastWin32Error())}");
+                            continue;
+                        }
+                        bool any = false;
+                        if (priority)
+                        {
+                            uint current = GetPriorityClass(h);
+                            string? id = current == 0 ? null : TryLowerPriorityLocked(h, pid, start, name, current, journal);
+                            if (id is not null) { created.Add(id); any = true; }
+                        }
+                        if (ecoQos && EcoQosSupported)
+                        {
+                            string? id = TryEcoQosLocked(h, pid, start, name, journal);
+                            if (id is not null) { created.Add(id); any = true; }
+                        }
+                        if (memory)
+                        {
+                            string? id = TryLowerMemoryPriorityLocked(h, pid, start, name, journal);
+                            if (id is not null) { created.Add(id); any = true; }
+                        }
+                        if (any) changed++;
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Warn(Src, $"Prozess {pid}: {what} fehlgeschlagen", ex);
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error(Src, $"{what} für konkurrierende Prozesse fehlgeschlagen", ex);
+        }
+
+        if (created.Count > 0)
+        {
+            lock (_actionsLock)
+            {
+                if (!_actions.TryGetValue(actionId, out var action))
+                {
+                    action = (journal, new List<string>());
+                    _actions[actionId] = action;
+                }
+                action.EntryIds.AddRange(created);
+            }
+        }
+        if (changed > 0) Log.Info(Src, $"{what} („{actionId}“): {changed} Prozess(e), {created.Count} Änderung(en) aufgezeichnet.");
+        return changed;
+    }
+
+    /// <summary>True when the journal still holds an entry of <paramref name="kind"/> for this exact process instance.</summary>
+    private static bool HasPendingEntry(IChangeJournal journal, string kind, int pid, long start)
+    {
+        try
+        {
+            string p = Inv(pid), s = Inv(start);
+            return journal.Entries.Any(e => e.Kind == kind && e.Get("pid") == p && e.Get("startTime") == s);
+        }
+        catch
+        {
+            return true; // unknown → do not stack a second change
+        }
+    }
+
+    /// <summary>
+    /// Memory priority Normal → Low for one process (journaled write-ahead). Only from Normal: a program that chose its own
+    /// memory priority is left alone. Returns the entry id, null when nothing was changed. Caller holds _sync.
+    /// </summary>
+    private string? TryLowerMemoryPriorityLocked(SafeKernelHandle h, int pid, long start, string name, IChangeJournal journal)
+    {
+        if (IsStopping) return null;
+        if (!TryGetMemoryPriority(h, out uint original, out int err))
+        {
+            Log.Debug(Src, $"{name} ({pid}): Speicherpriorität nicht lesbar ({ErrorText(err)}) – übersprungen.");
+            return null;
+        }
+        if (original != MEMORY_PRIORITY_NORMAL)
+        {
+            Log.Debug(Src, $"{name} ({pid}): Speicherpriorität ist bereits {original} – unverändert.");
+            return null;
+        }
+        if (HasPendingEntry(journal, ChangeKinds.ProcessMemoryPriority, pid, start)) return null;
+
+        JournalEntry? entry = TryRecord(journal, Src, ChangeKinds.ProcessMemoryPriority,
+            $"Speicherpriorität {name} ({pid}): {original} → {ContenderMemoryPriority}",
+            new Dictionary<string, string>
+            {
+                ["pid"] = Inv(pid),
+                ["startTime"] = Inv(start),
+                ["originalMemoryPriority"] = Inv(original)
+            });
+        if (entry is null) return null; // not durably journaled → unchanged
+
+        if (!SetMemoryPriority(h, ContenderMemoryPriority))
+        {
+            int setErr = Marshal.GetLastWin32Error();
+            TryRemove(journal, Src, entry.Id);
+            Log.Warn(Src, $"{name} ({pid}): Speicherpriorität nicht änderbar: {ErrorText(setErr)}");
+            return null;
+        }
+        Log.Info(Src, $"{name} ({pid}): Speicherpriorität Normal → Niedrig.");
+        if (IsStopping)
+        {
+            CpuOptimizer.RevertIfStopping(true, MemoryPriorityRestorer, entry, journal, Src);
+            return null;
+        }
+        return entry.Id;
+    }
+
     // ================================================================== OneDrive
 
     /// <summary>
@@ -786,12 +1070,92 @@ public sealed class BackgroundManager
     {
         new ServiceStoppedRestoreHandler(),
         new ProcessDefaultCpuSetsRestoreHandler(),
-        new ProcessClosedRestoreHandler()
+        new ProcessClosedRestoreHandler(),
+        new ProcessMemoryPriorityRestoreHandler()
     };
+
+    private sealed class ProcessMemoryPriorityRestoreHandler : IRestoreHandler
+    {
+        public string Kind => ChangeKinds.ProcessMemoryPriority;
+
+        public bool Restore(JournalEntry entry)
+        {
+            try
+            {
+                if (!TryGetInt(entry, "pid", out int pid) || !TryGetLong(entry, "startTime", out long start))
+                {
+                    Log.Error(Src, $"Journal-Eintrag {entry.Id} (Speicherpriorität) ohne gültige pid/startTime – verworfen.");
+                    return true;
+                }
+                if (!ProcessIdentity.IsSameProcess(pid, start)) return true; // process gone → nothing to restore
+                if (!TryGetUInt(entry, "originalMemoryPriority", out uint original))
+                {
+                    Log.Warn(Src, $"Journal-Eintrag {entry.Id}: ungültige ursprüngliche Speicherpriorität – verworfen.");
+                    return true;
+                }
+
+                // Journal replay guard (the journal is user-writable): only a process this app could have changed.
+                string? targetReason = CheckRestoreTarget(pid);
+                if (targetReason is not null)
+                {
+                    if (ProcessIdentity.IsSameProcess(pid, start))
+                        Log.Warn(Src, $"Journal-Eintrag {entry.Id} (Speicherpriorität, Prozess {pid}) abgelehnt: {targetReason} – verworfen, nichts geändert.");
+                    return true;
+                }
+
+                using SafeKernelHandle h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_INFORMATION, false, pid);
+                if (h.IsInvalid)
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    if (!ProcessIdentity.IsSameProcess(pid, start)) return true;
+                    Log.Warn(Src, $"Speicherpriorität von Prozess {pid} nicht wiederherstellbar (Öffnen): {ErrorText(err)}");
+                    return false;
+                }
+                if (!TryGetMemoryPriority(h, out uint current, out int readErr))
+                {
+                    if (!ProcessIdentity.IsSameProcess(pid, start)) return true;
+                    Log.Warn(Src, $"Speicherpriorität von Prozess {pid} nicht lesbar: {ErrorText(readErr)} – erneuter Versuch später.");
+                    return false;
+                }
+
+                switch (RestoreGuards.DecideMemoryPriorityRestore(original, current, out string reason))
+                {
+                    case RestoreGuards.MemoryPriorityAction.Reject:
+                        Log.Warn(Src, $"Journal-Eintrag {entry.Id} (Speicherpriorität, Prozess {pid}) abgelehnt: {reason} – verworfen, nichts geändert.");
+                        return true;
+                    case RestoreGuards.MemoryPriorityAction.None:
+                        if (reason.Length > 0) Log.Info(Src, $"Prozess {pid}: {reason}.");
+                        return true;
+                }
+
+                if (!SetMemoryPriority(h, original))
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    if (!ProcessIdentity.IsSameProcess(pid, start)) return true;
+                    Log.Warn(Src, $"Speicherpriorität von Prozess {pid} nicht wiederherstellbar: {ErrorText(err)}");
+                    return false;
+                }
+                Log.Info(Src, $"Speicherpriorität von Prozess {pid} wiederhergestellt ({original}).");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Src, "Wiederherstellung der Speicherpriorität fehlgeschlagen", ex);
+                return false;
+            }
+        }
+    }
 
     private sealed class ServiceStoppedRestoreHandler : IRestoreHandler
     {
         public string Kind => ChangeKinds.ServiceStopped;
+
+        private static bool IsServiceRunning(SafeServiceHandle scm, string name)
+        {
+            using SafeServiceHandle svc = OpenService(scm, name, SERVICE_QUERY_STATUS);
+            return !svc.IsInvalid && TryQuery(svc, out SERVICE_STATUS_PROCESS st, out _) &&
+                   st.dwCurrentState is SERVICE_RUNNING or SERVICE_START_PENDING or SERVICE_CONTINUE_PENDING;
+        }
 
         public bool Restore(JournalEntry entry)
         {
@@ -803,6 +1167,14 @@ public sealed class BackgroundManager
                 if (!RestoreGuards.TryGetPausableService(raw, out string name))
                 {
                     Log.Warn(Src, $"Journal-Eintrag {entry.Id}: Dienst „{raw}“ wird von dieser App nie angehalten – verworfen, nicht gestartet.");
+                    return true;
+                }
+
+                // Stopped before the last real boot: the reboot has already put the service back under its normal start
+                // type, so there is nothing of ours left to undo (Fast Startup keeps the uptime – then this never applies).
+                if (RestoreGuards.PredatesBoot(entry.CreatedUtc, DateTime.UtcNow, Environment.TickCount64))
+                {
+                    Log.Info(Src, $"Dienst {name} wurde vor dem letzten Neustart angehalten – durch den Neustart bereits im Normalzustand.");
                     return true;
                 }
 
@@ -819,6 +1191,12 @@ public sealed class BackgroundManager
                     if (err is ERROR_SERVICE_DOES_NOT_EXIST or ERROR_SERVICE_MARKED_FOR_DELETE)
                     {
                         Log.Warn(Src, $"Dienst {name} existiert nicht mehr – nichts wiederherzustellen.");
+                        return true;
+                    }
+                    // Without admin rights (reboot recovery before elevation): a service that runs anyway needs nothing.
+                    if (err == ERROR_ACCESS_DENIED && IsServiceRunning(scm, name))
+                    {
+                        Log.Info(Src, $"Dienst {name} läuft bereits.");
                         return true;
                     }
                     Log.Warn(Src, $"Dienst {name} kann nicht geöffnet werden: {ErrorText(err)}");

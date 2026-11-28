@@ -84,6 +84,8 @@ public static class ChangeKinds
     public const string RegistryValue = "RegistryValue";
     /// Data: "gpuIndex" (int), "wasEnabled" ("true"/"false")   – ADLX global Radeon Chill
     public const string AdlxChill = "AdlxChill";
+    /// Data: "pid","startTime","originalMemoryPriority" (uint, MEMORY_PRIORITY_* 1..5) – SetProcessInformation(ProcessMemoryPriority)
+    public const string ProcessMemoryPriority = "ProcessMemoryPriority";
 }
 
 public sealed class JournalEntry
@@ -263,6 +265,18 @@ public sealed partial class BoosterConfig
         "EasyAntiCheat", "EasyAntiCheat_EOS", "BEService", "BEDaisy", "vgc", "vgtray", "FACEIT", "faceitservice",
         "NanosWorld", "NanosWorldCrashHelper", "NanosWorldWebUIHelper", "crashpad_handler",
         "steam", "Discord", "47ZenkaiBooster",
+        // voice chat (all Discord variants: PTB, Canary, Development …)
+        "Discord*",
+        // audio stack: mixers, virtual devices, vendor audio services (a stutter here is heard at once)
+        "Voicemeeter*", "SteelSeriesSonar", "Nahimic*", "RtkAudUService64", "RtkAudioService64", "RAVBg64", "RAVCpl64",
+        "RtkNGUI64", "Realtek*",
+        // input / peripheral software (macros, DPI, lighting, analog keyboards)
+        "lghub*", "Razer*", "iCUE*", "Corsair*", "SteelSeries*", "Wooting*", "Wootility*",
+        // streaming / recording
+        "obs64", "obs32", "obs-*", "Streamlabs*",
+        // accessibility
+        "Narrator", "Magnify", "osk", "TabTip", "TextInputHost", "AtBroker", "utilman", "sethc", "nvda", "nvda_slave",
+        "jfw", "ZoomText",
         // GPU driver / control panel helpers – AMD
         "amdow", "AMDRSServ", "RadeonSoftware", "atieclxx", "atiesrxx",
         // NVIDIA
@@ -343,9 +357,32 @@ public sealed partial class BoosterConfig
         return this;
     }
 
-    public bool IsNeverTouch(string processName) =>
-        NeverTouchProcesses.Any(n => string.Equals(n, StripExe(processName), StringComparison.OrdinalIgnoreCase))
-        || GameProcessNames.Any(n => string.Equals(n, StripExe(processName), StringComparison.OrdinalIgnoreCase));
+    /// <summary>
+    /// True for a process on <see cref="NeverTouchProcesses"/> or <see cref="GameProcessNames"/>. A never-touch entry that
+    /// ends with <c>*</c> is a prefix pattern (e.g. <c>Discord*</c> covers Discord, DiscordPTB, DiscordCanary).
+    /// </summary>
+    public bool IsNeverTouch(string processName)
+    {
+        string name = StripExe(processName ?? "");
+        return NeverTouchProcesses.Any(n => MatchesProcessPattern(n, name))
+               || GameProcessNames.Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Case-insensitive match of a process name (without ".exe") against a list entry: exact name, or a prefix pattern
+    /// ending with <c>*</c> (at least two characters before the star; a lone <c>*</c> never matches).
+    /// </summary>
+    public static bool MatchesProcessPattern(string? pattern, string processName)
+    {
+        if (string.IsNullOrWhiteSpace(pattern) || string.IsNullOrEmpty(processName)) return false;
+        string p = StripExe(pattern.Trim());
+        if (p.EndsWith('*'))
+        {
+            string prefix = p.TrimEnd('*');
+            return prefix.Length >= 2 && processName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        }
+        return string.Equals(p, processName, StringComparison.OrdinalIgnoreCase);
+    }
 
     public static string StripExe(string name) =>
         name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
@@ -387,6 +424,28 @@ public static class AppInfo
 // ------------------------------------------------------------------ Adaptive Core Engine (v2)
 /// <summary>A process that takes CPU time away from the game's hot threads (measured via kernel context switches).</summary>
 public sealed record ContentionSample(string ProcessName, int Pid, double StolenMsPerSec, double SharePercent);
+
+/// <summary>Resource a background process competes with the game for (see BackgroundManager.GetContenders).</summary>
+public enum ResourceKind { Cpu, Memory, DiskIo, Gpu }
+
+/// <summary>
+/// One measured background process (BackgroundManager contender monitor). Rates are averaged over the last scan interval.
+/// <paramref name="CpuPercent"/> = % of ONE logical processor; <paramref name="WorkingSetGrowthMbPerMin"/> may be
+/// negative; <paramref name="GpuPercent"/> is null while GPU sampling is off or unavailable. <paramref name="IsNew"/> =
+/// started after monitoring began; <paramref name="IsConfigured"/> = listed in BackgroundProcessesToDeprioritize.
+/// </summary>
+public sealed record ContenderInfo(
+    int Pid,
+    string ProcessName,
+    long StartTime,
+    double CpuPercent,
+    double WorkingSetMb,
+    double WorkingSetGrowthMbPerMin,
+    double DiskMbPerSec,
+    double? GpuPercent,
+    bool IsNew,
+    bool IsConfigured,
+    DateTime FirstSeenUtc);
 
 /// <summary>DPC/ISR load attributed to a kernel module (driver).</summary>
 public sealed record DriverLatency(string Module, double DpcMsPerSec, double IsrMsPerSec, double MaxDpcUs, double MaxIsrUs);

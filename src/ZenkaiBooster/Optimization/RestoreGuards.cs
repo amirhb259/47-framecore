@@ -46,6 +46,21 @@ internal static class RestoreGuards
         return false;
     }
 
+    /// <summary>Safety margin for <see cref="PredatesBoot"/> (tick resolution, clock adjustments).</summary>
+    internal static readonly TimeSpan BootMargin = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// True when a change recorded at <paramref name="createdUtc"/> happened clearly before the last real system boot
+    /// (boot = now − uptime, minus <see cref="BootMargin"/>). Used for session-only changes (stopped services) that a
+    /// reboot has already undone. Fast Startup resumes the kernel and keeps the uptime, so it never counts as a boot here.
+    /// </summary>
+    internal static bool PredatesBoot(DateTime createdUtc, DateTime nowUtc, long uptimeMs)
+    {
+        if (uptimeMs <= 0) return false;
+        DateTime bootUtc = nowUtc - TimeSpan.FromMilliseconds(uptimeMs);
+        return createdUtc.ToUniversalTime() < bootUtc - BootMargin;
+    }
+
     /// <summary>
     /// Start types under which a stopped service may be started again: Automatic (incl. delayed) and Manual. Disabled is
     /// never started (we never change start types), boot/system start types do not exist for the allow-listed services.
@@ -136,13 +151,23 @@ internal static class RestoreGuards
     /// <see cref="BoosterConfig.NeverTouchProcesses"/> (core OS, security, anti-cheat, this app). config.json can only add
     /// names to the never-touch list.
     /// </summary>
-    private static readonly HashSet<string> BuiltInNeverTouch = new(
-        new BoosterConfig().NeverTouchProcesses.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => BoosterConfig.StripExe(n.Trim())),
-        StringComparer.OrdinalIgnoreCase);
+    private static readonly string[] BuiltInNeverTouch =
+        new BoosterConfig().NeverTouchProcesses.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).ToArray();
 
-    /// <summary>True for a process name (with or without ".exe") on the compiled never-touch list.</summary>
-    internal static bool IsBuiltInNeverTouch(string? processName) =>
-        !string.IsNullOrWhiteSpace(processName) && BuiltInNeverTouch.Contains(BoosterConfig.StripExe(processName.Trim()));
+    /// <summary>
+    /// True for a process name (with or without ".exe") on the compiled never-touch list – exact names and the compiled
+    /// prefix patterns (<c>Discord*</c>, <c>lghub*</c> …).
+    /// </summary>
+    internal static bool IsBuiltInNeverTouch(string? processName)
+    {
+        if (string.IsNullOrWhiteSpace(processName)) return false;
+        string name = BoosterConfig.StripExe(processName.Trim());
+        foreach (string pattern in BuiltInNeverTouch)
+        {
+            if (BoosterConfig.MatchesProcessPattern(pattern, name)) return true;
+        }
+        return false;
+    }
 
     /// <summary>
     /// A process-related entry (priority, power throttling, thread throttling, CPU sets) may only target a process this app
@@ -173,9 +198,10 @@ internal static class RestoreGuards
     /// ProcessPriority restore. Legitimate entries come from exactly two changes:
     /// <list type="bullet">
     /// <item>game raised to Normal/Above normal/High from a LOWER original (Idle … Above normal) → restore lowers;</item>
-    /// <item>background contender lowered to Below normal from Normal/Above normal → restore raises from Below normal.</item>
+    /// <item>background contender lowered by exactly one step (Normal → Below normal, Above normal → Normal) → restore
+    ///   raises it back by that step; entries of 2.1 and older (Above normal → Below normal) are still accepted.</item>
     /// </list>
-    /// So the original is never Realtime or High, and a raise only ever undoes our Below normal demotion. Everything else is
+    /// So the original is never Realtime or High, and a raise only ever undoes our own demotion. Everything else is
     /// rejected – restore never raises a priority the app did not lower.
     /// </summary>
     internal static PriorityAction DecidePriorityRestore(uint original, uint current, out string reason)
@@ -206,8 +232,10 @@ internal static class RestoreGuards
 
         if (Rank(original) > rc)
         {
-            // Raise: only to undo our own demotion to Below normal, and only back to Normal/Above normal.
+            // Raise: only to undo our own contender demotion – Below normal → Normal/Above normal, Normal → Above normal.
             if (current == BELOW_NORMAL_PRIORITY_CLASS && original is NORMAL_PRIORITY_CLASS or ABOVE_NORMAL_PRIORITY_CLASS)
+                return PriorityAction.Set;
+            if (current == NORMAL_PRIORITY_CLASS && original == ABOVE_NORMAL_PRIORITY_CLASS)
                 return PriorityAction.Set;
             reason = $"Anhebung {PriorityName(current)} → {PriorityName(original)} entspricht keiner Änderung dieser App";
             return PriorityAction.Reject;
@@ -217,6 +245,44 @@ internal static class RestoreGuards
         if (rc >= Rank(NORMAL_PRIORITY_CLASS)) return PriorityAction.Set;
         reason = $"Absenkung {PriorityName(current)} → {PriorityName(original)} entspricht keiner Änderung dieser App";
         return PriorityAction.Reject;
+    }
+
+    /// <summary>
+    /// Priority class a background contender is lowered to: exactly one step below its original, only from Normal or
+    /// Above normal (High/Realtime were set deliberately and are never touched; Below normal/Idle are low already).
+    /// Null when the process must not be lowered.
+    /// </summary>
+    internal static uint? ContenderPriorityTarget(uint original) => original switch
+    {
+        ABOVE_NORMAL_PRIORITY_CLASS => NORMAL_PRIORITY_CLASS,
+        NORMAL_PRIORITY_CLASS => BELOW_NORMAL_PRIORITY_CLASS,
+        _ => null
+    };
+
+    // ---------------------------------------------------------------- process memory priority
+
+    internal enum MemoryPriorityAction { None, Set, Reject }
+
+    /// <summary>
+    /// ProcessMemoryPriority restore. The app only ever lowers a process from MEMORY_PRIORITY_NORMAL (5) to
+    /// <see cref="OptimizationNative.ContenderMemoryPriority"/>, so: the original must be Normal, and the restore only acts
+    /// while our value is still in place. A process that changed its memory priority itself in the meantime is left alone
+    /// (None) – restore never fights a program's own choice and never raises above Normal.
+    /// </summary>
+    internal static MemoryPriorityAction DecideMemoryPriorityRestore(uint original, uint current, out string reason)
+    {
+        reason = "";
+        if (original != MEMORY_PRIORITY_NORMAL)
+        {
+            reason = original is >= MEMORY_PRIORITY_VERY_LOW and < MEMORY_PRIORITY_NORMAL
+                ? $"ursprüngliche Speicherpriorität {original} – diese App senkt nur von „Normal“ (5) ab"
+                : $"ungültige ursprüngliche Speicherpriorität {original}";
+            return MemoryPriorityAction.Reject;
+        }
+        if (current == original) return MemoryPriorityAction.None;
+        if (current == ContenderMemoryPriority) return MemoryPriorityAction.Set;
+        reason = $"Speicherpriorität ist {current} statt {ContenderMemoryPriority} – vom Programm selbst geändert, bleibt unverändert";
+        return MemoryPriorityAction.None;
     }
 
     // ---------------------------------------------------------------- process power throttling

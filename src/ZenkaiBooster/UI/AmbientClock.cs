@@ -18,10 +18,28 @@ internal static class AmbientClock
 {
     public const int FramesPerSecond = 12;
 
+    /// <summary>Frame rate of the reduced mode (window in the background while no game runs).</summary>
+    public const int ReducedFramesPerSecond = 4;
+
     private static readonly List<Action<double>> Subscribers = new();
     private static readonly Stopwatch Watch = Stopwatch.StartNew();
     private static DispatcherTimer? _timer;
     private static double _lastSeconds;
+    private static bool _reduced;
+
+    /// <summary>
+    /// Reduced mode: the shared clock ticks at <see cref="ReducedFramesPerSecond"/> instead of
+    /// <see cref="FramesPerSecond"/> – the layers keep moving (they advance by real elapsed time) at a third of the wake-ups.
+    /// </summary>
+    public static void SetReduced(bool reduced)
+    {
+        if (reduced == _reduced) return;
+        _reduced = reduced;
+        if (_timer is not null) _timer.Interval = CurrentInterval;
+    }
+
+    private static TimeSpan CurrentInterval =>
+        TimeSpan.FromMilliseconds(1000.0 / (_reduced ? ReducedFramesPerSecond : FramesPerSecond));
 
     public static void Subscribe(Action<double> onTick)
     {
@@ -32,7 +50,7 @@ internal static class AmbientClock
         {
             _timer = new DispatcherTimer(DispatcherPriority.Normal)
             {
-                Interval = TimeSpan.FromMilliseconds(1000.0 / FramesPerSecond)
+                Interval = CurrentInterval
             };
             _timer.Tick += OnTick;
         }
@@ -53,7 +71,7 @@ internal static class AmbientClock
     {
         double now = Watch.Elapsed.TotalSeconds;
         // After a stall (debugger, suspended UI thread) continue smoothly instead of jumping.
-        double dt = Math.Clamp(now - _lastSeconds, 0, 0.25);
+        double dt = Math.Clamp(now - _lastSeconds, 0, 0.5);
         _lastSeconds = now;
 
         var snapshot = Subscribers.ToArray();

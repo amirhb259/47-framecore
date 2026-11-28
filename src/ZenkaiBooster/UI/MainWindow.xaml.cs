@@ -142,7 +142,9 @@ public partial class MainWindow : Window
     /// <summary>
     /// Ambient animations (background, radar, START rings, pulses) run only while the window is visible and not
     /// minimized; once a game is running they also pause whenever the window is not the active one (the game is in
-    /// front), so the booster never competes for frames. The dashboard refresh rate follows the same signal.
+    /// front), so the booster never competes for frames. Idle in the background (visible, not active, no game) is the
+    /// reduced mode: only the aurora keeps drifting, on a 4 fps clock; particles, radar/START storyboards (which run at the
+    /// full render rate) and templated motion pause. The dashboard refresh rate follows the same signal.
     /// </summary>
     private void UpdateAnimations()
     {
@@ -155,18 +157,21 @@ public partial class MainWindow : Window
             bool visible = IsVisible && WindowState != WindowState.Minimized;
             bool gameRunning = _vm.GamePid != 0 || state is AppState.Boosting or AppState.Restoring;
             bool ambient = visible && (IsActive || !gameRunning);
+            bool reduced = ambient && !IsActive && !gameRunning;
+            bool full = ambient && !reduced;
 
+            AmbientClock.SetReduced(reduced);
             Aurora.IsRunning = ambient;
-            Particles.IsRunning = ambient;
-            Motion.SetEnabled(this, ambient);
-            SetRunning(_searchSb, ambient && state == AppState.Searching);
-            SetRunning(_startSb, ambient && state == AppState.Ready);
+            Particles.IsRunning = full;
+            Motion.SetEnabled(this, full);
+            SetRunning(_searchSb, full && state == AppState.Searching);
+            SetRunning(_startSb, full && state == AppState.Ready);
             _livePulse.Set(ambient && state == AppState.Boosting);
             SetRunning(_spinSb, visible && state == AppState.Restoring);
             // Indicators reset to their resting pose instead of freezing mid-turn. The update spinner follows the ambient
             // rule as well: a download can take minutes, and a storyboard behind a running game would keep WPF's render
             // loop busy for nothing.
-            SetRunning(_updateSpinSb, ambient && _updateIsBusy(), stopInsteadOfPause: true);
+            SetRunning(_updateSpinSb, full && _updateIsBusy(), stopInsteadOfPause: true);
             _updateDotPulse.Set(ambient && _updateIsAvailable());
             // The editor preview refreshes only while the editor is open and the window can be seen.
             if (_editorPreviewTimer is not null)
@@ -264,6 +269,7 @@ public partial class MainWindow : Window
     {
         _livePulse.Set(false);
         _updateDotPulse.Set(false);
+        AmbientClock.SetReduced(false);
         Particles.IsRunning = false;
         Aurora.IsRunning = false;
         Motion.SetEnabled(this, false);

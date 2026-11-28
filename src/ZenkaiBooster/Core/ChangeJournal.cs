@@ -71,6 +71,14 @@ public sealed class ChangeJournal : IChangeJournal
         get { lock (_sync) return _entries.Count > 0; }
     }
 
+    /// <summary>
+    /// Raised when a persisted mutation turns the journal file from empty to non-empty (true) or back (false). Called
+    /// synchronously while the cross-process file lock is held – after the entry is durable and before
+    /// <see cref="Record"/> returns (so before the caller applies the change). Used for the reboot recovery
+    /// (<see cref="RebootRecovery"/>). Handler exceptions are logged and ignored.
+    /// </summary>
+    public Action<bool>? PendingStateChanged { get; set; }
+
     public ChangeJournal(string filePath)
     {
         string path = string.IsNullOrWhiteSpace(filePath) ? AppPaths.JournalPath : filePath;
@@ -233,6 +241,7 @@ public sealed class ChangeJournal : IChangeJournal
         var working = ReadAuthoritative(out _, out bool fileLost) ?? new List<JournalEntry>(_entries);
         if (fileLost) KeepKnownEntries(working);
         ApplyUnflushed(working);
+        bool wasPending = working.Count > 0;
         op(working);
 
         bool persisted = Persist(working);
@@ -240,6 +249,8 @@ public sealed class ChangeJournal : IChangeJournal
         {
             _unflushedAdds.Clear();
             _unflushedRemoves.Clear();
+            bool isPending = working.Count > 0;
+            if (isPending != wasPending) NotifyPendingState(isPending);
         }
         else
         {
@@ -256,6 +267,14 @@ public sealed class ChangeJournal : IChangeJournal
         }
         _entries = working;
         return persisted;
+    }
+
+    private void NotifyPendingState(bool hasPending)
+    {
+        var handler = PendingStateChanged;
+        if (handler is null) return;
+        try { handler(hasPending); }
+        catch (Exception ex) { Log.Warn(Src, "Rückmeldung über offene Änderungen fehlgeschlagen", ex); }
     }
 
     /// <summary>

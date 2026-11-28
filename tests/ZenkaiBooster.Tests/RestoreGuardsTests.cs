@@ -212,8 +212,9 @@ public class RestoreGuardsTests
     [InlineData(ABOVE_NORMAL_PRIORITY_CLASS, HIGH_PRIORITY_CLASS)]
     [InlineData(BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS)]
     [InlineData(IDLE_PRIORITY_CLASS, ABOVE_NORMAL_PRIORITY_CLASS)]
-    // contender lowered by us → restore raises from Below normal
+    // contender lowered by us by one step → restore raises it back (2.1 entries: Above normal → Below normal)
     [InlineData(NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS)]
+    [InlineData(ABOVE_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS)]
     [InlineData(ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS)]
     public void Legitimate_priority_restores_are_accepted(uint original, uint current)
     {
@@ -227,8 +228,8 @@ public class RestoreGuardsTests
     [InlineData(HIGH_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS)]
     [InlineData(0x12345u, NORMAL_PRIORITY_CLASS)]
     [InlineData(0u, NORMAL_PRIORITY_CLASS)]
-    // raises that do not undo a Below-normal demotion
-    [InlineData(ABOVE_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS)]
+    // raises that do not undo a one-step contender demotion
+    [InlineData(ABOVE_NORMAL_PRIORITY_CLASS, IDLE_PRIORITY_CLASS)]
     [InlineData(NORMAL_PRIORITY_CLASS, IDLE_PRIORITY_CLASS)]
     // lowering a process we never raised
     [InlineData(IDLE_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS)]
