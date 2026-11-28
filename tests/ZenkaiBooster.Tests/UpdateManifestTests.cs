@@ -112,7 +112,7 @@ public class UpdateManifestTests
 
             Assert.False(ManifestVerifier.Verify(bytes, otherSig, spki));
             Assert.False(ManifestVerifier.Verify(bytes, sig, otherSpki));
-            Assert.False(ManifestVerifier.Verify(bytes, sig, ManifestVerifier.PublicKeySpki)); // test key ≠ release key
+            Assert.False(ManifestVerifier.Verify(bytes, sig)); // test key ≠ any trusted release key
             Assert.False(ManifestVerifier.Verify(bytes, "", spki));
             Assert.False(ManifestVerifier.Verify(bytes, "not base64 !!!", spki));
             Assert.False(ManifestVerifier.Verify(bytes, sig, "AAAA"));
@@ -135,12 +135,16 @@ public class UpdateManifestTests
     }
 
     [Fact]
-    public void Release_public_key_is_a_valid_P256_SubjectPublicKeyInfo()
+    public void Release_public_keys_are_valid_P256_SubjectPublicKeyInfos()
     {
-        using var key = ECDsa.Create();
-        key.ImportSubjectPublicKeyInfo(Convert.FromBase64String(ManifestVerifier.PublicKeySpki), out int read);
-        Assert.Equal(Convert.FromBase64String(ManifestVerifier.PublicKeySpki).Length, read);
-        Assert.Equal(256, key.KeySize);
+        Assert.NotEmpty(ManifestVerifier.TrustedPublicKeys);
+        foreach (string spki in ManifestVerifier.TrustedPublicKeys)
+        {
+            using var key = ECDsa.Create();
+            key.ImportSubjectPublicKeyInfo(Convert.FromBase64String(spki), out int read);
+            Assert.Equal(Convert.FromBase64String(spki).Length, read);
+            Assert.Equal(256, key.KeySize);
+        }
     }
 
     [Fact]

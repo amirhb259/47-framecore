@@ -257,8 +257,9 @@ public sealed class UpdateViewModel : INotifyPropertyChanged, IDisposable
             string path = await _service.DownloadAsync(info, progress, cts.Token).ConfigureAwait(true);
             _downloadedPath = path;
 
+            // DownloadAsync returns only after size and SHA-256 matched the signed manifest – report what was checked.
             State = UpdateState.Verifying;
-            StatusText = "Signatur und Prüfsumme werden geprüft …";
+            StatusText = "Installer geprüft: Größe und SHA-256 stimmen mit dem signierten Manifest überein";
             SpeedText = "";
             EtaText = "";
             ProgressPercent = 100;
@@ -320,12 +321,14 @@ public sealed class UpdateViewModel : INotifyPropertyChanged, IDisposable
         if (State != UpdateState.Downloading) return;
         ProgressPercent = p.TotalBytes > 0 ? Math.Clamp(100.0 * p.BytesReceived / p.TotalBytes, 0, 100) : 0;
         ProgressText = FormatProgress(p.BytesReceived, p.TotalBytes);
+        // Measured values only: speed and ETA stay empty until there is a measurement and disappear again while the
+        // connection stalls (the service keeps sampling the unchanged byte count, so the moving average falls to zero).
         SpeedText = p.BytesPerSecond > 0 ? FormatSpeed(p.BytesPerSecond) : "";
         EtaText = p.Eta is { } eta ? FormatEta(eta) : "";
         if (p.BytesReceived >= p.TotalBytes && p.TotalBytes > 0)
         {
             State = UpdateState.Verifying;
-            StatusText = "Signatur und Prüfsumme werden geprüft …";
+            StatusText = "Prüfsumme (SHA-256) wird mit dem signierten Manifest verglichen …";
         }
     }
 
