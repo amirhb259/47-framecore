@@ -149,6 +149,7 @@ public partial class MainWindow
             Loaded += (_, _) =>
             {
                 _vm.SettingsTab = Environment.GetEnvironmentVariable("ZB_UI_SETTINGS_TAB") ?? MainViewModel.TabGeneral;
+                _vm.IsLicenseExpanded = Environment.GetEnvironmentVariable("ZB_UI_LICENSE_EXPANDED") == "1";
                 _vm.IsSettingsOpen = true;
             };
         // ZB_UI_THEME_SWITCH=<id>: switches the theme 1.2 s after start through the real settings command (live switch test).

@@ -35,6 +35,10 @@
   #error Publish-Ausgabe (47ZenkaiBooster.exe) im SourceDir nicht gefunden - zuerst dotnet publish ausführen.
 #endif
 
+#if !FileExists(AddBackslash(SourcePath) + "Lizenz.rtf")
+  #error installer\Lizenz.rtf fehlt - zuerst tools\New-LicenseRtf.ps1 ausfuehren.
+#endif
+
 #ifndef AppVersion
   ; Fallback for local builds: "2.0.0.0" -> "2.0.0"
   #define _FileVer     GetVersionNumbersString(AddBackslash(SourceDir) + AppExeName)
@@ -117,8 +121,16 @@ SignedUninstaller=yes
 #endif
 
 [Languages]
-Name: "de"; MessagesFile: "compiler:Languages\German.isl"
-Name: "en"; MessagesFile: "compiler:Default.isl"
+; License page: setup cannot continue until "Ich akzeptiere die Vereinbarung" is selected. The terms are German (legally
+; binding version) for every language. Source: LICENSE.md -> tools\New-LicenseRtf.ps1 -> installer\Lizenz.rtf.
+; Silent installs (/SILENT, /VERYSILENT - used by the in-app updater after the user clicked "Jetzt installieren") skip
+; the page; the terms were accepted with the first interactive installation.
+Name: "de"; MessagesFile: "compiler:Languages\German.isl"; LicenseFile: "Lizenz.rtf"
+Name: "en"; MessagesFile: "compiler:Default.isl"; LicenseFile: "Lizenz.rtf"
+
+[Messages]
+de.LicenseLabel3=Bitte lies die folgenden Lizenzbedingungen. 47 ZENKAI BOOSTER ist kostenlos; die Installation ist nur möglich, wenn du den Bedingungen zustimmst.
+en.LicenseLabel3=Please read the following license terms (German, legally binding version). 47 ZENKAI BOOSTER is free of charge; you must accept the terms to install it.
 
 [CustomMessages]
 de.RestoreSystemChanges=Systemänderungen werden zurückgesetzt …
@@ -141,6 +153,7 @@ Type: filesandordirs; Name: "{app}\arm64";                Check: IsExistingInsta
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\LICENSE.md"; DestDir: "{app}"; DestName: "LIZENZ.md"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Comment: "Adaptiver Leistungs-Booster für nanos world"

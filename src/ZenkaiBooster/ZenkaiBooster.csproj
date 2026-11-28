@@ -61,4 +61,9 @@
     <None Update="config.default.json" CopyToOutputDirectory="Never" />
   </ItemGroup>
 
+  <!-- License terms (single source: LICENSE.md in the repository root), shown in Einstellungen → Rechtliches. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\LICENSE.md" LogicalName="ZenkaiBooster.LICENSE.md" Link="LICENSE.md" />
+  </ItemGroup>
+
 </Project>

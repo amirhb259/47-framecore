@@ -178,6 +178,9 @@ jobs:
           "ISCC: $iscc"
           "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      - name: License page is up to date with LICENSE.md
+        run: ./tools/New-LicenseRtf.ps1 -Check
+
       - name: Build installer
         env:
           CODESIGN_ENABLED: ${{ steps.codesign.outputs.enabled }}

@@ -80,6 +80,11 @@ Systemänderungen werden dabei zurückgesetzt.
 > **Realistisch bleiben:** Wie viel ein Boost bringt, hängt vom System, vom Server und von der Map ab. Oft sind es
 > stabilere Frametimes statt höherer Durchschnitts-FPS – und manchmal gar nichts. Dann behält der Booster auch nichts bei.
 
+## Lizenz
+
+Proprietäre Freeware – kostenlos nutzbar, Weitergabe, Veränderung und kommerzielle Vermarktung nicht gestattet.
+Vollständige Bedingungen: [LICENSE.md](LICENSE.md). Der Quellcode ist zur Transparenz öffentlich einsehbar.
+
 ## Mehr erfahren
 
 [Changelog](CHANGELOG.md) · [Sicherheit](SECURITY.md) · [Funktionsweise](docs/FUNKTIONSWEISE.md) · [Elite-Modus](docs/ELITE.md) ·

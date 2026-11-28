@@ -25,7 +25,7 @@ public sealed class ThemeOption : ObservableObject
 }
 
 /// <summary>
-/// Settings menu (gear icon): Allgemein · Spiel &amp; Boost · Darstellung · Overlay · Updates. Every option is persisted to
+/// Settings menu (gear icon): Allgemein · Spiel &amp; Boost · Darstellung · Overlay · Updates · Rechtliches. Every option is persisted to
 /// config.json at once and takes effect immediately. Dependencies are enforced here and in <see cref="AppSettings.Sanitize"/>
 /// (automatic boost ⇒ automatic detection; automatic installation ⇒ automatic update checks). Safety functions are not
 /// options: restore at game end, crash recovery, watchdog and reboot recovery always run.
@@ -69,13 +69,13 @@ public sealed partial class MainViewModel
     public RelayCommand OpenSettingsCommand => _openSettingsCommand ??= new RelayCommand(() => IsSettingsOpen = true);
     public RelayCommand CloseSettingsCommand => _closeSettingsCommand ??= new RelayCommand(() => IsSettingsOpen = false);
 
-    /// <summary>Active section (general | game | appearance | overlay | updates).</summary>
+    /// <summary>Active section (general | game | appearance | overlay | updates | legal).</summary>
     public string SettingsTab
     {
         get => _settingsTab;
         set
         {
-            if (value is not (TabGeneral or TabGame or TabAppearance or TabOverlay or TabUpdates)) return;
+            if (value is not (TabGeneral or TabGame or TabAppearance or TabOverlay or TabUpdates or TabLegal)) return;
             if (SetField(ref _settingsTab, value)) CancelSettingsCaptures();
         }
     }

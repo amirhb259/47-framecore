@@ -114,6 +114,9 @@ jobs:
           "ISCC: $iscc"
           "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      - name: License page is up to date with LICENSE.md
+        run: ./tools/New-LicenseRtf.ps1 -Check
+
       - name: Build installer
         run: |
           $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
@@ -129,6 +132,7 @@ jobs:
           if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'Setup hat sich nicht beendet.' }
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\install.log" -Tail 40; throw "Setup exit $($p.ExitCode)" }
           if (-not (Test-Path "$dir\47ZenkaiBooster.exe")) { throw 'Installierte EXE fehlt.' }
+          if (-not (Select-String -Path "$dir\LIZENZ.md" -Pattern 'Proprietäre Freeware-Lizenz' -Encoding utf8 -Quiet)) { throw 'LIZENZ.md fehlt in der Installation.' }
           $u = Start-Process "$dir\unins000.exe" -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$env:RUNNER_TEMP\uninstall.log`"") -PassThru
           if (-not $u.WaitForExit(300000)) { $u.Kill(); throw 'Deinstallation (inkl. --restore-all) hat sich nicht beendet.' }
           # The uninstaller hands over to a temporary copy of itself; wait until the folder is gone.

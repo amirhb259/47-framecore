@@ -4,6 +4,16 @@ Alle nennenswerten Änderungen an 47 ZENKAI BOOSTER. Format nach [Keep a Changel
 Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 Der Abschnitt einer Version wird beim Release automatisch in das signierte Update-Manifest und in die Release-Notizen übernommen.
 
+## [Unreleased]
+
+### Neu
+- **Lizenzbedingungen:** 47 ZENKAI BOOSTER steht unter einer proprietären Freeware-Lizenz (`LICENSE.md`) – die Nutzung ist und
+  bleibt kostenlos; Weitergabe, Veränderung und kommerzielle Vermarktung sind ohne Zustimmung nicht gestattet.
+- **Zustimmung bei der Installation:** Der Installer zeigt die Lizenzbedingungen an; installiert wird erst nach „Ich akzeptiere
+  die Vereinbarung“. Eine Kopie liegt als `LIZENZ.md` im Installationsordner.
+- **Einstellungen → Rechtliches:** Lizenzbedingungen im Volltext, Hinweise zu Datenschutz und Sicherheit sowie Links zu Website,
+  Impressum, Datenschutzerklärung und Sicherheitshinweisen. Links öffnen sich immer ohne Administratorrechte im Browser.
+
 ## [2.3.2] – 2026-11-28
 
 ### Geändert

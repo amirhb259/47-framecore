@@ -56,6 +56,7 @@ public partial class MainWindow
         (MainViewModel.TabAppearance, "DARSTELLUNG"),
         (MainViewModel.TabOverlay, "OVERLAY"),
         (MainViewModel.TabUpdates, "UPDATES"),
+        (MainViewModel.TabLegal, "RECHTLICHE INFORMATIONEN"),
     };
 
     private void ShowSettingsSection(bool animate)
@@ -66,6 +67,7 @@ public partial class MainWindow
         SettingsAppearance.Visibility = tab == MainViewModel.TabAppearance ? Visibility.Visible : Visibility.Collapsed;
         SettingsOverlay.Visibility = tab == MainViewModel.TabOverlay ? Visibility.Visible : Visibility.Collapsed;
         SettingsUpdates.Visibility = tab == MainViewModel.TabUpdates ? Visibility.Visible : Visibility.Collapsed;
+        SettingsLegal.Visibility = tab == MainViewModel.TabLegal ? Visibility.Visible : Visibility.Collapsed;
         SettingsSectionTitle.Text = SettingsSections.First(s => s.Tab == tab).Title;
         foreach (var b in SettingsNavList.Children.OfType<Button>())
             b.Tag = b.CommandParameter as string == tab ? "active" : null;
