@@ -32,7 +32,7 @@ public sealed class UpdateStepsViewModel : ObservableObject
         Items = new ObservableCollection<UpdateStepItem>
         {
             new("Download"),
-            new("Signatur prüfen"),
+            new("Prüfsumme prüfen"),
             new("Installation"),
             new("Neustart")
         };

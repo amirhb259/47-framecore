@@ -4,6 +4,32 @@ Alle nennenswerten Änderungen an 47 ZENKAI BOOSTER. Format nach [Keep a Changel
 Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 Der Abschnitt einer Version wird beim Release automatisch in das signierte Update-Manifest und in die Release-Notizen übernommen.
 
+## [2.1.0] – 2026-11-28
+
+### Neu
+- **Overlay-Editor:** Position per Drag & Drop oder pixelgenau (Pfeiltasten), Monitorwahl, neun vordefinierte Positionen, Einrasten an Rändern, Position sperren. Größe, Schriftgröße, Hintergrund-Deckkraft, Farben, Rahmen, Ecken, vertikales oder horizontales Layout, kompakte oder ausführliche Ansicht. Messwerte einzeln wählbar: FPS, Ø FPS, 1 % und 0,1 % Low, Frametime, Frametime-Diagramm, CPU-/GPU-Auslastung, -Temperatur und -Takt, RAM, VRAM, Boost-Status. Live-Vorschau; alle Einstellungen werden pro Benutzer gespeichert.
+- **Globale Tastenkürzel** für Overlay ein/aus (`Strg+Umschalt+F10`) und Bearbeiten (`Strg+Umschalt+F11`), frei belegbar.
+- **Universelle Hardware-Erkennung:** CPU-Topologie (P-/E-Kerne, L3-Domänen, CCDs, X3D), Arbeitsspeicher, Laufwerkstyp (NVMe, SATA-SSD, HDD), Desktop oder Laptop, Netz- oder Akkubetrieb. Neues **Systemprofil** oben rechts.
+- **Hardwareabhängige Strategien:** Hintergrundprozesse werden – sofern CPU Sets aktiviert sind – auf E-Kerne bzw. die CCD ohne 3D V-Cache begrenzt; im Akkubetrieb kein Energieplan-Experiment; neue Diagnosen für Akkubetrieb, wenig RAM, HDD, Hybrid-CPU unter Windows 10 und reine iGPU-Systeme.
+- **NVIDIA-Telemetrie** (Auslastung, Temperatur, Takt, Leistung, VRAM) über NVIDIA NVML.
+- **Erkennung des Anzeigemodus** von nanos world (Fenster, randloses Vollbild, exklusives Vollbild) mit Hinweis, wenn das Overlay im exklusiven Vollbild nicht angezeigt werden kann. Hinweis, wenn Frame Generation aktiv ist (FPS enthalten dann generierte Frames).
+
+### Geändert
+- **Overlay-Architektur neu:** Das Overlay folgt dem Monitor des Spiels samt Auflösung und DPI-Skalierung, stellt seine Z-Reihenfolge bei jedem Fokuswechsel sofort wieder her und ist nur sichtbar, wenn nanos world im Vordergrund ist (oder die Desktop-Vorschau bzw. der Bearbeitungsmodus aktiv ist). Es nutzt die Messwerte des Dashboards, läuft ausgeblendet ohne Timer und markiert veraltete Werte.
+- **Design:** neue Farbpalette, durchgehend Segoe UI Variable statt der schmalen Bahnschrift, tabellarische Ziffern für alle Messwerte, besser lesbare Beschriftungen im Frametime-Diagramm.
+- Keine Bezüge mehr auf ein bestimmtes PC-System in App, Tests und Dokumentation; README neu und kompakt, Details unter `docs/`.
+- Releases enthalten nur noch den Installer und die signierten Update-Metadaten (`update-manifest.json`, `.sig`). Die Portable-ZIP und `SHA256SUMS.txt` entfallen – Größe und SHA-256 des Installers stehen im signierten Manifest.
+- Der Schritt „Prüfsumme prüfen“ im Update-Fenster heißt jetzt so, wie er arbeitet; Geschwindigkeit und Restzeit fallen bei einem Verbindungsabbruch auf null statt stehen zu bleiben.
+
+### Behoben
+- Overlay im Vollbild von nanos world nicht sichtbar: es wurde immer auf dem Hauptbildschirm platziert und seine Z-Reihenfolge nur etwa alle 20 Sekunden erneuert. Ursachen und Grenzen (exklusives Vollbild) in `docs/OVERLAY.md`.
+- Ohne erkannte Spiel-GPU las die Telemetrie auf Systemen mit iGPU und dedizierter Grafikkarte eines anderen Herstellers die iGPU aus; jetzt wird die dedizierte Grafikkarte verwendet.
+
+### Sicherheit
+- **Schutz vor Downgrade-, Replay- und Freeze-Angriffen:** Angeboten wird nur eine Version, die neuer als die installierte und nicht älter als die höchste bereits geprüfte ist; die Installer-Adresse muss exakt zu Repository, Tag und Dateiname passen. Der Update-Helfer prüft die Version unmittelbar vor der Installation erneut.
+- **Schlüsselrotation ohne verwaiste Installationen:** Die App vertraut einer geordneten Liste öffentlicher Schlüssel; der Release-Workflow prüft gegen genau diese Liste.
+- GitHub Actions auf Commit-SHAs festgelegt, minimale Berechtigungen, Dependabot für Actions und NuGet; Tag und `Directory.Build.props` müssen übereinstimmen, sonst bricht das Release vor dem Build ab.
+
 ## [2.0.1] – 2026-11-28
 
 ### Behoben
@@ -48,5 +74,6 @@ Der Abschnitt einer Version wird beim Release automatisch in das signierte Updat
 - Live-Messung per ETW (FPS, Frametimes, 1 %/0,1 % Lows), CPU-/GPU-Telemetrie, Engpass-Analyse, CSV-Protokoll, Overlay.
 - Write-Ahead-Änderungsprotokoll, Watchdog-Prozess und Wiederherstellung nach Absturz.
 
+[2.1.0]: https://github.com/amirhb259/47-zenkai-booster/releases/tag/v2.1.0
 [2.0.1]: https://github.com/amirhb259/47-zenkai-booster/releases/tag/v2.0.1
 [2.0.0]: https://github.com/amirhb259/47-zenkai-booster/releases/tag/v2.0.0

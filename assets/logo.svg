@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="47 ZENKAI BOOSTER Logo">
+  <defs>
+    <linearGradient id="stroke" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF4D61"/>
+      <stop offset="0.45" stop-color="#FF2038"/>
+      <stop offset="1" stop-color="#8C0E1E"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FF2038" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#FF2038" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="#09090B"/>
+  <circle cx="128" cy="128" r="118" fill="url(#glow)"/>
+  <rect x="58" y="58" width="140" height="140" rx="32" fill="#FF2038" fill-opacity="0.15" stroke="url(#stroke)" stroke-width="10" transform="rotate(45 128 128)"/>
+  <text x="128" y="152" text-anchor="middle" font-family="Segoe UI Variable Display, Segoe UI, Inter, Helvetica, Arial, sans-serif" font-weight="700" font-size="76" fill="#F4F4F5" letter-spacing="-2">47</text>
+</svg>

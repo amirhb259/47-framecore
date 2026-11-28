@@ -218,6 +218,23 @@ public sealed class OverlayEditorViewModel : INotifyPropertyChanged
         Raise(nameof(SelectedMonitor));
     }
 
+#if DEBUG
+    /// <summary>Design preview / README screenshots: neutral example monitors instead of the developer's real setup.</summary>
+    internal void UseDemoMonitors()
+    {
+        _rebuildingMonitors = true;
+        try
+        {
+            Monitors.Clear();
+            Monitors.Add(new OverlayMonitorOption("", "Automatisch – Bildschirm von nanos world"));
+            Monitors.Add(new OverlayMonitorOption("DEMO1", "Bildschirm 1 · 2560 × 1440 · 165 Hz · 100 % (Hauptbildschirm)"));
+            Monitors.Add(new OverlayMonitorOption("DEMO2", "Bildschirm 2 · 1920 × 1080 · 60 Hz · 100 %"));
+        }
+        finally { _rebuildingMonitors = false; }
+        Raise(nameof(SelectedMonitor));
+    }
+#endif
+
     public string SelectedMonitor
     {
         get => _s.MonitorDevice ?? "";

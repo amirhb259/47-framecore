@@ -1,0 +1,117 @@
+# So funktioniert 47 ZENKAI BOOSTER
+
+Technische Details zu Ablauf, Adaptive Core Engine, Updates und allen Systemänderungen. Kurzüberblick: [README](../README.md).
+
+## So funktioniert es
+
+1. App starten – sie wartet auf `NanosWorld-Win64-Shipping.exe`.
+2. Sobald das Spiel läuft: **Vorab-Diagnose** – welche GPU rendert das Spiel (iGPU-Falle), Windows-Grafikeinstellung,
+   Energieplan, Treiber-FPS-Limits (AMD), Akkubetrieb, Speicherausbau und Laufwerkstyp. Kritisches lässt sich per Klick beheben.
+3. **START** → Warnhinweis bestätigen → UAC → die App startet mit Adminrechten neu und beginnt den Boost.
+4. Im Dashboard siehst du live FPS, Frametimes, 1 %/0,1 % Lows, CPU/GPU-Last, Temperaturen, die Engpass-Analyse und
+   die Arbeit der **Adaptive Core Engine**. FPS-Overlay im Spiel ein/aus: Schalter im Dashboard oder `Strg+O` im
+   Booster-Fenster (kein globaler Hotkey – solange das Spiel den Fokus hat, kommt `Strg+O` beim Spiel an).
+5. Spiel beenden oder **BOOST BEENDEN & WIEDERHERSTELLEN** → alles wird zurückgesetzt.
+
+### Adaptive Core Engine
+
+- **Messen:** In kurzen Kernel-ETW-Fenstern (je ca. 3 s, danach Pause – kaum Eigenlast) wertet die Engine den
+  Windows-Scheduler aus: Context Switches der Spiel-Threads, unfreiwillige Verdrängungen durch andere Prozesse,
+  Ready-Latenz (p50/p99), DPC/ISR-Zeit je Treiber und je CPU sowie die Prozesse, die dem Spiel Rechenzeit wegnehmen.
+- **Ausprobieren (A/B/A):** 15 s Basislinie → Maßnahme anwenden → 15 s Testphase → Maßnahme zurücknehmen → 10 s
+  Kontrolle. Behalten wird nur, wenn **Ø FPS ≥ +2 %** (1 % Low nicht schlechter als −1 %) oder **1 % Low ≥ +4 %**
+  (Ø FPS nicht schlechter als −1 %) und die Kontrollmessung ohne Maßnahme wieder auf das Ausgangsniveau fällt. Messungen
+  mit Ladebildschirm, Rucklern über 250 ms, zu wenig Frames oder Spiel im Hintergrund zählen nicht.
+- **Ersatzregel ohne FPS-Daten:** Liefert die Frame-Messung keine Werte, entscheidet die Engine (nur wenn die
+  Kernel-ETW-Messung verfügbar ist) anhand der Scheduler-Messwerte der Spiel-Threads – gleicher A/B/A-Ablauf, niedriger
+  ist besser.
+  Behalten wird nur, wenn die **Ready-Latenz p99 ≥ 10 % sinkt** (Verdrängungen durch andere Prozesse höchstens +5 %)
+  oder die **Verdrängungen ≥ 10 % sinken** (Ready-Latenz p99 höchstens +5 %) und die Kontrollmessung wieder zum
+  Ausgangsniveau zurückfällt. Messungen mit Spiel im Hintergrund zählen auch hier nicht. Diese Regel belegt weniger
+  Wartezeit des Spiels auf die CPU, aber keinen direkten FPS-Gewinn.
+- **Maßnahmen:** Energieplan Höchstleistung, Spielpriorität „Höher als normal“, High-QoS für das Spiel, EcoQoS +
+  niedrigere Priorität für konkurrierende Hintergrundprozesse (`DeprioritizeBackgroundProcesses`, Standard an),
+  Hintergrundprozesse per CPU Sets auf wenige Kerne begrenzen (nur mit `UseCpuSetsForBackground`, Standard aus).
+- **Nachprüfen:** Behaltene Änderungen werden alle 10 Minuten erneut geprüft und zurückgenommen, wenn sie nicht mehr helfen.
+
+## Updates
+
+- Die App prüft 10 Sekunden nach dem Start und danach alle 6 Stunden über die GitHub-Releases-API, ob es eine neue
+  Version gibt. Ein **pulsierender roter Punkt** am Update-Symbol oben rechts zeigt ein verfügbares Update an; unten
+  steht die installierte Version.
+- Klick auf das Symbol öffnet das Update-Fenster mit Changelog. **Installiert wird erst nach „Jetzt installieren“.**
+- Ablauf: Download mit Fortschritt, Geschwindigkeit und Restzeit → Signatur- und Hash-Prüfung → laufender Boost wird
+  zurückgesetzt → Installation → Neustart der App. Startet die neue Version nicht sauber, wird automatisch die
+  vorherige Version wiederhergestellt (Rollback).
+- Jedes Update ist kryptografisch signiert (ECDSA P-256) – Details in [SECURITY.md](SECURITY.md).
+
+## Was geändert wird – und was nie
+
+| Bereich | Maßnahme | Wann | Schnittstelle |
+|---|---|---|---|
+| GPU-Treiber | Radeon Chill aus (falls aktiv – Chill begrenzt die FPS) | ab Boost-Start | AMD ADLX |
+| Dienste | Hintergrund-Downloads/Indexierung anhalten (Windows Update, BITS, Übermittlungsoptimierung, Suche …; Liste in `config.json`), Starttyp bleibt unverändert | ab Boost-Start | Service Control Manager |
+| Energie | Höchstleistungsplan, min./max. Prozessorleistung 100 % (nur Netzbetrieb) | nur wenn messbar besser | `PowerSetActiveScheme`, `PowerWriteACValueIndex` |
+| Spiel-CPU | Priorität „Höher als normal“, High-QoS für Prozess und Threads | nur wenn messbar besser | `SetPriorityClass`, `SetProcessInformation`/`SetThreadInformation` |
+| OneDrive | Beenden während der Sitzung, danach Neustart ohne Administratorrechte (nur mit `CloseOneDriveDuringSession`, Standard aus) | ab Boost-Start | Desktop-Shell (`OneDrive.exe /shutdown`) |
+| Hintergrund | EcoQoS + „Niedriger als normal“ bzw. (optional) CPU Sets für Prozesse, die dem Spiel Rechenzeit wegnehmen | nur wenn messbar besser | `SetProcessInformation`, `SetProcessDefaultCpuSets` |
+| Messung | Frametimes (DXGI-Present-Events wie PresentMon), Scheduler/DPC/ISR (Kernel-ETW), CPU/GPU-Telemetrie | während des Boosts | ETW, PDH, ADLX |
+
+**Dauerhaft nur auf ausdrücklichen Klick:** Windows-Grafikeinstellung „Hohe Leistung“ für das Spiel (dasselbe wie
+*Einstellungen → System → Anzeige → Grafik*). Das Original wird gesichert und bei der Deinstallation
+automatisch wiederhergestellt (jederzeit auch manuell in den Windows-Grafikeinstellungen änderbar).
+
+**Nie:** Echtzeit-Priorität, Übertakten/Undervolting/Power-Limits, Kernel-Treiber oder Kernel-Patches, Änderungen an
+Dienst-Starttypen, Eingriffe in Anti-Cheat, Windows Defender oder System-Kernprozesse, die CPU-Affinität des Spiels.
+
+**Zurücksetzen:** Jede Änderung steht **vor** dem Anwenden in `%LOCALAPPDATA%\47ZenkaiBooster\journal.json`. Beim
+Beenden des Boosts, durch einen Watchdog-Prozess nach einem Absturz, beim nächsten App-Start und bei der Deinstallation
+wird alles wiederhergestellt.
+
+### Dateien
+
+| Pfad (`%LOCALAPPDATA%\47ZenkaiBooster\…`) | Inhalt |
+|---|---|
+| `logs\` | Protokolle (14 Tage) |
+| `sessions\` | Messdaten je Boost als CSV |
+| `config.json` | Einstellungen |
+| `journal.json` | offene Systemänderungen (leer, wenn nichts aktiv ist) |
+| `updates\`, `rollback\`, `update-helper\` | Update-Downloads, Sicherung der Vorversion und temporäre Kopie des Update-Helfers (werden bei der Deinstallation gelöscht) |
+
+**Deinstallation:** über *Einstellungen → Apps*. Läuft der Booster noch, wirst du gebeten, ihn zuerst zu schließen.
+Vorher werden alle offenen Änderungen zurückgesetzt (bei einer Installation „Nur für mich“ fragt Windows dafür nur dann
+nach Administratorrechten, wenn tatsächlich noch Änderungen offen sind). Logs, Einstellungen
+und Journal bleiben erhalten; den Ordner oben kannst du danach von Hand löschen.
+
+## Realistische Erwartungen
+
+Systemmaßnahmen bringen typischerweise **wenige Prozent** und vor allem **stabilere
+Frametimes** – oft auch gar nichts, dann behält die Adaptive Core Engine auch nichts bei. Sehr niedrige FPS (z. B. 20)
+haben fast immer eine konkrete Ursache, die die Diagnose sichtbar macht:
+
+- **Spiel rendert auf der iGPU** (integrierte Prozessorgrafik statt dedizierter Grafikkarte) → Diagnose „kritisch“, Fix per Klick, Spiel neu starten.
+- **Game-Thread-Limit** (Server-Skripte/Lua, viele Entities, große RP-Maps) → GPU-Auslastung niedrig, ein Kern voll.
+  Dann limitiert der Server bzw. die Map, nicht dein PC.
+- **FPS-Limit** im Treiber (FRTC/Chill) oder VSync bei niedriger Bildwiederholrate.
+- **GPU-Limit** (Auflösung, Lumen/Nanite-Qualität) → GPU ≥ 92 %: Grafikeinstellungen oder Upscaling (FSR, DLSS, XeSS) anpassen.
+
+
+## Hardwareabhängige Strategien
+
+Der Booster erkennt die Hardware bei jedem Start dynamisch (Systemprofil-Symbol oben rechts) und passt seine Maßnahmen
+daran an. Es gibt keine fest eingebauten Optimierungen für ein bestimmtes System.
+
+| Erkannt | Verhalten |
+|---|---|
+| Hybrid-CPU (Intel P- und E-Kerne) | Hintergrundprozesse werden – falls CPU Sets aktiviert sind – auf die E-Kerne begrenzt; unter Windows 10 Hinweis auf den besseren Scheduler von Windows 11 |
+| AMD mit zwei L3-Domänen unterschiedlicher Größe (Dual-CCD-X3D) | Hintergrundprozesse auf die CCD ohne 3D V-Cache, das Spiel behält den V-Cache-CCD |
+| Mehrere gleich große L3-Domänen | Hintergrundprozesse auf die letzte CCD |
+| Ein L3-Cache (Single-CCD, auch X3D) | Hintergrundprozesse auf die letzten logischen Prozessoren; ergibt die Aufteilung keinen Sinn, wird das Experiment übersprungen |
+| Laptop im Akkubetrieb | Kein Energieplan-Experiment, behaltene Energieplan-Änderungen werden beim Ausstecken zurückgenommen, Hinweis in der Diagnose |
+| Nur integrierte Grafik | Keine „falsche GPU“-Warnung, stattdessen realistische Hinweise |
+| Spiel auf HDD, weniger als 16 GB RAM | Hinweis auf mögliche Nachlade-Ruckler bzw. Speicherengpässe |
+| AMD-GPU | Telemetrie und Radeon-Chill-Erkennung über AMD ADLX |
+| NVIDIA-GPU | Telemetrie über NVIDIA NVML (`nvml.dll` des Treibers) |
+| Intel-GPU und alle anderen | Auslastung und VRAM über Windows-Leistungsindikatoren; Temperatur und Takt bleiben leer, wenn der Treiber sie nicht bereitstellt |
+
+Fehlende Sensordaten werden nie geschätzt – sie erscheinen als „—“.

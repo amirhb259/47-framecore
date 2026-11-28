@@ -76,6 +76,12 @@ public partial class MainWindow
     private void OnEditorPreviewKeyDown(object sender, KeyEventArgs e)
     {
         var editor = _vm.OverlayEditor;
+        if (e.Key == Key.Escape && _vm.IsSystemProfileOpen && !editor.IsCapturing)
+        {
+            _vm.IsSystemProfileOpen = false;
+            e.Handled = true;
+            return;
+        }
         if (!editor.IsOpen) return;
         if (editor.IsCapturing)
         {

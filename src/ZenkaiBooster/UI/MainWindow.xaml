@@ -316,8 +316,17 @@
                     </StackPanel>
                 </Border>
 
-                <!-- overlay editor -->
-                <Button x:Name="OverlayButton" Grid.Column="4" Style="{StaticResource Btn.TitleIcon}" Margin="0,0,2,0"
+                <!-- system profile + overlay editor -->
+                <StackPanel Grid.Column="4" Orientation="Horizontal">
+                <Button x:Name="SystemProfileButton" Style="{StaticResource Btn.TitleIcon}" Margin="0,0,2,0"
+                        Command="{Binding OpenSystemProfileCommand}" AutomationProperties.Name="Systemprofil"
+                        ToolTip="Systemprofil: erkannte Hardware und Leistungsklasse">
+                    <Path Width="16" Height="16" Margin="10,0" Stretch="Uniform" StrokeThickness="1.5" VerticalAlignment="Center"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          Data="M 5,5 H 15 V 15 H 5 Z M 8,8 H 12 V 12 H 8 Z M 8,1 V 5 M 12,1 V 5 M 8,15 V 19 M 12,15 V 19 M 1,8 H 5 M 1,12 H 5 M 15,8 H 19 M 15,12 H 19" />
+                </Button>
+                <Button x:Name="OverlayButton" Style="{StaticResource Btn.TitleIcon}" Margin="0,0,2,0"
                         Command="{Binding OverlayEditor.OpenCommand}" AutomationProperties.Name="Overlay-Editor"
                         ToolTip="In-Game-Overlay anpassen (Position, Darstellung, Messwerte, Tastenkürzel)">
                     <Path Width="18" Height="14" Margin="10,0" Stretch="Uniform" StrokeThickness="1.5" VerticalAlignment="Center"
@@ -325,6 +334,7 @@
                           StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                           Data="M 1,1 H 19 V 13 H 1 Z M 4,4 H 10 M 4,7 H 8 M 12,10 L 14,7 L 16,9 L 18,4" />
                 </Button>
+                </StackPanel>
 
                 <!-- animated update indicator (DataContext = UpdateViewModel) -->
                 <Button x:Name="UpdateButton" Grid.Column="5" DataContext="{Binding Update}" Style="{StaticResource Btn.TitleIcon}"
@@ -1855,6 +1865,71 @@
                                 </StackPanel>
                             </Grid>
                         </Grid>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- ====== system profile (read-only hardware detection) -->
+            <Grid x:Name="SystemProfilePanel" Grid.Row="1" Grid.RowSpan="2"
+                  Visibility="{Binding IsSystemProfileOpen, Converter={StaticResource BoolToVis}}">
+                <Border Background="{StaticResource B.Backdrop}" />
+                <Border x:Name="SystemProfileCard" Style="{StaticResource Card.Modal}" Width="640" HorizontalAlignment="Center"
+                        VerticalAlignment="Center" Margin="24">
+                    <Grid Margin="26,22,26,22">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="40" Height="40" CornerRadius="11" Background="#1FFF2038" BorderBrush="#55FF2038" BorderThickness="1">
+                                <Path Width="18" Height="18" Stretch="Uniform" StrokeThickness="1.6" Stroke="{StaticResource B.RedHot}"
+                                      StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Data="M 5,5 H 15 V 15 H 5 Z M 8,8 H 12 V 12 H 8 Z M 8,1 V 5 M 12,1 V 5 M 8,15 V 19 M 12,15 V 19 M 1,8 H 5 M 1,12 H 5 M 15,8 H 19 M 15,12 H 19" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="Systemprofil" Style="{StaticResource T.Title}" FontSize="19" />
+                                <TextBlock Style="{StaticResource T.Dim}" Margin="0,2,0,0">
+                                    <Run Text="Automatisch erkannt · Leistungsklasse: " /><Run Text="{Binding HardwareTierText, Mode=OneWay}" Foreground="{StaticResource B.Text}" FontWeight="SemiBold" />
+                                </TextBlock>
+                            </StackPanel>
+                            <Button Grid.Column="2" Style="{StaticResource Btn.IconGhost}" VerticalAlignment="Top"
+                                    Command="{Binding CloseSystemProfileCommand}" ToolTip="Schließen (Esc)" AutomationProperties.Name="Systemprofil schließen">
+                                <Path Data="M 0,0 L 10,10 M 10,0 L 0,10" StrokeThickness="1.4"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                            </Button>
+                        </Grid>
+                        <Border Grid.Row="1" Style="{StaticResource Tile.Inner}" Margin="0,18,0,0" Padding="14,10">
+                            <ItemsControl ItemsSource="{Binding HardwareLines}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" Style="{StaticResource T.Body}" FontSize="12.5" Margin="0,4" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+                        <StackPanel Grid.Row="2" Margin="0,14,0,0">
+                            <TextBlock Text="WARUM DIESE LEISTUNGSKLASSE" Style="{StaticResource T.Section}" Margin="0,0,0,6" />
+                            <ItemsControl ItemsSource="{Binding HardwareTierReasons}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding StringFormat='·  {0}'}" Style="{StaticResource T.Dim}" Margin="0,2" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Style="{StaticResource T.Caption}" TextWrapping="Wrap" Margin="0,12,0,0"
+                                       Text="Die Optimierungsstrategie richtet sich nach diesen Werten (z. B. E-Kerne, CCD-Aufteilung, Akkubetrieb). Nicht verfügbare Sensordaten werden nicht geschätzt, sondern als unbekannt angezeigt." />
+                        </StackPanel>
+                        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                            <Button Style="{StaticResource Btn.Ghost}" Command="{Binding RedetectHardwareCommand}" Content="Neu erkennen" Padding="16,9" Margin="0,0,10,0" />
+                            <Button Style="{StaticResource Btn.Primary}" Command="{Binding CloseSystemProfileCommand}" Content="Schließen" Padding="22,9" />
+                        </StackPanel>
                     </Grid>
                 </Border>
             </Grid>

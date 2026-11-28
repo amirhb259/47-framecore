@@ -101,8 +101,16 @@ public partial class WarningDialog : Window
                     ? "Effizienzmodus (EcoQoS) und niedrigere Priorität"
                     : "niedrigere Priorität");
             if (cfg.UseCpuSetsForBackground)
-                contenderActions.Add($"Beschränkung auf die letzten {Math.Clamp(cfg.BackgroundLogicalProcessorCount, 1, 4)} " +
-                                     "logischen Prozessoren (CPU-Sets)");
+            {
+                // Same topology-aware plan the session would use (E-cores, the non-V-Cache CCD, the last CCD or the last N
+                // logical processors) – the dialog names exactly what would be applied on this PC.
+                BackgroundCpuSetPlan? plan = null;
+                try { plan = CpuOptimizer.SelectBackgroundCpuSets(CpuOptimizer.QueryTopology(), cfg.BackgroundLogicalProcessorCount, cfg.TopologyAwareBackgroundCpuSets); }
+                catch (Exception ex) { Log.Warn("UI", "CPU-Topologie für den Zustimmungsdialog nicht lesbar.", ex); }
+                contenderActions.Add(plan is null
+                    ? "Beschränkung auf wenige logische Prozessoren (CPU-Sets)"
+                    : "Beschränkung per CPU-Sets: " + plan.Description);
+            }
             if (contenderActions.Count > 0)
                 candidates.Add(string.Join(" bzw. ", contenderActions) + " für Hintergrundprozesse, die dem Spiel messbar " +
                                "CPU-Zeit nehmen – geschützte Prozesse (System, Sicherheit, Anti-Cheat) sind ausgenommen");

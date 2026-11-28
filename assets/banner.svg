@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-label="47 ZENKAI BOOSTER – Adaptiver Performance-Booster für nanos world">
+  <defs>
+    <radialGradient id="energy" cx="0.78" cy="0.35" r="0.62">
+      <stop offset="0" stop-color="#FF2038" stop-opacity="0.55"/>
+      <stop offset="0.45" stop-color="#8C0E1E" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#09090B" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="energy2" cx="0.08" cy="1.0" r="0.5">
+      <stop offset="0" stop-color="#FF2038" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#09090B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="stroke" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF4D61"/>
+      <stop offset="0.45" stop-color="#FF2038"/>
+      <stop offset="1" stop-color="#8C0E1E"/>
+    </linearGradient>
+    <linearGradient id="rule" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FF2038" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#FF2038" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="trace" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FF2038" stop-opacity="0"/>
+      <stop offset="0.3" stop-color="#FF2038" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#FF4D61" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="360" fill="#09090B"/>
+  <rect width="1280" height="360" fill="url(#energy)"/>
+  <rect width="1280" height="360" fill="url(#energy2)"/>
+  <!-- frametime trace -->
+  <path d="M 640 250 L 690 246 L 720 252 L 760 244 L 790 249 L 812 247 L 826 196 L 840 248 L 880 245 L 920 251 L 960 244 L 1000 249 L 1040 246 L 1072 250 L 1090 214 L 1104 248 L 1150 245 L 1200 249 L 1280 246"
+        fill="none" stroke="url(#trace)" stroke-width="2.5" stroke-linejoin="round"/>
+  <g stroke="#FFFFFF" stroke-opacity="0.06">
+    <line x1="640" y1="200" x2="1280" y2="200"/>
+    <line x1="640" y1="300" x2="1280" y2="300"/>
+  </g>
+  <!-- emblem -->
+  <g transform="translate(96 110)">
+    <rect x="22" y="22" width="96" height="96" rx="22" fill="#FF2038" fill-opacity="0.15" stroke="url(#stroke)" stroke-width="6" transform="rotate(45 70 70)"/>
+    <text x="70" y="88" text-anchor="middle" font-family="Segoe UI Variable Display, Segoe UI, Inter, Helvetica, Arial, sans-serif" font-weight="700" font-size="48" fill="#F4F4F5">47</text>
+  </g>
+  <text x="290" y="168" font-family="Segoe UI Variable Display, Segoe UI, Inter, Helvetica, Arial, sans-serif" font-weight="700" font-size="58" fill="#F4F4F5" letter-spacing="1">47 <tspan fill="#FF2038">ZENKAI</tspan> BOOSTER</text>
+  <rect x="292" y="190" width="420" height="3" rx="1.5" fill="url(#rule)"/>
+  <text x="292" y="232" font-family="Segoe UI Variable Text, Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="24" fill="#A1A1AA">Adaptiver Performance-Booster für nanos world</text>
+  <text x="292" y="266" font-family="Segoe UI Variable Text, Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="17" fill="#71717A">Messen · Testen · nur Wirksames behalten · alles umkehrbar</text>
+</svg>

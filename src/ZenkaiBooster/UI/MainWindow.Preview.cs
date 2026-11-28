@@ -89,7 +89,8 @@ public partial class MainWindow
             Loaded += (_, _) => Dispatcher.BeginInvoke(new Action(() =>
                 Core.Log.Info("UI", "Design-Vorschau: Zustimmungsdialog → " + WarningDialog.Confirm(this, App.Config))));
         }
-        if (modes.Contains("editor")) Loaded += (_, _) => _vm.OverlayEditor.IsOpen = true;
+        if (modes.Contains("sysprofile")) _vm.IsSystemProfileOpen = true;
+        if (modes.Contains("editor")) Loaded += (_, _) => { _vm.OverlayEditor.IsOpen = true; _vm.OverlayEditor.UseDemoMonitors(); };
         if (modes.Contains("desktop-overlay")) Loaded += (_, _) => _vm.Overlay.DesktopPreview = true;
         if (modes.Contains("toast")) _vm.ShowPreviewToast(error: false);
         if (modes.Contains("toast-error")) _vm.ShowPreviewToast(error: true);

@@ -151,7 +151,7 @@ public sealed class FrameTimeGraph : FrameworkElement
         {
             if (ms >= scale * 0.97 || ms <= scale * 0.06) continue;
             double y = Math.Round(Y(ms)) + 0.5;
-            if (usedGuideY.Any(u => Math.Abs(u - y) < 16)) continue;
+            if (usedGuideY.Any(u => Math.Abs(u - y) < 20)) continue;
             usedGuideY.Add(y);
             dc.DrawLine(GuidePen, new Point(0, y), new Point(w, y));
             guideLabels.Add((new FormattedText(label + " FPS", De, FlowDirection.LeftToRight, LabelFace, 10, LabelBrush, pixelsPerDip), y));

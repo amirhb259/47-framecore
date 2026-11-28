@@ -13,7 +13,7 @@
     <RootNamespace>ZenkaiBooster</RootNamespace>
     <AssemblyName>47ZenkaiBooster</AssemblyName>
     <AssemblyTitle>47 ZENKAI BOOSTER</AssemblyTitle>
-    <Description>Adaptiver Windows-Optimierer für nanos world – alle Eingriffe protokolliert und vollständig umkehrbar.</Description>
+    <Description>47 ZENKAI BOOSTER – adaptiver Performance-Booster für nanos world. Alle Eingriffe protokolliert und vollständig umkehrbar.</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\..\assets\47ZenkaiBooster.ico</ApplicationIcon>
     <PlatformTarget>x64</PlatformTarget>

@@ -160,6 +160,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         DismissToastCommand = new RelayCommand(HideToast);
 
         AdaptivePanel = new AdaptiveCoreViewModel(_cfg.EnableAdaptive);
+        LoadHardwareProfile(refresh: false);
 
         // The updater only downloads/installs after an explicit click in its overlay; before installing it calls the
         // delegate, which ends an active boost and restores every change first.
@@ -1384,7 +1385,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         var overlay = new OverlayController(_cfg,
             () => Volatile.Read(ref _pendingSnapshot) ?? _lastSnapshot,
-            () => !IsShutdown && State == AppState.Boosting && _session is not null,
+            () => !IsShutdown && State == AppState.Boosting && (_session is not null || _isDesignPreview),
             () => _game?.Pid ?? 0);
         overlay.PropertyChanged += OnOverlayPropertyChanged;
         return overlay;
