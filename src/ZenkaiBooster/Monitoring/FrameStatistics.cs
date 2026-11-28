@@ -60,6 +60,7 @@ public static class FrameStatistics
             int k01 = Math.Max(1, n / 1000);
             SlowestAverages(frameTimesMs, k1, k01, out double slowest1, out double slowest01);
 
+            int spikes = CountSpikes(frameTimesMs);
             return new FrameStats(
                 Fps: Math.Round(n * 1000.0 / covered, 1),
                 AvgFrameTimeMs: Math.Round(covered / n, 2),
@@ -67,13 +68,71 @@ public static class FrameStatistics
                 PointOnePercentLowFps: Math.Round(ToFps(slowest01), 1),
                 MaxFrameTimeMs: Math.Round(max, 2),
                 SampleCount: n,
-                RecentFrameTimesMs: TakeRecent(recentFrameTimesMs, maxRecent));
+                RecentFrameTimesMs: TakeRecent(recentFrameTimesMs, maxRecent))
+            {
+                SpikeCount = spikes,
+                SpikesPerMinute = Math.Round(spikes * 60_000.0 / Math.Max(covered, sum), 1)
+            };
         }
         catch (Exception ex)
         {
             Log.Warn("FrameStatistics", "Frame-Statistik konnte nicht berechnet werden", ex);
             return null;
         }
+    }
+
+    /// <summary>Block length of the rolling median used by <see cref="CountSpikes"/>.</summary>
+    public const int SpikeMedianBlock = 32;
+    /// <summary>A spike is longer than this multiple of the rolling median …</summary>
+    public const double SpikeFactor = 2.0;
+    /// <summary>… and at least this many ms above it (at 400 FPS a 2.5 → 5 ms frame is not a visible stutter).</summary>
+    public const double SpikeMinExcessMs = 4.0;
+
+    /// <summary>
+    /// Stutter spikes: frames longer than <see cref="SpikeFactor"/> × the rolling median and at least
+    /// <see cref="SpikeMinExcessMs"/> above it. The rolling median is the median of the block of
+    /// <see cref="SpikeMedianBlock"/> consecutive valid frames the frame belongs to (a final block shorter than 8 frames
+    /// uses the previous block's median). O(n log 32), no heap allocation. Invalid entries are ignored.
+    /// </summary>
+    public static int CountSpikes(ReadOnlySpan<double> frameTimesMs)
+    {
+        Span<double> block = stackalloc double[SpikeMedianBlock];
+        Span<double> sorted = stackalloc double[SpikeMedianBlock];
+        int spikes = 0, len = 0;
+        double prevMedian = 0;
+        int i = 0;
+        while (true)
+        {
+            // fill the next block with valid frames
+            len = 0;
+            while (i < frameTimesMs.Length && len < SpikeMedianBlock)
+            {
+                double v = frameTimesMs[i++];
+                if (IsValid(v)) block[len++] = v;
+            }
+            if (len == 0) break;
+
+            double median;
+            if (len < 8 && prevMedian > 0)
+            {
+                median = prevMedian;
+            }
+            else
+            {
+                var s = sorted[..len];
+                block[..len].CopyTo(s);
+                s.Sort();
+                median = (len & 1) == 1 ? s[len / 2] : (s[len / 2 - 1] + s[len / 2]) / 2;
+            }
+            for (int k = 0; k < len; k++)
+            {
+                double v = block[k];
+                if (v > SpikeFactor * median && v - median >= SpikeMinExcessMs) spikes++;
+            }
+            prevMedian = median;
+            if (len < SpikeMedianBlock) break;
+        }
+        return spikes;
     }
 
     private static bool IsValid(double v) => v > 0 && double.IsFinite(v);

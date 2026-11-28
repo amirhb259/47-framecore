@@ -369,7 +369,11 @@ public sealed class GpuManager : IDisposable
         }
         double? vramTotal = m.VramTotalMb ?? (target.DedicatedVideoMemoryBytes > 0 ? target.DedicatedVideoMemoryBytes / MiB : null);
         return new GpuTelemetry(true, "NVML", target.Name, util, m.ClockMhz, m.MemoryClockMhz, m.TemperatureC,
-            null, m.PowerW, vramUsed, vramTotal, null, null, null);
+            null, m.PowerW, vramUsed, vramTotal, null, null, null)
+        {
+            // One extra NVML call per sample (no allocation besides the record); null on drivers without the export.
+            Throttle = _nvml.ReadThrottle(n)
+        };
     }
 
     private static bool? ChillFlag(AdlxFeatureState? s) => s == null ? null : s.Value.Supported && s.Value.Enabled;
