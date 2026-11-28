@@ -226,7 +226,7 @@ public sealed record MetricsSnapshot(
     string VerdictText);
 
 // ------------------------------------------------------------------ configuration
-public sealed class BoosterConfig
+public sealed partial class BoosterConfig
 {
     public List<string> GameProcessNames { get; set; } = new() { "NanosWorld-Win64-Shipping" };
 
