@@ -242,6 +242,9 @@ public sealed record GpuTelemetry(
     int? FrtcMaxFps)
 {
     public static GpuTelemetry None { get; } = new(false, "none", null, null, null, null, null, null, null, null, null, null, null, null);
+
+    /// <summary>Clock reduction reasons (NVML only); null when the source cannot report them.</summary>
+    public GpuThrottleInfo? Throttle { get; init; }
 }
 
 // ------------------------------------------------------------------ monitoring
@@ -252,7 +255,14 @@ public sealed record FrameStats(
     double PointOnePercentLowFps,
     double MaxFrameTimeMs,
     int SampleCount,
-    IReadOnlyList<double> RecentFrameTimesMs);   // newest last, max ~240 entries for graphing
+    IReadOnlyList<double> RecentFrameTimesMs)    // newest last, max ~240 entries for graphing
+{
+    /// <summary>Frames of the window longer than 2× the rolling median (and ≥ 4 ms above it) – stutter spikes.</summary>
+    public int SpikeCount { get; init; }
+
+    /// <summary><see cref="SpikeCount"/> scaled to one minute of covered time.</summary>
+    public double SpikesPerMinute { get; init; }
+}
 
 public sealed record CpuTelemetry(
     double TotalPercent,                 // whole machine 0..100
@@ -271,7 +281,14 @@ public sealed record MetricsSnapshot(
     CpuTelemetry? Cpu,
     GpuTelemetry? Gpu,
     Bottleneck Verdict,
-    string VerdictText);
+    string VerdictText)
+{
+    /// <summary>Evidence-based bottleneck report with hysteresis (primary + secondary limits); null before the first sample.</summary>
+    public BottleneckReport? Report { get; init; }
+
+    /// <summary>System pressure counters of this sample (RAM, disk, CPU performance limit); null when not sampled.</summary>
+    public SystemPressure? Pressure { get; init; }
+}
 
 // ------------------------------------------------------------------ configuration
 public sealed partial class BoosterConfig
@@ -473,4 +490,11 @@ public sealed record AdaptiveCoreStatus(
     string Phase,                                   // German, e.g. "Messe Basislinie (12/15 s)"
     SchedulerStats? Scheduler,
     IReadOnlyList<ExperimentRecord> Experiments,
-    IReadOnlyList<string> ActiveOptimizations);     // German, currently kept changes
+    IReadOnlyList<string> ActiveOptimizations)      // German, currently kept changes
+{
+    /// <summary>The limit the engine currently plans its experiments for (Unknown = no bottleneck report yet).</summary>
+    public LimitKind Focus { get; init; } = LimitKind.Unknown;
+
+    /// <summary>German notes of the current action plan (why actions are skipped, what decides instead).</summary>
+    public IReadOnlyList<string> PlanNotes { get; init; } = Array.Empty<string>();
+}

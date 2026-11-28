@@ -3,6 +3,7 @@ using System.Globalization;
 using ZenkaiBooster.Core;
 using ZenkaiBooster.Hardware;
 using ZenkaiBooster.Optimization;
+using CandidateKind = ZenkaiBooster.Adaptive.AdaptiveAction;
 
 namespace ZenkaiBooster.Adaptive;
 
@@ -21,6 +22,14 @@ namespace ZenkaiBooster.Adaptive;
 /// windows measured on different power sources (AC ↔ battery) are never compared; contender CPU sets follow the processor
 /// topology (<see cref="CpuOptimizer.SelectBackgroundCpuSets"/>) and the experiment is skipped when there is no sensible
 /// split.</para>
+/// <para>Bottleneck-driven (v3): only experiments that match the limit found by the
+/// <see cref="ZenkaiBooster.Monitoring.BottleneckClassifier"/> are run (<see cref="BottleneckActionPolicy"/>) – nothing
+/// CPU-side while GPU-/frame-cap-/VRAM-limited, memory priority for RAM pressure, throttling of disk-heavy processes for
+/// storage limits, never the power plan under thermal/power limits. Without a report (no frame data yet) the
+/// vendor-neutral CPU-side set is used and the A/B/A measurement decides alone. Kernel windows are only taken when a
+/// CPU-side candidate needs them. Each action has a cooldown after a failed/rejected attempt; a kept change that becomes
+/// counterproductive (sustained thermal/power limit) is rolled back at once, and a kept change is re-validated early when
+/// the primary limit changed since it was kept.</para>
 /// Never touches clocks, voltages, power limits, drivers or the kernel; never Realtime; never the game's CPU affinity.
 /// </summary>
 public sealed class AdaptiveCoreEngine : IDisposable
@@ -49,6 +58,16 @@ public sealed class AdaptiveCoreEngine : IDisposable
     public const string GameQosId = "game-qos";
     public const string ContenderEcoQosId = "contender-ecoqos";
     public const string ContenderCpuSetsId = "contender-cpusets";
+    public const string ContenderMemoryPriorityId = "contender-memprio";
+    public const string DiskContenderThrottleId = "disk-contenders";
+
+    /// <summary>No new attempt of the same action within this time after it was rejected, failed or rolled back.</summary>
+    public static readonly TimeSpan ActionCooldown = TimeSpan.FromMinutes(5);
+    /// <summary>A kept change is re-validated after this time already when the primary limit changed since it was kept.</summary>
+    private static readonly TimeSpan RevalidateOnFocusChange = TimeSpan.FromMinutes(2);
+    private const double MemoryContenderMinMb = 300;
+    private const double DiskContenderMinMbPerSec = 2;
+    private const int MaxResourceContenders = 6;
 
     private static readonly CultureInfo De = CultureInfo.GetCultureInfo("de-DE");
 
@@ -59,6 +78,8 @@ public sealed class AdaptiveCoreEngine : IDisposable
     private readonly PowerManager _power;
     private readonly KernelSchedulerMonitor _kernel;
     private readonly Func<TimeSpan, FrameStats?> _frameStats;
+    private readonly Func<BottleneckReport?> _bottleneck;
+    private readonly IContenderActions _contenders;
     private readonly IReadOnlyList<IRestoreHandler> _handlers;
 
     private readonly CancellationTokenSource _stopCts = new();
@@ -76,6 +97,10 @@ public sealed class AdaptiveCoreEngine : IDisposable
     private readonly HashSet<string> _notApplicable = new(StringComparer.Ordinal);
     private bool _batterySkipReported;
     private bool _cpuSetSplitReported;
+    private bool _memoryPriorityUnsupportedReported;
+    private readonly Dictionary<string, long> _cooldownUntilMs = new(StringComparer.Ordinal);
+    private ActionPlan? _plan;
+    private string? _lastPlanRecordKey;
 
     // status throttle (guarded by _publishLock)
     private readonly object _publishLock = new();
@@ -84,8 +109,6 @@ public sealed class AdaptiveCoreEngine : IDisposable
     private bool _publishScheduled;
 
     private long _lastThreadRefreshMs;
-
-    private enum CandidateKind { PowerPlan, GamePriority, GameQos, ContenderEcoQos, ContenderCpuSets }
 
     /// <param name="Targets">Contender processes (pid + creation time, so a recycled pid is never changed); empty otherwise.</param>
     private sealed record Candidate(string Id, CandidateKind Kind, string Name, string Description, double Score,
@@ -99,14 +122,21 @@ public sealed class AdaptiveCoreEngine : IDisposable
         public required List<string> EntryIds { get; set; }
         public required double? DeltaPercent { get; set; }
         public required long ValidatedMs { get; set; }
+        /// <summary>Primary limit when the change was kept/re-validated (early re-validation when it changes).</summary>
+        public LimitKind FocusAtKeep { get; set; } = LimitKind.Unknown;
     }
 
     /// <summary>Result of one experiment run.</summary>
     private enum RunResult { NotStarted, Kept, NotKept }
 
+    /// <param name="bottleneck">Latest bottleneck report of the monitoring loop (null = none yet → legacy candidate set).</param>
+    /// <param name="contenders">Contender actions for the RAM / storage experiments (adapter over the background manager).</param>
     public AdaptiveCoreEngine(BoosterConfig cfg, IChangeJournal journal, CpuOptimizer cpu, BackgroundManager bg, PowerManager power,
-        KernelSchedulerMonitor kernel, Func<TimeSpan, FrameStats?> frameStats)
+        KernelSchedulerMonitor kernel, Func<TimeSpan, FrameStats?> frameStats, Func<BottleneckReport?> bottleneck,
+        IContenderActions contenders)
     {
+        _bottleneck = bottleneck ?? throw new ArgumentNullException(nameof(bottleneck));
+        _contenders = contenders ?? throw new ArgumentNullException(nameof(contenders));
         _cfg = cfg ?? throw new ArgumentNullException(nameof(cfg));
         _journal = journal ?? throw new ArgumentNullException(nameof(journal));
         _cpu = cpu ?? throw new ArgumentNullException(nameof(cpu));
@@ -148,8 +178,18 @@ public sealed class AdaptiveCoreEngine : IDisposable
                 _phase,
                 _lastStats,
                 _experiments.ToArray(),
-                _kept.Select(DescribeKept).ToArray());
+                _kept.Select(DescribeKept).ToArray())
+            {
+                Focus = _plan?.Focus ?? LimitKind.Unknown,
+                PlanNotes = _plan?.Notes ?? Array.Empty<string>()
+            };
         }
+    }
+
+    /// <summary>Latest kernel scheduler window (input of the bottleneck classification), null before the first one.</summary>
+    public SchedulerStats? LastScheduler
+    {
+        get { lock (_state) return _lastStats; }
     }
 
     // =====================================================================================================
@@ -195,8 +235,10 @@ public sealed class AdaptiveCoreEngine : IDisposable
                 }
                 if (!await WaitForGameReadyAsync(game, kernelOk, token).ConfigureAwait(false)) break;
 
-                // 0) laptop unplugged while a power-plan change is kept → take it back (it also affects battery operation)
+                // 0) laptop unplugged while a power-plan change is kept → take it back (it also affects battery operation);
+                //    a kept change that the current bottleneck makes counterproductive → take it back as well
                 RevertPowerPlanOnBattery();
+                RollBackCounterproductive();
 
                 // 1) re-validate kept changes that are due
                 KeptChange? due = NextDueKept();
@@ -207,18 +249,29 @@ public sealed class AdaptiveCoreEngine : IDisposable
                     continue;
                 }
 
-                // 2) scheduler analysis (3 s kernel window)
-                SchedulerStats? stats = kernelOk ? await AnalyzeAsync("Analysiere Scheduler (Kernel-ETW, 3 s) …", token).ConfigureAwait(false) : null;
-
-                // 3) best remaining candidate
-                Candidate? candidate = PickCandidate(game, stats);
-                if (candidate == null)
+                // 2) what limits the game → which actions are worth testing at all
+                ActionPlan plan = UpdatePlan();
+                if (!plan.AnyAllowed)
                 {
-                    await IdleAsync(game, token).ConfigureAwait(false);
+                    await IdleAsync(game, token, plan).ConfigureAwait(false);
                     continue;
                 }
 
-                await RunExperimentAsync(candidate, game, kernelOk, revalidation: null, token).ConfigureAwait(false);
+                // 3) scheduler analysis (3 s kernel window) – only when a CPU-side candidate needs it
+                SchedulerStats? stats = kernelOk && NeedsKernelWindow(plan)
+                    ? await AnalyzeAsync("Analysiere Scheduler (Kernel-ETW, 3 s) …", token).ConfigureAwait(false)
+                    : null;
+
+                // 4) best remaining candidate for this bottleneck
+                Candidate? candidate = await PickCandidateAsync(game, stats, plan, token).ConfigureAwait(false);
+                if (candidate == null)
+                {
+                    await IdleAsync(game, token, plan).ConfigureAwait(false);
+                    continue;
+                }
+
+                RunResult result = await RunExperimentAsync(candidate, game, kernelOk, revalidation: null, token).ConfigureAwait(false);
+                if (result == RunResult.NotKept) StartCooldown(candidate.Id);
                 await PauseAsync(game, PauseBetweenExperiments, "Pause zwischen Experimenten", token).ConfigureAwait(false);
             }
         }
@@ -291,7 +344,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
         var (applied, ids) = Apply(candidate, game);
         if (ids.Count == 0)
         {
-            if (candidate.Kind is CandidateKind.ContenderEcoQos or CandidateKind.ContenderCpuSets)
+            if (IsContenderKind(candidate.Kind))
             {
                 // The measured processes ended, are protected or already throttled – the contender set changes over time,
                 // so this counts as an attempt instead of excluding the candidate for the whole session.
@@ -381,7 +434,8 @@ public sealed class AdaptiveCoreEngine : IDisposable
                     Candidate = candidate,
                     EntryIds = keptIds.ToList(),
                     DeltaPercent = stage2.DeltaPercent,
-                    ValidatedMs = Environment.TickCount64
+                    ValidatedMs = Environment.TickCount64,
+                    FocusAtKeep = CurrentFocus()
                 });
             }
             FinishRecord(recordId, ExperimentOutcome.Kept, baseline, trial, stage2.DeltaPercent, stage2.Verdict);
@@ -425,7 +479,9 @@ public sealed class AdaptiveCoreEngine : IDisposable
 
         await SettleAsync($"Überprüfung „{c.Name}“: Einschwingen", game, token).ConfigureAwait(false);
         RunResult result = await RunExperimentAsync(c, game, kernelOk, kept, token).ConfigureAwait(false);
-        if (result != RunResult.NotStarted) return; // Kept → re-added with fresh entries; NotKept → stays reverted
+        // Kept → re-added with fresh entries; NotKept → stays reverted (ineffective now) and is not retried for a while
+        if (result == RunResult.NotKept) StartCooldown(c.Id);
+        if (result != RunResult.NotStarted) return;
 
         // The baseline could not be measured (alt-tab, loading …): put the change back and try again in 2 minutes.
         if (_stopping || token.IsCancellationRequested) return;
@@ -447,51 +503,242 @@ public sealed class AdaptiveCoreEngine : IDisposable
                 Candidate = c,
                 EntryIds = ids.ToList(),
                 DeltaPercent = kept.DeltaPercent,
-                ValidatedMs = Environment.TickCount64 - (long)(RevalidateInterval - RevalidateRetry).TotalMilliseconds
+                ValidatedMs = Environment.TickCount64 - (long)(RevalidateInterval - RevalidateRetry).TotalMilliseconds,
+                FocusAtKeep = kept.FocusAtKeep
             });
         }
         Publish();
     }
 
+    /// <summary>
+    /// A kept change is due every <see cref="RevalidateInterval"/>, or after <see cref="RevalidateOnFocusChange"/> when the
+    /// primary limit is now a different, known one than when it was kept (the change may no longer pay off).
+    /// </summary>
     private KeptChange? NextDueKept()
     {
         long now = Environment.TickCount64;
+        LimitKind focus = CurrentFocus();
         lock (_state)
-            return _kept.FirstOrDefault(k => now - k.ValidatedMs >= (long)RevalidateInterval.TotalMilliseconds);
+        {
+            return _kept.FirstOrDefault(k =>
+                now - k.ValidatedMs >= (long)RevalidateInterval.TotalMilliseconds
+                || (focus != LimitKind.Unknown && k.FocusAtKeep != LimitKind.Unknown && focus != k.FocusAtKeep
+                    && now - k.ValidatedMs >= (long)RevalidateOnFocusChange.TotalMilliseconds));
+        }
+    }
+
+    // =====================================================================================================
+    // bottleneck → action plan
+    // =====================================================================================================
+    private BottleneckReport? CurrentReport()
+    {
+        try { return _bottleneck(); }
+        catch (Exception ex)
+        {
+            Log.Debug(Src, "Engpass-Bericht nicht verfügbar: " + ex.Message);
+            return null;
+        }
+    }
+
+    private LimitKind CurrentFocus() => CurrentReport()?.Primary ?? LimitKind.Unknown;
+
+    /// <summary>Builds the plan for the current report, publishes it and logs/records it once per change.</summary>
+    private ActionPlan UpdatePlan()
+    {
+        ActionPlan plan = BottleneckActionPolicy.Plan(CurrentReport());
+        string key = plan.Focus + "|" + string.Join(",", plan.Allowed.OrderBy(a => a)) + "|" + string.Join("|", plan.Notes);
+        bool changed;
+        lock (_state)
+        {
+            _plan = plan;
+            changed = key != _lastPlanRecordKey;
+            _lastPlanRecordKey = key;
+        }
+        if (changed)
+        {
+            string allowed = plan.AnyAllowed ? string.Join(", ", plan.Allowed.OrderBy(a => a)) : "keine";
+            Log.Info(Src, $"Engpass „{ZenkaiBooster.Monitoring.BottleneckClassifier.Title(plan.Focus)}“" +
+                          $"{(plan.FromReport ? "" : " (noch kein Bericht)")} – passende Experimente: {allowed}." +
+                          (plan.Notes.Count > 0 ? " " + string.Join(" ", plan.Notes) : ""));
+            if (!plan.AnyAllowed && plan.Notes.Count > 0)
+            {
+                AddRecord(new ExperimentRecord(Guid.NewGuid().ToString("N")[..12],
+                    ZenkaiBooster.Monitoring.BottleneckClassifier.Title(plan.Focus),
+                    "Keine passende Änderung für diesen Engpass.", DateTime.UtcNow, ExperimentOutcome.Skipped,
+                    null, null, null, null, null, string.Join(" ", plan.Notes)));
+            }
+            Publish();
+        }
+        return plan;
+    }
+
+    /// <summary>The kernel window feeds the game-priority score and the CPU contender list only.</summary>
+    private static bool NeedsKernelWindow(ActionPlan plan) =>
+        plan.Allowed.Contains(CandidateKind.GamePriority) || plan.Allowed.Contains(CandidateKind.ContenderEcoQos)
+        || plan.Allowed.Contains(CandidateKind.ContenderCpuSets);
+
+    private static bool IsContenderKind(CandidateKind k) =>
+        k is CandidateKind.ContenderEcoQos or CandidateKind.ContenderCpuSets or CandidateKind.ContenderMemoryPriority
+            or CandidateKind.DiskContenderThrottle;
+
+    private void StartCooldown(string id)
+    {
+        lock (_state) _cooldownUntilMs[id] = Environment.TickCount64 + (long)ActionCooldown.TotalMilliseconds;
+    }
+
+    /// <summary>
+    /// Kept changes that the current bottleneck makes counterproductive (power plan under a sustained thermal/power/CPU
+    /// clock limit, <see cref="BottleneckActionPolicy.ShouldRollBack"/>) are taken back at once and put on cooldown.
+    /// </summary>
+    private void RollBackCounterproductive()
+    {
+        BottleneckReport? report = CurrentReport();
+        if (report == null) return;
+        List<(KeptChange Kept, string Why)> victims = new();
+        lock (_state)
+        {
+            foreach (var k in _kept)
+                if (BottleneckActionPolicy.ShouldRollBack(k.Candidate.Kind, report, out string why)) victims.Add((k, why));
+            foreach (var v in victims) _kept.Remove(v.Kept);
+        }
+        foreach (var (kept, why) in victims)
+        {
+            if (!Revert(kept.Candidate, kept.EntryIds))
+            {
+                lock (_state) _kept.Add(kept); // still journaled; retried on the next pass
+                continue;
+            }
+            StartCooldown(kept.Candidate.Id);
+            Log.Info(Src, $"„{kept.Candidate.Name}“ zurückgenommen: {why}");
+            AddRecord(new ExperimentRecord(Guid.NewGuid().ToString("N")[..12], kept.Candidate.Name, kept.Candidate.Description,
+                DateTime.UtcNow, ExperimentOutcome.Reverted, null, null, null, null, kept.DeltaPercent,
+                "Kontraproduktiv geworden – " + why));
+        }
     }
 
     // =====================================================================================================
     // candidates
     // =====================================================================================================
-    private Candidate? PickCandidate(GameProcessInfo game, SchedulerStats? stats)
+    /// <summary>
+    /// Best remaining candidate among the actions the bottleneck plan allows (score + bonus for the action that targets the
+    /// primary limit). Process resource sampling (1 s) runs only when a RAM/storage action is allowed.
+    /// </summary>
+    private async Task<Candidate?> PickCandidateAsync(GameProcessInfo game, SchedulerStats? stats, ActionPlan plan, CancellationToken token)
     {
         var list = new List<Candidate>();
+        try
+        {
+            AddResourceCandidates(list, await SampleResourcesIfNeededAsync(game, plan, token).ConfigureAwait(false), game, plan);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            Log.Warn(Src, "Ressourcen-Kandidaten konnten nicht ermittelt werden", ex);
+        }
+        AddCpuCandidates(list, game, stats, plan);
+        return list
+            .Where(c => plan.Allowed.Contains(c.Kind))
+            .OrderByDescending(c => c.Score + BottleneckActionPolicy.FocusBonus(c.Kind, plan.Focus))
+            .FirstOrDefault();
+    }
+
+    private async Task<IReadOnlyList<ProcessResourceUsage>?> SampleResourcesIfNeededAsync(GameProcessInfo game, ActionPlan plan, CancellationToken token)
+    {
+        bool memory = plan.Allowed.Contains(CandidateKind.ContenderMemoryPriority) && Allowed(ContenderMemoryPriorityId);
+        bool disk = plan.Allowed.Contains(CandidateKind.DiskContenderThrottle) && Allowed(DiskContenderThrottleId)
+                    && _cfg.DeprioritizeBackgroundProcesses;
+        if (memory && !_contenders.SupportsMemoryPriority)
+        {
+            memory = false;
+            if (!_memoryPriorityUnsupportedReported)
+            {
+                _memoryPriorityUnsupportedReported = true;
+                const string why = "RAM-Druck erkannt, aber die Speicherpriorität von Hintergrundprozessen kann in dieser Version " +
+                                   "nicht geändert werden – der Engpass wird nur angezeigt.";
+                Log.Info(Src, why);
+                AddRecord(new ExperimentRecord(Guid.NewGuid().ToString("N")[..12], "Speicherpriorität", "Experiment übersprungen.",
+                    DateTime.UtcNow, ExperimentOutcome.Skipped, null, null, null, null, null, why));
+            }
+        }
+        if (!memory && !disk) return null;
+        SetPhase("Ermittle speicher- und datenträgerintensive Prozesse (1 s) …");
+        return await ProcessResourceSampler.SampleAsync(TimeSpan.FromSeconds(1), game.Pid, token).ConfigureAwait(false);
+    }
+
+    /// <summary>RAM pressure → memory priority of memory-heavy processes; storage → throttle the disk-heavy ones.</summary>
+    private void AddResourceCandidates(List<Candidate> list, IReadOnlyList<ProcessResourceUsage>? usage, GameProcessInfo game, ActionPlan plan)
+    {
+        if (usage == null) return;
+
+        if (plan.Allowed.Contains(CandidateKind.ContenderMemoryPriority) && _contenders.SupportsMemoryPriority && Allowed(ContenderMemoryPriorityId))
+        {
+            var heavy = Eligible(ProcessResourceSampler.RankByMemory(usage, MemoryContenderMinMb, MaxResourceContenders * 2), game);
+            if (heavy.Count > 0)
+            {
+                string who = string.Join(", ", heavy.Take(4).Select(h => $"{h.Name} ({FormatMb(h.Usage.PrivateMb)})"));
+                list.Add(new Candidate(ContenderMemoryPriorityId, CandidateKind.ContenderMemoryPriority, "Speicherpriorität senken",
+                    $"Niedrige Speicherpriorität für: {who} – ihre Seiten werden bei RAM-Knappheit vor denen des Spiels ausgelagert.",
+                    4, heavy.Select(h => (h.Usage.Pid, h.Usage.StartTime)).ToArray()));
+            }
+        }
+
+        if (plan.Allowed.Contains(CandidateKind.DiskContenderThrottle) && _cfg.DeprioritizeBackgroundProcesses && Allowed(DiskContenderThrottleId))
+        {
+            var heavy = Eligible(ProcessResourceSampler.RankByDiskIo(usage, DiskContenderMinMbPerSec, MaxResourceContenders * 2), game);
+            if (heavy.Count > 0)
+            {
+                string who = string.Join(", ", heavy.Take(4).Select(h => $"{h.Name} ({h.Usage.DiskMbPerSec.ToString("0.#", De)} MB/s)"));
+                string how = _contenders.SupportsMemoryPriority ? "EcoQoS, niedrigere Priorität und Speicherpriorität" : "EcoQoS und niedrigere Priorität";
+                list.Add(new Candidate(DiskContenderThrottleId, CandidateKind.DiskContenderThrottle, "Datenträger-Konkurrenten drosseln",
+                    $"{how} für die Prozesse mit der meisten Datenträgerlast: {who}.",
+                    4, heavy.Select(h => (h.Usage.Pid, h.Usage.StartTime)).ToArray()));
+            }
+        }
+    }
+
+    private List<(ProcessResourceUsage Usage, string Name)> Eligible(IReadOnlyList<ProcessResourceUsage> ranked, GameProcessInfo game)
+    {
+        var result = new List<(ProcessResourceUsage, string)>(MaxResourceContenders);
+        foreach (var u in ranked)
+        {
+            if (result.Count >= MaxResourceContenders) break;
+            if (_contenders.IsEligibleContender(u.Pid, game, out string name)) result.Add((u, name));
+        }
+        return result;
+    }
+
+    private static string FormatMb(double mb) =>
+        mb >= 1024 ? (mb / 1024).ToString("0.0", De) + " GB" : mb.ToString("0", De) + " MB";
+
+    private void AddCpuCandidates(List<Candidate> list, GameProcessInfo game, SchedulerStats? stats, ActionPlan plan)
+    {
         try
         {
             // Battery: a high-performance plan drains the battery and the 100 % processor state only applies to AC
             // (PowerManager never touches DC values) – the experiment would measure nothing it could keep. Skipped, and
             // said so once per battery period.
-            bool powerPlanWanted = Allowed(PowerPlanId) && (_cfg.SwitchToHighPerformancePlan || _cfg.ForceMinProcessorState100);
+            bool powerPlanWanted = plan.Allowed.Contains(CandidateKind.PowerPlan) && Allowed(PowerPlanId)
+                                   && (_cfg.SwitchToHighPerformancePlan || _cfg.ForceMinProcessorState100);
             bool onBattery = CurrentPowerSource() == PowerSource.Battery;
             ReportBatterySkip(powerPlanWanted && onBattery);
 
             if (powerPlanWanted && !onBattery
                 && PowerManager.IsActivePlanHighPerformance() == false
-                && _power.PlannedActions() is { Any: true } plan)
+                && _power.PlannedActions() is { Any: true } powerActions)
             {
                 // Name and text follow what PowerManager.Apply will actually do – e.g. no "Höchstleistung" on systems that
                 // only ship "Balanced" (then only the processor states of the active plan change).
-                string what = plan.SwitchScheme
+                string what = powerActions.SwitchScheme
                     ? _cfg.ForceMinProcessorState100
                         ? "Wechsel auf „Höchstleistung“, minimaler/maximaler Prozessorzustand 100 % (nur Netzbetrieb)."
                         : "Wechsel auf den Energiesparplan „Höchstleistung“."
                     : "Minimaler/maximaler Prozessorzustand des aktiven Energiesparplans auf 100 % (nur Netzbetrieb).";
                 list.Add(new Candidate(PowerPlanId, CandidateKind.PowerPlan,
-                    plan.SwitchScheme ? "Energiesparplan Höchstleistung" : "Prozessorzustand 100 %",
+                    powerActions.SwitchScheme ? "Energiesparplan Höchstleistung" : "Prozessorzustand 100 %",
                     what, 5, NoTargets));
             }
 
-            if (Allowed(GamePriorityId) && _cpu.NeedsGamePriority(game))
+            if (plan.Allowed.Contains(CandidateKind.GamePriority) && Allowed(GamePriorityId) && _cpu.NeedsGamePriority(game))
             {
                 double score = 3;
                 if (stats is { Available: true })
@@ -503,7 +750,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
                     $"Prozesspriorität von {game.Name} auf „{PriorityText(_cfg.GamePriority)}“.", score, NoTargets));
             }
 
-            if (Allowed(GameQosId) && _cpu.NeedsGameQos(game, out bool ecoQos))
+            if (plan.Allowed.Contains(CandidateKind.GameQos) && Allowed(GameQosId) && _cpu.NeedsGameQos(game, out bool ecoQos))
             {
                 list.Add(new Candidate(GameQosId, CandidateKind.GameQos, "Hohe QoS für das Spiel",
                     "Energiedrosselung (EcoQoS) für den Spielprozess und alle Spiel-Threads abgeschaltet.", ecoQos ? 6 : 2, NoTargets));
@@ -511,8 +758,8 @@ public sealed class AdaptiveCoreEngine : IDisposable
 
             // Contender actions are gated by the configuration: DeprioritizeBackgroundProcesses → EcoQoS + lower priority,
             // UseCpuSetsForBackground → CPU-set confinement. A disabled action is never tried.
-            bool ecoQosEnabled = _cfg.DeprioritizeBackgroundProcesses && Allowed(ContenderEcoQosId);
-            bool cpuSetsEnabled = _cfg.UseCpuSetsForBackground && Allowed(ContenderCpuSetsId);
+            bool ecoQosEnabled = plan.Allowed.Contains(CandidateKind.ContenderEcoQos) && _cfg.DeprioritizeBackgroundProcesses && Allowed(ContenderEcoQosId);
+            bool cpuSetsEnabled = plan.Allowed.Contains(CandidateKind.ContenderCpuSets) && _cfg.UseCpuSetsForBackground && Allowed(ContenderCpuSetsId);
             if (ecoQosEnabled || cpuSetsEnabled)
             {
                 // Source: the kernel scheduler window (CPU time actually taken from the game's hot threads). Without one
@@ -575,7 +822,6 @@ public sealed class AdaptiveCoreEngine : IDisposable
         {
             Log.Warn(Src, "Kandidatenauswahl fehlgeschlagen", ex);
         }
-        return list.OrderByDescending(c => c.Score).FirstOrDefault();
     }
 
     private bool Allowed(string id)
@@ -584,6 +830,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
         {
             if (_notApplicable.Contains(id)) return false;
             if (_attempts.TryGetValue(id, out int n) && n >= MaxAttemptsPerCandidate) return false;
+            if (_cooldownUntilMs.TryGetValue(id, out long until) && Environment.TickCount64 < until) return false;
             return !_kept.Any(k => k.Candidate.Id == id);
         }
     }
@@ -678,11 +925,29 @@ public sealed class AdaptiveCoreEngine : IDisposable
                     // BackgroundManager itself refuses when UseCpuSetsForBackground is off (and PickCandidate never offers it).
                     ok = _bg.ConfineProcesses(LiveTargets(c), game, _journal, out ids) > 0;
                     break;
+                case CandidateKind.ContenderMemoryPriority:
+                    ok = _contenders.LowerMemoryPriority(LiveTargets(c), game, _journal, out ids) > 0;
+                    break;
+                case CandidateKind.DiskContenderThrottle:
+                {
+                    int[] live = LiveTargets(c);
+                    var all = new List<string>();
+                    int n = _contenders.ApplyEcoQos(live, game, _journal, out var ecoIds);
+                    all.AddRange(ecoIds);
+                    if (_contenders.SupportsMemoryPriority && !_stopping)
+                    {
+                        n += _contenders.LowerMemoryPriority(live, game, _journal, out var memIds);
+                        all.AddRange(memIds);
+                    }
+                    ids = all;
+                    ok = n > 0;
+                    break;
+                }
                 default:
                     return (false, Array.Empty<string>());
             }
             // Contender actions: "nothing changed" means the processes are gone/protected → not applicable, not an error.
-            if (ids.Count == 0 && c.Kind is CandidateKind.ContenderEcoQos or CandidateKind.ContenderCpuSets) ok = true;
+            if (ids.Count == 0 && IsContenderKind(c.Kind)) ok = true;
             return (ok, ids);
         }
         catch (Exception ex)
@@ -799,19 +1064,28 @@ public sealed class AdaptiveCoreEngine : IDisposable
         }
     }
 
-    private async Task IdleAsync(GameProcessInfo game, CancellationToken token)
+    /// <summary>
+    /// Waits up to <see cref="IdleInterval"/>; returns early when a kept change is due or the primary limit changed (the new
+    /// bottleneck may allow other actions).
+    /// </summary>
+    private async Task IdleAsync(GameProcessInfo game, CancellationToken token, ActionPlan plan)
     {
         int total = (int)IdleInterval.TotalSeconds;
+        string title = ZenkaiBooster.Monitoring.BottleneckClassifier.Title(plan.Focus);
         for (int s = total; s > 0 && !token.IsCancellationRequested && !_stopping; s--)
         {
             int kept;
             lock (_state) kept = _kept.Count;
-            SetPhase(kept > 0
-                ? $"Alle Kandidaten geprüft – {kept} Optimierung(en) aktiv, Überwachung (nächste Analyse in {s} s)"
-                : $"Alle Kandidaten geprüft – keine Änderung brachte messbaren Vorteil, Überwachung (nächste Analyse in {s} s)");
+            string active = kept > 0 ? $"{kept} Optimierung(en) aktiv" : "keine Änderung aktiv";
+            SetPhase(!plan.AnyAllowed
+                ? $"Engpass „{title}“ – keine passende CPU-/System-Änderung, {active}, Überwachung (nächste Prüfung in {s} s)"
+                : kept > 0
+                    ? $"Alle passenden Kandidaten geprüft – {active}, Überwachung (nächste Analyse in {s} s)"
+                    : $"Alle passenden Kandidaten geprüft – keine Änderung brachte messbaren Vorteil, Überwachung (nächste Analyse in {s} s)");
             await Task.Delay(1000, token).ConfigureAwait(false);
             Housekeeping(game);
             if (NextDueKept() != null) return;
+            if (plan.FromReport && CurrentFocus() is var f && f != LimitKind.Unknown && f != plan.Focus) return;
         }
     }
 

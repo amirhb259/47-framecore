@@ -41,6 +41,9 @@ public sealed class BoostSession : IDisposable
     private AdaptiveCoreEngine _core;
     private FrameMonitor _frames;
     private SystemMonitor _system;
+    private SystemPressureSampler _pressure;
+    private BottleneckClassifier _classifier;
+    private ReportHolder _report;
     private CsvSessionLogger? _csv;
     private bool _componentsUsed;
     private bool _framesRunning;
@@ -182,7 +185,7 @@ public sealed class BoostSession : IDisposable
             _loopCts = new CancellationTokenSource();
             var loopToken = _loopCts.Token;
             // The loop works on the components of THIS session (captured), never on ones recreated by a later start.
-            var loopComponents = new LoopComponents(_frames, _system);
+            var loopComponents = new LoopComponents(_frames, _system, _pressure, _classifier, _report, _core);
             var monitorTask = Task.Run(() => MonitorLoopAsync(game, loopComponents, loopToken), CancellationToken.None);
             var core = _core;
             var coreTask = Task.Run(() => core.RunAsync(game, loopToken), CancellationToken.None);
@@ -300,7 +303,40 @@ public sealed class BoostSession : IDisposable
     // =====================================================================================================
     // Monitoring loop
     // =====================================================================================================
-    private sealed record LoopComponents(FrameMonitor Frames, SystemMonitor System);
+    private sealed record LoopComponents(FrameMonitor Frames, SystemMonitor System, SystemPressureSampler Pressure,
+        BottleneckClassifier Classifier, ReportHolder Report, AdaptiveCoreEngine Core);
+
+    /// <summary>Latest bottleneck report of one session (written by the monitoring loop, read by the Adaptive Core Engine).</summary>
+    private sealed class ReportHolder
+    {
+        private volatile BottleneckReport? _value;
+        public BottleneckReport? Value { get => _value; set => _value = value; }
+    }
+
+    /// <summary>
+    /// <see cref="IContenderActions"/> over the existing <see cref="BackgroundManager"/> public API (journaled, restored by
+    /// the BackgroundManager restore handlers that RestoreHandlerRegistry already collects). Memory priority is reported as
+    /// unsupported until BackgroundManager offers <c>LowerMemoryPriority</c> (signature in IContenderActions) – the engine
+    /// then shows the RAM bottleneck without experimenting.
+    /// </summary>
+    private sealed class BackgroundContenderActions : IContenderActions
+    {
+        private readonly BackgroundManager _bg;
+        public BackgroundContenderActions(BackgroundManager bg) => _bg = bg;
+
+        public bool IsEligibleContender(int pid, GameProcessInfo game, out string name) => _bg.IsEligibleContender(pid, game, out name);
+
+        public int ApplyEcoQos(IEnumerable<int> pids, GameProcessInfo game, IChangeJournal journal, out IReadOnlyList<string> entryIds) =>
+            _bg.ApplyEcoQos(pids, game, journal, out entryIds);
+
+        public bool SupportsMemoryPriority => false;
+
+        public int LowerMemoryPriority(IEnumerable<int> pids, GameProcessInfo game, IChangeJournal journal, out IReadOnlyList<string> entryIds)
+        {
+            entryIds = Array.Empty<string>();
+            return 0;
+        }
+    }
 
     private async Task MonitorLoopAsync(GameProcessInfo game, LoopComponents c, CancellationToken token)
     {
@@ -339,7 +375,16 @@ public sealed class BoostSession : IDisposable
                     // iGPU-only PCs (APUs, office laptops): rendering on the iGPU is expected, not a wrong-GPU verdict.
                     bool dedicatedPresent = adapterNow?.IsIntegrated != true || Gpu.HasDedicatedAdapter() != false;
                     var (verdict, text) = BottleneckAnalyzer.Analyze(frames, cpu, gpu, adapterNow, dedicatedPresent);
-                    var snapshot = new MetricsSnapshot(DateTime.Now, frames, cpu, gpu, verdict, text ?? "");
+
+                    // Evidence-based classification with hysteresis (RAM/VRAM/storage/thermal/power …); the report also
+                    // drives which experiments the Adaptive Core Engine runs.
+                    var now = DateTime.Now;
+                    SystemPressure pressure = c.Pressure.Sample(alive ? game.Pid : null);
+                    BottleneckReport report = c.Classifier.Update(new BottleneckSignals(now, frames, cpu, gpu, pressure,
+                        c.Core.LastScheduler, adapterNow, dedicatedPresent));
+                    c.Report.Value = alive ? report : null;
+
+                    var snapshot = new MetricsSnapshot(now, frames, cpu, gpu, verdict, text ?? "") { Report = report, Pressure = pressure };
                     if (token.IsCancellationRequested) break;
 
                     var csv = _csv;
@@ -637,7 +682,8 @@ public sealed class BoostSession : IDisposable
     // =====================================================================================================
     // Helpers
     // =====================================================================================================
-    [MemberNotNull(nameof(_power), nameof(_cpu), nameof(_bg), nameof(_kernel), nameof(_core), nameof(_frames), nameof(_system))]
+    [MemberNotNull(nameof(_power), nameof(_cpu), nameof(_bg), nameof(_kernel), nameof(_core), nameof(_frames), nameof(_system),
+        nameof(_pressure), nameof(_classifier), nameof(_report))]
     private void CreateComponents()
     {
         _power = new PowerManager(_cfg);
@@ -645,11 +691,17 @@ public sealed class BoostSession : IDisposable
         _bg = new BackgroundManager(_cfg, _cpu);
         _frames = new FrameMonitor();
         _system = new SystemMonitor();
+        _pressure = new SystemPressureSampler();
+        _classifier = new BottleneckClassifier();
+        _report = new ReportHolder();
         _kernel = new KernelSchedulerMonitor(_cfg);
 
         var frames = _frames; // this session's monitor, also after a later RecreateComponents
+        var report = _report;
         _core = new AdaptiveCoreEngine(_cfg, _journal, _cpu, _bg, _power, _kernel,
-            window => frames.IsRunning ? frames.GetStats(window) : null);
+            window => frames.IsRunning ? frames.GetStats(window) : null,
+            () => report.Value,
+            new BackgroundContenderActions(_bg));
         _core.StatusChanged += status => Raise(() => AdaptiveStatusUpdated?.Invoke(status));
     }
 
@@ -670,9 +722,11 @@ public sealed class BoostSession : IDisposable
         var kernel = _kernel;
         var frames = _frames;
         var system = _system;
+        var pressure = _pressure;
         var gpu = includeGpu ? Gpu : null;
         void DisposeAll()
         {
+            try { pressure.Dispose(); } catch (Exception ex) { Log.Warn(Src, "SystemPressureSampler-Dispose fehlgeschlagen", ex); }
             try { core.Dispose(); } catch (Exception ex) { Log.Warn(Src, "AdaptiveCoreEngine-Dispose fehlgeschlagen", ex); }
             try { kernel.Dispose(); } catch (Exception ex) { Log.Warn(Src, "KernelSchedulerMonitor-Dispose fehlgeschlagen", ex); }
             try { frames.Dispose(); } catch (Exception ex) { Log.Warn(Src, "FrameMonitor-Dispose fehlgeschlagen", ex); }

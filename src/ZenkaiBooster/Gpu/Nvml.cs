@@ -13,6 +13,8 @@
 //    nvmlDeviceGetClockInfo(nvmlDevice_t, NVML_CLOCK_GRAPHICS = 0 | NVML_CLOCK_MEM = 2, unsigned int*)
 //    nvmlDeviceGetPowerUsage(nvmlDevice_t, unsigned int* milliwatts)
 //    nvmlDeviceGetMemoryInfo(nvmlDevice_t, nvmlMemory_t*)               {ulonglong total, free, used}
+//    nvmlDeviceGetCurrentClocksEventReasons(nvmlDevice_t, unsigned long long*)   (R535+; older drivers export the same
+//    function as nvmlDeviceGetCurrentClocksThrottleReasons – identical signature and bit values)
 // =====================================================================================
 using System.IO;
 using System.Runtime.InteropServices;
@@ -72,6 +74,15 @@ internal sealed unsafe class NvmlSession : IDisposable
     private delegate* unmanaged<IntPtr, uint, uint*, int> _getClock;
     private delegate* unmanaged<IntPtr, uint*, int> _getPower;
     private delegate* unmanaged<IntPtr, NvmlMemory*, int> _getMemory;
+    private delegate* unmanaged<IntPtr, ulong*, int> _getClockReasons;
+
+    // nvmlClocksEventReason* bits (nvml.h)
+    internal const ulong ReasonGpuIdle = 0x1;
+    internal const ulong ReasonSwPowerCap = 0x4;
+    internal const ulong ReasonHwSlowdown = 0x8;
+    internal const ulong ReasonSwThermalSlowdown = 0x20;
+    internal const ulong ReasonHwThermalSlowdown = 0x40;
+    internal const ulong ReasonHwPowerBrakeSlowdown = 0x80;
 
     public IReadOnlyList<NvmlGpuInfo> Gpus { get; private set; } = Array.Empty<NvmlGpuInfo>();
     public bool IsOpen { get { lock (_lock) return _initialized; } }
@@ -139,6 +150,9 @@ internal sealed unsafe class NvmlSession : IDisposable
         _getClock = (delegate* unmanaged<IntPtr, uint, uint*, int>)Export("nvmlDeviceGetClockInfo");
         _getPower = (delegate* unmanaged<IntPtr, uint*, int>)Export("nvmlDeviceGetPowerUsage");
         _getMemory = (delegate* unmanaged<IntPtr, NvmlMemory*, int>)Export("nvmlDeviceGetMemoryInfo");
+        _getClockReasons = (delegate* unmanaged<IntPtr, ulong*, int>)Export("nvmlDeviceGetCurrentClocksEventReasons");
+        if (_getClockReasons == null)
+            _getClockReasons = (delegate* unmanaged<IntPtr, ulong*, int>)Export("nvmlDeviceGetCurrentClocksThrottleReasons");
         var getName = (delegate* unmanaged<IntPtr, byte*, uint, int>)Export("nvmlDeviceGetName");
         var getPci = (delegate* unmanaged<IntPtr, NvmlPciInfo*, int>)Export("nvmlDeviceGetPciInfo_v3");
         if (getPci == null) getPci = (delegate* unmanaged<IntPtr, NvmlPciInfo*, int>)Export("nvmlDeviceGetPciInfo_v2");
@@ -240,6 +254,34 @@ internal sealed unsafe class NvmlSession : IDisposable
             return null;
         }
     }
+
+    /// <summary>Current clock reduction reasons of one device; null when the export is missing or the call fails. Never throws.</summary>
+    public GpuThrottleInfo? ReadThrottle(int index)
+    {
+        try
+        {
+            lock (_lock)
+            {
+                if (!_initialized || _getClockReasons == null || index < 0 || index >= _handles.Count) return null;
+                ulong mask;
+                if (_getClockReasons(_handles[index], &mask) != NVML_SUCCESS) return null;
+                return FromMask(mask);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(Src, "NVML-Drosselgründe nicht lesbar: " + ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Maps an nvmlClocksEventReasons mask (pure, unit-testable).</summary>
+    internal static GpuThrottleInfo FromMask(ulong mask) => new("NVML",
+        Thermal: (mask & (ReasonSwThermalSlowdown | ReasonHwThermalSlowdown)) != 0,
+        PowerCap: (mask & (ReasonSwPowerCap | ReasonHwPowerBrakeSlowdown)) != 0,
+        HardwareSlowdown: (mask & ReasonHwSlowdown) != 0,
+        Idle: (mask & ReasonGpuIdle) != 0,
+        RawMask: mask);
 
     /// <summary>
     /// NVML device for a DXGI adapter: NVIDIA vendor + same PCI device id, then the same name; with several identical GPUs
