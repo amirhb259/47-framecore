@@ -4,6 +4,11 @@ Alle nennenswerten Änderungen an 47 ZENKAI BOOSTER. Format nach [Keep a Changel
 Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 Der Abschnitt einer Version wird beim Release automatisch in das signierte Update-Manifest und in die Release-Notizen übernommen.
 
+## [2.0.1] – 2026-11-28
+
+### Behoben
+- Die automatische Update-Prüfung 10 Sekunden nach dem Start konnte auf einem stark ausgelasteten System ausbleiben, weil ihr Timer hinter den Hintergrund-Animationen zurückstand. Sie läuft jetzt mit normaler Priorität; die manuelle Prüfung war nicht betroffen.
+
 ## [2.0.0] – 2026-11-28
 
 ### Neu
@@ -43,4 +48,5 @@ Der Abschnitt einer Version wird beim Release automatisch in das signierte Updat
 - Live-Messung per ETW (FPS, Frametimes, 1 %/0,1 % Lows), CPU-/GPU-Telemetrie, Engpass-Analyse, CSV-Protokoll, Overlay.
 - Write-Ahead-Änderungsprotokoll, Watchdog-Prozess und Wiederherstellung nach Absturz.
 
+[2.0.1]: https://github.com/amirhb259/47-zenkai-booster/releases/tag/v2.0.1
 [2.0.0]: https://github.com/amirhb259/47-zenkai-booster/releases/tag/v2.0.0
