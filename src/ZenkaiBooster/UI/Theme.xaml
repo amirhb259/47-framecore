@@ -97,6 +97,7 @@
     <ui:BoolToVisibilityConverter x:Key="BoolToVis" />
     <ui:BoolToVisibilityConverter x:Key="BoolToVisInv" Invert="True" />
     <ui:NullOrEmptyToVisibilityConverter x:Key="NullToCollapsed" />
+    <ui:EqualsMultiConverter x:Key="EqualsConverter" />
     <ui:NullOrEmptyToVisibilityConverter x:Key="NullToVisible" Invert="True" />
     <ui:SeverityToBrushConverter x:Key="SeverityToBrush" />
     <ui:SeverityToLabelConverter x:Key="SeverityToLabel" />

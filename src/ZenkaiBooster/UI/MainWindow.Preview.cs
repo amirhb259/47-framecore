@@ -104,6 +104,7 @@ public partial class MainWindow
     private void ApplyDesignPreviewFromEnvironment()
     {
         ScheduleSnapshotFromEnvironment();
+        ScheduleSettingsSelfTest();
         string? theme = Environment.GetEnvironmentVariable("ZB_UI_THEME");
         if (!string.IsNullOrWhiteSpace(theme)) ThemeManager.Apply(theme, Environment.GetEnvironmentVariable("ZB_UI_ACCENT"));
         string? raw = Environment.GetEnvironmentVariable("ZB_UI_PREVIEW");
@@ -144,7 +145,12 @@ public partial class MainWindow
                 Core.Log.Info("UI", "Design-Vorschau: Elite-Dialog → " + WarningDialog.ConfirmElite(this, SampleEliteReadiness()))));
         }
         if (modes.Contains("sysprofile")) _vm.IsSystemProfileOpen = true;
-        if (modes.Contains("settings")) Loaded += (_, _) => _vm.IsSettingsOpen = true;
+        if (modes.Contains("settings"))
+            Loaded += (_, _) =>
+            {
+                _vm.SettingsTab = Environment.GetEnvironmentVariable("ZB_UI_SETTINGS_TAB") ?? MainViewModel.TabGeneral;
+                _vm.IsSettingsOpen = true;
+            };
         // ZB_UI_THEME_SWITCH=<id>: switches the theme 1.2 s after start through the real settings command (live switch test).
         string? switchTo = Environment.GetEnvironmentVariable("ZB_UI_THEME_SWITCH");
         if (!string.IsNullOrWhiteSpace(switchTo))

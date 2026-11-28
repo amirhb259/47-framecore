@@ -14,7 +14,7 @@ wie der Rest der App: **nur messbarer Nutzen, alles umkehrbar, nichts am Spiel s
 3. Ein Bestätigungsdialog zeigt die **Änderungsübersicht für genau diesen PC**: welche Maßnahmen geprüft werden, welche
    übersprungen werden und warum. Erst nach dem Häkchen und *ELITE AKTIVIEREN* wird irgendetwas verändert.
 
-Ausschalten: Schaltfläche *Deaktivieren*, **Notabschaltung `Strg+Alt+Umschalt+E`** (systemweit, auch im Spiel), Boost
+Ausschalten: Schaltfläche *Deaktivieren*, **Notabschaltung `Strg+Umschalt+F12`** (systemweit, auch im Spiel; unter Einstellungen → Spiel & Boost änderbar), Boost
 beenden, Spiel schließen – jeweils mit sofortiger Rücknahme aller Elite-Änderungen.
 
 ## Maßnahmen

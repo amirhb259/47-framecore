@@ -99,7 +99,7 @@ public class ThemeAndSettingsTests
     {
         var s = new AppSettings();
         Assert.True(s.AutoDetectGame);
-        Assert.True(s.AutoRestoreOnGameEnd);
+        Assert.Equal(AppSettings.DefaultEliteHotkey, s.EliteEmergencyHotkey);
         Assert.True(s.CheckForUpdates);
         Assert.True(s.Notifications);
         Assert.False(s.StartWithWindows);
@@ -164,5 +164,52 @@ public class WindowsAutoStartLiveTests
                 Assert.Null(key?.GetValue(name));
         }
         finally { ZenkaiBooster.UI.WindowsAutoStart.Set(false, false, name); }
+    }
+}
+
+/// <summary>Settings logic after the menu rework: dependencies, safety not configurable, old configs load.</summary>
+public class SettingsDependencyTests
+{
+    [Fact]
+    public void Auto_boost_requires_automatic_detection()
+    {
+        var s = new AppSettings { AutoDetectGame = false, AutoBoostOnGameStart = true, AutoBoostConsentGiven = true }.Sanitize();
+        Assert.False(s.AutoBoostOnGameStart);
+    }
+
+    [Fact]
+    public void Safety_functions_are_not_settings()
+    {
+        var names = typeof(AppSettings).GetProperties().Select(p => p.Name).ToList();
+        Assert.DoesNotContain(names, n => n.Contains("Restore", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(names, n => n.Contains("Watchdog", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(names, n => n.Contains("Recovery", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Config_written_by_2_3_0_with_removed_options_still_loads()
+    {
+        const string json = "{\"Settings\":{\"AutoRestoreOnGameEnd\":false,\"UpdateNotifications\":false,\"Theme\":\"gold\",\"Notifications\":false}}";
+        var cfg = JsonSerializer.Deserialize<BoosterConfig>(json)!;
+        Assert.Equal("gold", cfg.Settings.Theme);
+        Assert.False(cfg.Settings.Notifications);
+    }
+
+    [Theory]
+    [InlineData("Ctrl+Alt+Shift+E", AppSettings.DefaultEliteHotkey)]   // Strg + Alt = AltGr → corrected to the default
+    [InlineData("Ctrl+Shift+F9", "Ctrl+Shift+F9")]
+    [InlineData("kaputt", AppSettings.DefaultEliteHotkey)]
+    [InlineData("", AppSettings.DefaultEliteHotkey)]
+    public void Elite_hotkey_is_validated(string stored, string expected)
+    {
+        var s = new AppSettings { EliteEmergencyHotkey = stored }.Sanitize();
+        Assert.Equal(expected, s.EliteEmergencyHotkey);
+    }
+
+    [Fact]
+    public void Default_elite_hotkey_does_not_use_ctrl_alt()
+    {
+        Assert.True(ZenkaiBooster.Overlay.HotkeyGesture.TryParse(AppSettings.DefaultEliteHotkey, out var g));
+        Assert.False(g.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Control) && g.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Alt));
     }
 }

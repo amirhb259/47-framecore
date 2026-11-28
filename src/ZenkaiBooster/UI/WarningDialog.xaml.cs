@@ -101,7 +101,7 @@ public partial class WarningDialog : Window
     /// and the full safety information (details). True only after the consent box was ticked and "Aktivieren" pressed.
     /// Never throws.
     /// </summary>
-    public static bool ConfirmElite(Window owner, ZenkaiBooster.Elite.EliteReadiness readiness)
+    public static bool ConfirmElite(Window owner, ZenkaiBooster.Elite.EliteReadiness readiness, string emergencyHotkey = "Strg + Umschalt + F12")
     {
         try
         {
@@ -118,7 +118,7 @@ public partial class WarningDialog : Window
                 summary.Add(new DialogLine($"{skipped.Count} Maßnahmen nicht angewendet",
                     "Auf diesem PC nicht nötig oder bewusst ausgeschlossen – Gründe unter „Details & Sicherheit“.", Positive: false));
             dlg.SummaryList.ItemsSource = summary;
-            dlg.SafetyLine.Text = "Notabschaltung jederzeit mit Strg + Alt + Umschalt + E – alles wird vollständig zurückgesetzt.";
+            dlg.SafetyLine.Text = $"Notabschaltung jederzeit mit {emergencyHotkey} – alles wird vollständig zurückgesetzt.";
 
             dlg.ListLabel.Text = "ÄNDERUNGSÜBERSICHT FÜR DIESEN PC";
             dlg.ChangeList.ItemsSource = available.Select(m => new DialogLine("Wird geprüft: " + m.Name, m.Description))

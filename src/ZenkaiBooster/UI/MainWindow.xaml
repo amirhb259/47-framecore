@@ -1947,235 +1947,90 @@
                 </Border>
             </Grid>
 
-            <!-- ====== settings (gear icon); fade/scale animation in MainWindow.Settings.cs -->
+            <!-- ====== settings (gear icon): five sections, left navigation; animations in MainWindow.Settings.cs -->
             <Grid x:Name="SettingsPanel" Grid.Row="1" Grid.RowSpan="2"
                   Visibility="{Binding IsSettingsOpen, Converter={StaticResource BoolToVis}}">
+                <Grid.Resources>
+                    <!-- navigation entry: text button, accent bar + tinted background when its section is active -->
+                    <Style x:Key="SettingsNav" TargetType="Button">
+                        <Setter Property="OverridesDefaultStyle" Value="True" />
+                        <Setter Property="Cursor" Value="Hand" />
+                        <Setter Property="Foreground" Value="{DynamicResource B.TextDim}" />
+                        <Setter Property="FontSize" Value="13" />
+                        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Bg" CornerRadius="8" Background="Transparent" Padding="12,8" Margin="0,0,0,2">
+                                        <Grid>
+                                            <Border x:Name="Bar" Width="3" CornerRadius="1.5" HorizontalAlignment="Left" Margin="-12,2,0,2"
+                                                    Background="{DynamicResource B.Red}" Opacity="0" />
+                                            <ContentPresenter />
+                                        </Grid>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
+                                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource L.0AFFFFFF}" />
+                                        </Trigger>
+                                        <!-- Tag = "active" is set by MainWindow.Settings.cs for the current section -->
+                                        <Trigger Property="Tag" Value="active">
+                                            <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
+                                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource L.12FFFFFF}" />
+                                            <Setter TargetName="Bar" Property="Opacity" Value="1" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                    <Style x:Key="SettingsRow" TargetType="ToggleButton" BasedOn="{StaticResource Toggle.Switch}">
+                        <Setter Property="Margin" Value="0,5" />
+                    </Style>
+                    <Style x:Key="SettingsCaption" TargetType="TextBlock" BasedOn="{StaticResource T.Caption}">
+                        <Setter Property="FontWeight" Value="Normal" />
+                        <Setter Property="TextWrapping" Value="Wrap" />
+                    </Style>
+                    <!-- shortcut field: shows the combination, click = record -->
+                    <Style x:Key="HotkeyButton" TargetType="Button" BasedOn="{StaticResource Btn.Ghost}">
+                        <Setter Property="MinWidth" Value="150" />
+                        <Setter Property="Padding" Value="12,7" />
+                        <Setter Property="FontFamily" Value="{StaticResource F.Number}" />
+                    </Style>
+                </Grid.Resources>
+
                 <Border Background="{DynamicResource B.Backdrop}" MouseLeftButtonDown="SettingsBackdrop_MouseLeftButtonDown" />
-                <Border x:Name="SettingsCard" Style="{StaticResource Card.Modal}" Width="720" HorizontalAlignment="Center"
+                <Border x:Name="SettingsCard" Style="{StaticResource Card.Modal}" Width="720" Height="520" HorizontalAlignment="Center"
                         VerticalAlignment="Center" Margin="24" RenderTransformOrigin="0.5,0.5">
                     <Border.RenderTransform>
                         <ScaleTransform x:Name="SettingsScale" ScaleX="1" ScaleY="1" />
                     </Border.RenderTransform>
                     <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="176" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
 
-                        <!-- header -->
-                        <Grid Margin="26,22,22,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="Einstellungen" Style="{StaticResource T.Title}" FontSize="19" />
-                                <TextBlock Text="Änderungen werden sofort übernommen und gespeichert." Style="{StaticResource T.Dim}" Margin="0,2,0,0" />
-                            </StackPanel>
-                            <Button Grid.Column="1" Style="{StaticResource Btn.IconGhost}" VerticalAlignment="Top"
-                                    Command="{Binding CloseSettingsCommand}" ToolTip="Schließen (Esc)" AutomationProperties.Name="Einstellungen schließen">
-                                <Path Data="M 0,0 L 10,10 M 10,0 L 0,10" StrokeThickness="1.4"
-                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                            </Button>
-                        </Grid>
-
-                        <ScrollViewer Grid.Row="1" Style="{StaticResource SV.Slim}" Margin="26,16,12,0" HorizontalScrollBarVisibility="Disabled"
-                                      VerticalScrollBarVisibility="Auto" Focusable="False">
-                            <StackPanel Margin="0,0,14,4">
-
-                                <!-- appearance -->
-                                <TextBlock Text="DARSTELLUNG" Style="{StaticResource T.Label}" Margin="0,0,0,10" />
-                                <ItemsControl ItemsSource="{Binding ThemeOptions}" Focusable="False">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <UniformGrid Columns="4" />
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Button Command="{Binding DataContext.SelectThemeCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                    CommandParameter="{Binding Id}" Margin="0,0,10,10" Cursor="Hand" ToolTip="{Binding Description}"
-                                                    AutomationProperties.Name="{Binding Name}">
-                                                <Button.Template>
-                                                    <ControlTemplate TargetType="Button">
-                                                        <Border x:Name="Frame" CornerRadius="12" BorderThickness="1.5" Padding="3"
-                                                                BorderBrush="{DynamicResource B.StrokeSoft}" Background="Transparent">
-                                                            <StackPanel>
-                                                                <!-- mini mock of the dashboard in the theme's own colors -->
-                                                                <Border Height="58" CornerRadius="9" Background="{Binding Background}" ClipToBounds="True">
-                                                                    <Grid Margin="8">
-                                                                        <Grid.ColumnDefinitions>
-                                                                            <ColumnDefinition Width="*" />
-                                                                            <ColumnDefinition Width="22" />
-                                                                        </Grid.ColumnDefinitions>
-                                                                        <Border CornerRadius="5" Background="{Binding Surface}" Padding="6,5">
-                                                                            <StackPanel>
-                                                                                <Border Height="4" Width="26" CornerRadius="2" Background="{Binding Muted}" HorizontalAlignment="Left" />
-                                                                                <Border Height="8" Width="34" CornerRadius="2" Background="{Binding Text}" HorizontalAlignment="Left" Margin="0,4,0,0" />
-                                                                                <Border Height="3" CornerRadius="1.5" Background="{Binding Accent}" Margin="0,5,8,0" />
-                                                                            </StackPanel>
-                                                                        </Border>
-                                                                        <Border Grid.Column="1" Margin="5,0,0,0" CornerRadius="5" Background="{Binding Accent}" />
-                                                                    </Grid>
-                                                                </Border>
-                                                                <TextBlock Text="{Binding Name}" Style="{StaticResource T.Body}" FontSize="12" FontWeight="SemiBold"
-                                                                           Margin="4,6,4,3" TextTrimming="CharacterEllipsis" />
-                                                            </StackPanel>
-                                                        </Border>
-                                                        <ControlTemplate.Triggers>
-                                                            <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource B.Stroke}" />
-                                                            </Trigger>
-                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource B.Red}" />
-                                                            </DataTrigger>
-                                                        </ControlTemplate.Triggers>
-                                                    </ControlTemplate>
-                                                </Button.Template>
-                                            </Button>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-
-                                <!-- custom accent (Custom theme only) -->
-                                <Grid Margin="0,2,10,0" Visibility="{Binding IsCustomTheme, Converter={StaticResource BoolToVis}}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <ItemsControl ItemsSource="{Binding AccentPresetList}" Focusable="False" VerticalAlignment="Center">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <StackPanel Orientation="Horizontal" />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Button Command="{Binding DataContext.SelectAccentCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                        CommandParameter="{Binding}" Margin="0,0,8,0" Cursor="Hand" ToolTip="{Binding}">
-                                                    <Button.Template>
-                                                        <ControlTemplate TargetType="Button">
-                                                            <Ellipse Width="22" Height="22" Fill="{Binding}" Stroke="{DynamicResource B.StrokeSoft}" StrokeThickness="1" />
-                                                        </ControlTemplate>
-                                                    </Button.Template>
-                                                </Button>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="Akzent" Style="{StaticResource T.Dim}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                        <TextBox Style="{StaticResource Input}" Width="92" Text="{Binding CustomAccent, UpdateSourceTrigger=LostFocus}"
-                                                 KeyDown="SettingsAccent_KeyDown" AutomationProperties.Name="Akzentfarbe (Hex)" />
-                                    </StackPanel>
-                                </Grid>
-
-                                <!-- start & game -->
-                                <TextBlock Text="START &amp; SPIEL" Style="{StaticResource T.Label}" Margin="0,20,0,4" />
-                                <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding StartWithWindows, Mode=TwoWay}" Margin="0,6">
-                                    <StackPanel>
-                                        <TextBlock Text="Mit Windows starten" />
-                                        <TextBlock Style="{StaticResource T.Caption}" FontWeight="Normal" Text="Startet bei der Anmeldung – ohne Administratorrechte." />
-                                    </StackPanel>
-                                </ToggleButton>
-                                <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding StartMinimizedToTray, Mode=TwoWay}" Margin="0,6">
-                                    <StackPanel>
-                                        <TextBlock Text="Minimiert im Infobereich starten" />
-                                        <TextBlock Style="{StaticResource T.Caption}" FontWeight="Normal" Text="Symbol neben der Uhr; Minimieren legt das Fenster dort ab." />
-                                    </StackPanel>
-                                </ToggleButton>
-                                <Grid Margin="0,6">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding AutoDetectGame, Mode=TwoWay}">
-                                        <StackPanel>
-                                            <TextBlock Text="nanos world automatisch erkennen" />
-                                            <TextBlock Style="{StaticResource T.Caption}" FontWeight="Normal" Text="Aus: Die Suche startet erst über „Jetzt suchen“." />
-                                        </StackPanel>
-                                    </ToggleButton>
-                                    <Button Grid.Column="1" Style="{StaticResource Btn.Ghost}" Padding="11,6" VerticalAlignment="Center"
-                                            Command="{Binding SearchNowCommand}" Content="Jetzt suchen" />
-                                </Grid>
-                                <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding AutoBoostOnGameStart, Mode=TwoWay}" Margin="0,6">
-                                    <StackPanel>
-                                        <TextBlock Text="Boost bei Spielstart automatisch starten" />
-                                        <TextBlock Style="{StaticResource T.Caption}" FontWeight="Normal" TextWrapping="Wrap"
-                                                   Text="Einmalige Zustimmung; Windows fragt weiterhin nach Administratorrechten. Der Elite-Modus startet nie automatisch." />
-                                    </StackPanel>
-                                </ToggleButton>
-                                <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding AutoRestoreOnGameEnd, Mode=TwoWay}" Margin="0,6">
-                                    <StackPanel>
-                                        <TextBlock Text="Bei Spielende automatisch wiederherstellen" />
-                                        <TextBlock Style="{StaticResource T.Caption}" FontWeight="Normal" Text="Empfohlen. Nach einem Absturz wird immer wiederhergestellt." />
-                                    </StackPanel>
-                                </ToggleButton>
-                                <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding ExitAfterGameEnd, Mode=TwoWay}" Margin="0,6">
-                                    <StackPanel>
-                                        <TextBlock Text="Nach Spielende beenden" />
-                                        <TextBlock Style="{StaticResource T.Caption}" FontWeight="Normal" Text="Schließt die App, sobald alles wiederhergestellt ist." />
-                                    </StackPanel>
-                                </ToggleButton>
-
-                                <!-- updates & notifications -->
-                                <TextBlock Text="UPDATES &amp; HINWEISE" Style="{StaticResource T.Label}" Margin="0,20,0,4" />
-                                <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding CheckForUpdates, Mode=TwoWay}" Margin="0,6">
-                                    <StackPanel>
-                                        <TextBlock Text="Automatisch nach Updates suchen" />
-                                        <TextBlock Style="{StaticResource T.Caption}" FontWeight="Normal" Text="Alle 6 Stunden über GitHub – nur signierte Updates." />
-                                    </StackPanel>
-                                </ToggleButton>
-                                <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding UpdateNotifications, Mode=TwoWay}" Margin="0,6">
-                                    <StackPanel>
-                                        <TextBlock Text="Bei neuem Update benachrichtigen" />
-                                    </StackPanel>
-                                </ToggleButton>
-                                <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding AutoInstallUpdates, Mode=TwoWay}" Margin="0,6">
-                                    <StackPanel>
-                                        <TextBlock Text="Updates automatisch installieren" />
-                                        <TextBlock Style="{StaticResource T.Caption}" FontWeight="Normal" Text="Nie während eines Boosts; mit automatischem Rollback." />
-                                    </StackPanel>
-                                </ToggleButton>
-                                <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding Notifications, Mode=TwoWay}" Margin="0,6">
-                                    <StackPanel>
-                                        <TextBlock Text="Benachrichtigungen" />
-                                        <TextBlock Style="{StaticResource T.Caption}" FontWeight="Normal" Text="Hinweise in der App. Fehler werden immer angezeigt." />
-                                    </StackPanel>
-                                </ToggleButton>
-
-                                <!-- overlay -->
-                                <TextBlock Text="OVERLAY" Style="{StaticResource T.Label}" Margin="0,20,0,8" />
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="Position, Darstellung, Messwerte und Tastenkürzel" Style="{StaticResource T.Body}" />
-                                        <TextBlock Text="{Binding OverlayHotkeysText}" Style="{StaticResource T.Caption}" Margin="0,2,0,0" />
-                                    </StackPanel>
-                                    <Button Grid.Column="1" Style="{StaticResource Btn.Ghost}" Padding="11,6" VerticalAlignment="Center"
-                                            Command="{Binding OpenOverlaySettingsCommand}" Content="Overlay anpassen" />
-                                </Grid>
-
-                                <!-- elite -->
-                                <TextBlock Text="ELITE SYSTEM MODE" Style="{StaticResource T.Label}" Margin="0,20,0,8" />
-                                <TextBlock Style="{StaticResource T.Dim}" TextWrapping="Wrap"
-                                           Text="Im Dashboard verfügbar, sobald der Boost läuft – immer nur nach ausdrücklicher Bestätigung. Notabschaltung: Strg + Alt + Umschalt + E." />
-                            </StackPanel>
-                        </ScrollViewer>
-
-                        <!-- footer -->
-                        <Grid Grid.Row="2" Margin="26,16,26,22">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <Button Style="{StaticResource Btn.Ghost}" Padding="14,8" Command="{Binding ResetSettingsCommand}">
-                                <Button.Content>
-                                    <TextBlock>
+                        <!-- navigation -->
+                        <Border Background="{DynamicResource L.0AFFFFFF}" CornerRadius="16,0,0,16" BorderBrush="{DynamicResource B.StrokeSoft}"
+                                BorderThickness="0,0,1,0">
+                            <Grid Margin="14,22,14,18">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Einstellungen" Style="{StaticResource T.Title}" FontSize="17" Margin="12,0,0,16" />
+                                <StackPanel Grid.Row="1" x:Name="SettingsNavList">
+                                    <Button Style="{StaticResource SettingsNav}" Command="{Binding SelectSettingsTabCommand}" CommandParameter="general" Content="Allgemein" />
+                                    <Button Style="{StaticResource SettingsNav}" Command="{Binding SelectSettingsTabCommand}" CommandParameter="game" Content="Spiel &amp; Boost" />
+                                    <Button Style="{StaticResource SettingsNav}" Command="{Binding SelectSettingsTabCommand}" CommandParameter="appearance" Content="Darstellung" />
+                                    <Button Style="{StaticResource SettingsNav}" Command="{Binding SelectSettingsTabCommand}" CommandParameter="overlay" Content="Overlay" />
+                                    <Button Style="{StaticResource SettingsNav}" Command="{Binding SelectSettingsTabCommand}" CommandParameter="updates" Content="Updates" />
+                                </StackPanel>
+                                <Button Grid.Row="2" Style="{StaticResource Btn.Ghost}" Padding="12,7" HorizontalAlignment="Stretch"
+                                        Command="{Binding ResetSettingsCommand}" ToolTip="Alle Einstellungen auf die Standardwerte setzen">
+                                    <TextBlock TextTrimming="CharacterEllipsis">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Text" Value="Zurücksetzen" />
@@ -2188,10 +2043,292 @@
                                             </Style>
                                         </TextBlock.Style>
                                     </TextBlock>
-                                </Button.Content>
-                            </Button>
-                            <Button Grid.Column="2" Style="{StaticResource Btn.Primary}" Padding="22,9" MinWidth="120"
-                                    Command="{Binding CloseSettingsCommand}" Content="Fertig" />
+                                </Button>
+                            </Grid>
+                        </Border>
+
+                        <!-- content -->
+                        <Grid Grid.Column="1">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid Margin="26,22,18,0">
+                                <TextBlock x:Name="SettingsSectionTitle" Style="{StaticResource T.Label}" VerticalAlignment="Center" Text="ALLGEMEIN" />
+                                <Button Style="{StaticResource Btn.IconGhost}" HorizontalAlignment="Right" Command="{Binding CloseSettingsCommand}"
+                                        ToolTip="Schließen (Esc)" AutomationProperties.Name="Einstellungen schließen">
+                                    <Path Data="M 0,0 L 10,10 M 10,0 L 0,10" StrokeThickness="1.4"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                </Button>
+                            </Grid>
+
+                            <ScrollViewer Grid.Row="1" Style="{StaticResource SV.Slim}" Margin="26,8,10,0" HorizontalScrollBarVisibility="Disabled"
+                                          VerticalScrollBarVisibility="Auto" Focusable="False">
+                                <Grid x:Name="SettingsContent" Margin="0,0,16,4" RenderTransformOrigin="0.5,0">
+                                    <Grid.RenderTransform>
+                                        <TranslateTransform x:Name="SettingsContentShift" />
+                                    </Grid.RenderTransform>
+
+                                    <!-- ===== Allgemein -->
+                                    <StackPanel x:Name="SettingsGeneral">
+                                        <ToggleButton Style="{StaticResource SettingsRow}" IsChecked="{Binding StartWithWindows, Mode=TwoWay}">
+                                            <StackPanel>
+                                                <TextBlock Text="Mit Windows starten" />
+                                                <TextBlock Style="{StaticResource SettingsCaption}" Text="Startet bei der Anmeldung – ohne Administratorrechte." />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton Style="{StaticResource SettingsRow}" IsChecked="{Binding StartMinimizedToTray, Mode=TwoWay}">
+                                            <StackPanel>
+                                                <TextBlock Text="Minimiert im Infobereich starten" />
+                                                <TextBlock Style="{StaticResource SettingsCaption}" Text="Symbol neben der Uhr; Minimieren legt das Fenster dort ab." />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton Style="{StaticResource SettingsRow}" IsChecked="{Binding Notifications, Mode=TwoWay}">
+                                            <StackPanel>
+                                                <TextBlock Text="Benachrichtigungen" />
+                                                <TextBlock Style="{StaticResource SettingsCaption}" Text="Hinweise in der App, auch zu neuen Updates. Fehler erscheinen immer." />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                    </StackPanel>
+
+                                    <!-- ===== Spiel & Boost -->
+                                    <StackPanel x:Name="SettingsGame">
+                                        <Grid Margin="0,5">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding AutoDetectGame, Mode=TwoWay}">
+                                                <StackPanel>
+                                                    <TextBlock Text="nanos world automatisch erkennen" />
+                                                    <TextBlock Style="{StaticResource SettingsCaption}" Text="Aus: Suche nur über „Jetzt suchen“." />
+                                                </StackPanel>
+                                            </ToggleButton>
+                                            <Button Grid.Column="1" Style="{StaticResource Btn.Ghost}" Padding="11,6" VerticalAlignment="Center"
+                                                    Command="{Binding SearchNowCommand}" Content="Jetzt suchen" />
+                                        </Grid>
+                                        <ToggleButton Style="{StaticResource SettingsRow}" IsChecked="{Binding AutoBoostOnGameStart, Mode=TwoWay}"
+                                                      IsEnabled="{Binding AutoDetectGame}">
+                                            <StackPanel>
+                                                <TextBlock Text="Boost bei Spielstart automatisch aktivieren" />
+                                                <TextBlock>
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsCaption}">
+                                                            <Setter Property="Text" Value="Einmalige Zustimmung; Windows fragt weiter nach Administratorrechten." />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding AutoDetectGame}" Value="False">
+                                                                    <Setter Property="Text" Value="Erfordert die automatische Spielerkennung." />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton Style="{StaticResource SettingsRow}" IsChecked="{Binding ExitAfterGameEnd, Mode=TwoWay}">
+                                            <StackPanel>
+                                                <TextBlock Text="Nach Spielende schließen" />
+                                                <TextBlock Style="{StaticResource SettingsCaption}" Text="Erst nachdem alle Änderungen zurückgesetzt sind." />
+                                            </StackPanel>
+                                        </ToggleButton>
+
+                                        <TextBlock Text="ELITE-NOTABSCHALTUNG" Style="{StaticResource T.Label}" Margin="0,16,0,8" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource T.Dim}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"
+                                                       Text="Beendet den Elite-Modus sofort und setzt alles zurück – systemweit, auch im Spiel." />
+                                            <Button Grid.Column="1" Style="{StaticResource HotkeyButton}" Command="{Binding CaptureEliteHotkeyCommand}"
+                                                    Content="{Binding EliteHotkeyText}" ToolTip="Klicken und neue Tastenkombination drücken (Esc bricht ab)" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding EliteHotkeyHint}" Style="{StaticResource SettingsCaption}" Foreground="{DynamicResource B.Warn}"
+                                                   Margin="0,6,0,0" Visibility="{Binding EliteHotkeyHint, Converter={StaticResource NullToCollapsed}}" />
+
+                                        <Border Style="{StaticResource Tile.Inner}" Margin="0,16,0,0" Padding="12,10">
+                                            <TextBlock Style="{StaticResource SettingsCaption}" Foreground="{DynamicResource B.TextDim}"
+                                                       Text="Immer aktiv und nicht abschaltbar: Wiederherstellung bei Spielende und nach Abstürzen, Wächterprozess, Wiederherstellung nach Neustart. Der Elite-Modus startet nie automatisch." />
+                                        </Border>
+                                    </StackPanel>
+
+                                    <!-- ===== Darstellung -->
+                                    <StackPanel x:Name="SettingsAppearance">
+                                        <ItemsControl ItemsSource="{Binding ThemeOptions}" Focusable="False">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <UniformGrid Columns="3" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Command="{Binding DataContext.SelectThemeCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            CommandParameter="{Binding Id}" Margin="0,0,10,10" Cursor="Hand" ToolTip="{Binding Description}"
+                                                            AutomationProperties.Name="{Binding Name}">
+                                                        <Button.Template>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border x:Name="Frame" CornerRadius="12" BorderThickness="1.5" Padding="3"
+                                                                        BorderBrush="{DynamicResource B.StrokeSoft}" Background="Transparent">
+                                                                    <StackPanel>
+                                                                        <Border Height="54" CornerRadius="9" Background="{Binding Background}" ClipToBounds="True">
+                                                                            <Grid Margin="8">
+                                                                                <Grid.ColumnDefinitions>
+                                                                                    <ColumnDefinition Width="*" />
+                                                                                    <ColumnDefinition Width="20" />
+                                                                                </Grid.ColumnDefinitions>
+                                                                                <Border CornerRadius="5" Background="{Binding Surface}" Padding="6,5">
+                                                                                    <StackPanel>
+                                                                                        <Border Height="4" Width="24" CornerRadius="2" Background="{Binding Muted}" HorizontalAlignment="Left" />
+                                                                                        <Border Height="7" Width="32" CornerRadius="2" Background="{Binding Text}" HorizontalAlignment="Left" Margin="0,4,0,0" />
+                                                                                        <Border Height="3" CornerRadius="1.5" Background="{Binding Accent}" Margin="0,5,8,0" />
+                                                                                    </StackPanel>
+                                                                                </Border>
+                                                                                <Border Grid.Column="1" Margin="5,0,0,0" CornerRadius="5" Background="{Binding Accent}" />
+                                                                            </Grid>
+                                                                        </Border>
+                                                                        <TextBlock Text="{Binding Name}" Style="{StaticResource T.Body}" FontSize="12" FontWeight="SemiBold"
+                                                                                   Margin="4,6,4,3" TextTrimming="CharacterEllipsis" />
+                                                                    </StackPanel>
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource B.Stroke}" />
+                                                                    </Trigger>
+                                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                        <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource B.Red}" />
+                                                                    </DataTrigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Button.Template>
+                                                    </Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+
+                                        <!-- accent of the Custom theme -->
+                                        <StackPanel Margin="0,4,10,0" Visibility="{Binding IsCustomTheme, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="AKZENTFARBE" Style="{StaticResource T.Label}" Margin="0,0,0,8" />
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <ItemsControl ItemsSource="{Binding AccentPresetList}" Focusable="False" VerticalAlignment="Center">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <WrapPanel />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Button Command="{Binding DataContext.SelectAccentCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                                    CommandParameter="{Binding}" Margin="0,0,7,0" Cursor="Hand" ToolTip="{Binding}">
+                                                                <Button.Template>
+                                                                    <ControlTemplate TargetType="Button">
+                                                                        <Ellipse Width="20" Height="20" Fill="{Binding}" Stroke="{DynamicResource B.StrokeSoft}" StrokeThickness="1" />
+                                                                    </ControlTemplate>
+                                                                </Button.Template>
+                                                            </Button>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <TextBox Grid.Column="1" Style="{StaticResource Input}" Width="86" VerticalAlignment="Center"
+                                                         Text="{Binding CustomAccent, UpdateSourceTrigger=LostFocus}"
+                                                         KeyDown="SettingsAccent_KeyDown" AutomationProperties.Name="Akzentfarbe (Hex)" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <!-- ===== Overlay -->
+                                    <StackPanel x:Name="SettingsOverlay">
+                                        <ToggleButton Style="{StaticResource SettingsRow}" IsChecked="{Binding IsOverlayEnabled, Mode=TwoWay}">
+                                            <StackPanel>
+                                                <TextBlock Text="In-Game-Overlay" />
+                                                <TextBlock Style="{StaticResource SettingsCaption}" Text="Klick-durchlässige Anzeige über nanos world während des Boosts." />
+                                            </StackPanel>
+                                        </ToggleButton>
+
+                                        <TextBlock Text="TASTENKÜRZEL" Style="{StaticResource T.Label}" Margin="0,16,0,8" />
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Overlay ein/aus" Style="{StaticResource T.Body}" VerticalAlignment="Center" />
+                                            <Button Grid.Column="1" Style="{StaticResource HotkeyButton}" Command="{Binding OverlayEditor.CaptureHotkeyCommand}"
+                                                    CommandParameter="toggle" Content="{Binding OverlayEditor.ToggleHotkeyText}"
+                                                    ToolTip="Klicken und neue Tastenkombination drücken (Esc bricht ab)" />
+                                        </Grid>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Overlay verschieben" Style="{StaticResource T.Body}" VerticalAlignment="Center" />
+                                            <Button Grid.Column="1" Style="{StaticResource HotkeyButton}" Command="{Binding OverlayEditor.CaptureHotkeyCommand}"
+                                                    CommandParameter="edit" Content="{Binding OverlayEditor.EditHotkeyText}"
+                                                    ToolTip="Klicken und neue Tastenkombination drücken (Esc bricht ab)" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding OverlayEditor.CaptureHint}" Style="{StaticResource SettingsCaption}" Foreground="{DynamicResource B.Warn}"
+                                                   Margin="0,6,0,0" Visibility="{Binding OverlayEditor.CaptureHint, Converter={StaticResource NullToCollapsed}}" />
+                                        <TextBlock Text="{Binding OverlayEditor.HotkeyError}" Style="{StaticResource SettingsCaption}" Foreground="{DynamicResource B.Warn}"
+                                                   Margin="0,6,0,0" Visibility="{Binding OverlayEditor.HasHotkeyError, Converter={StaticResource BoolToVis}}" />
+
+                                        <Grid Margin="0,18,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Position, Farben, Layout und Messwerte" Style="{StaticResource T.Dim}" VerticalAlignment="Center" />
+                                            <Button Grid.Column="1" Style="{StaticResource Btn.Ghost}" Padding="12,7" Command="{Binding OpenOverlaySettingsCommand}"
+                                                    Content="Overlay-Editor öffnen" />
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <!-- ===== Updates -->
+                                    <StackPanel x:Name="SettingsUpdates">
+                                        <ToggleButton Style="{StaticResource SettingsRow}" IsChecked="{Binding CheckForUpdates, Mode=TwoWay}">
+                                            <StackPanel>
+                                                <TextBlock Text="Automatisch nach Updates suchen" />
+                                                <TextBlock Style="{StaticResource SettingsCaption}" Text="Alle 6 Stunden über GitHub – nur signierte Updates." />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton Style="{StaticResource SettingsRow}" IsChecked="{Binding AutoInstallUpdates, Mode=TwoWay}"
+                                                      IsEnabled="{Binding CheckForUpdates}">
+                                            <StackPanel>
+                                                <TextBlock Text="Updates automatisch installieren" />
+                                                <TextBlock>
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsCaption}">
+                                                            <Setter Property="Text" Value="Nie während eines Boosts; mit automatischem Rollback." />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding CheckForUpdates}" Value="False">
+                                                                    <Setter Property="Text" Value="Erfordert die automatische Updatesuche." />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </ToggleButton>
+                                        <Border Style="{StaticResource Tile.Inner}" Margin="0,16,0,0" Padding="12,10">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding UpdateStatusText}" Style="{StaticResource T.Dim}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                                <Button Grid.Column="1" Style="{StaticResource Btn.Ghost}" Padding="12,7" Command="{Binding CheckUpdatesNowCommand}"
+                                                        Content="Jetzt prüfen" />
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
+                            </ScrollViewer>
+
+                            <Button Grid.Row="2" Style="{StaticResource Btn.Primary}" Padding="22,9" MinWidth="120" Margin="0,12,26,20"
+                                    HorizontalAlignment="Right" Command="{Binding CloseSettingsCommand}" Content="Fertig" />
                         </Grid>
                     </Grid>
                 </Border>

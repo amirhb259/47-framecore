@@ -4,6 +4,24 @@ Alle nennenswerten Änderungen an 47 ZENKAI BOOSTER. Format nach [Keep a Changel
 Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 Der Abschnitt einer Version wird beim Release automatisch in das signierte Update-Manifest und in die Release-Notizen übernommen.
 
+## [2.3.1] – 2026-11-28
+
+### Geändert
+- **Einstellungen neu aufgebaut:** fünf Bereiche – Allgemein, Spiel & Boost, Darstellung, Overlay, Updates – mit
+  Navigation links, kurzen Beschreibungen, kompakten Abständen und sanftem Wechsel zwischen den Bereichen.
+- **Sicherheit ist keine Option mehr:** „Bei Spielende automatisch wiederherstellen“ wurde entfernt. Wiederherstellung bei
+  Spielende und nach Abstürzen, Wächterprozess und Wiederherstellung nach Neustart sind immer aktiv; die Einstellungen
+  zeigen das ausdrücklich an.
+- **Abhängigkeiten:** „Boost bei Spielstart“ ist nur mit automatischer Spielerkennung möglich (sonst ausgegraut, wird beim
+  Abschalten der Erkennung mit deaktiviert); „Updates automatisch installieren“ nur mit automatischer Updatesuche.
+- Der doppelte Schalter „Bei neuem Update benachrichtigen“ entfällt – Update-Hinweise folgen der Einstellung
+  „Benachrichtigungen“; das Update-Symbol zeigt neue Versionen weiterhin immer an.
+- **Tastenkürzel direkt in den Einstellungen:** Overlay ein/aus, Overlay verschieben und die Elite-Notabschaltung –
+  per Klick aufnehmen, mit Konfliktprüfung untereinander.
+- **Elite-Notabschaltung jetzt `Strg + Umschalt + F12`** (frei änderbar). Die bisherige Kombination mit Strg + Alt kollidierte
+  auf deutschen Tastaturen mit AltGr.
+- Overlay ein/aus und „Jetzt nach Updates suchen“ samt aktuellem Status direkt in den Einstellungen.
+
 ## [2.3.0] – 2026-11-28
 
 ### Neu

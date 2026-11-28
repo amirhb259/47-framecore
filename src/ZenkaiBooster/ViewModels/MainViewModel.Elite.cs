@@ -10,15 +10,16 @@ namespace ZenkaiBooster.ViewModels;
 /// <summary>ELITE SYSTEM MODE: activation with explicit confirmation, status, deactivation and emergency hotkey.</summary>
 public sealed partial class MainViewModel
 {
-    /// <summary>System-wide emergency stop of the Elite mode (RegisterHotKey, no keyboard hook).</summary>
-    public static readonly HotkeyGesture EliteEmergencyGesture = new(ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift, Key.E);
+    /// <summary>System-wide emergency stop of the Elite mode (RegisterHotKey, no keyboard hook) – Einstellungen → Spiel & Boost.</summary>
+    public HotkeyGesture EliteEmergencyGesture =>
+        HotkeyGesture.TryParse(_cfg.Settings.EliteEmergencyHotkey, out var g) ? g : new HotkeyGesture(ModifierKeys.Control | ModifierKeys.Shift, Key.F12);
 
     private RelayCommand? _eliteCommand;
     private GlobalHotkeys? _eliteHotkeys;
     private bool _eliteActive;
     private bool _eliteBusy;
     private string _eliteStatusText = "Aus";
-    private string _eliteDetailText = "Tiefgreifende Systemoptimierung – nur nach ausdrücklicher Bestätigung, jederzeit umkehrbar. Notabschaltung: Strg+Alt+Umschalt+E.";
+    private string _eliteDetailText = "Tiefgreifende Systemoptimierung – nur nach ausdrücklicher Bestätigung, jederzeit umkehrbar. Notabschaltung per Tastenkürzel (Einstellungen → Spiel & Boost).";
 
     public RelayCommand EliteCommand => _eliteCommand ??= new RelayCommand(() => _ = ToggleEliteAsync(),
         () => State == AppState.Boosting && !IsBusy && !_eliteBusy && _session is not null);
@@ -77,7 +78,7 @@ public sealed partial class MainViewModel
             }
 
             var owner = Application.Current?.MainWindow;
-            if (owner is null || !WarningDialog.ConfirmElite(owner, readiness))
+            if (owner is null || !WarningDialog.ConfirmElite(owner, readiness, EliteEmergencyGesture.DisplayText))
             {
                 EliteStatusText = "Aus";
                 return;
@@ -111,7 +112,7 @@ public sealed partial class MainViewModel
             EliteActive = active;
             if (active)
             {
-                EliteStatusText = "Aktiv · Notabschaltung Strg+Alt+Umschalt+E";
+                EliteStatusText = "Aktiv · Notabschaltung " + EliteEmergencyGesture.DisplayText;
                 EliteDetailText = "Elite-Maßnahmen werden einzeln per A/B/A gemessen und nur bei messbarem Vorteil behalten. " +
                                   $"Notabschaltung: {EliteEmergencyGesture.DisplayText}.";
                 RegisterEliteHotkey();

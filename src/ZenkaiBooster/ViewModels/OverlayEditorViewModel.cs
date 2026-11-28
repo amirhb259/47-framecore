@@ -319,11 +319,22 @@ public sealed class OverlayEditorViewModel : INotifyPropertyChanged
             CaptureHint = "Diese Kombination ist bereits für die andere Aktion vergeben.";
             return true;
         }
+        if (ReservedHotkey?.Invoke() is { } reserved && string.Equals(reserved, text, StringComparison.OrdinalIgnoreCase))
+        {
+            CaptureHint = "Diese Kombination ist für die Elite-Notabschaltung vergeben.";
+            return true;
+        }
         _capture = null;
         CaptureHint = "";
         Change(s => { if (which == "toggle") s.ToggleHotkey = text; else s.EditHotkey = text; });
         return true;
     }
+
+    /// <summary>Shortcut that belongs to another feature (Elite emergency stop) – refused here.</summary>
+    public Func<string?>? ReservedHotkey { get; set; }
+
+    /// <summary>Ends a running shortcut recording (settings panel closed).</summary>
+    public void CancelHotkeyCapture() => CancelCapture();
 
     private void CancelCapture()
     {

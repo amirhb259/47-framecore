@@ -167,7 +167,8 @@ Windows SmartScreen zeigt beim ersten Start eine Warnung. Die Integrität ist tr
 - **Automatischer Boost** braucht eine einmalige Zustimmung im selben Dialog wie START; Windows fragt weiterhin bei jedem
   Start nach Administratorrechten. Der ELITE SYSTEM MODE wird nie automatisch aktiviert.
 - **Automatische Updates** installieren nur signierte Updates (gleiche Prüfung wie manuell) und nie während eines Boosts.
-- Nach einem **Absturz** des Spiels wird immer wiederhergestellt – auch wenn „Bei Spielende wiederherstellen“ aus ist.
+- **Nicht abschaltbar:** Wiederherstellung bei Spielende und nach Abstürzen, Wächterprozess und Wiederherstellung nach
+  einem Neustart sind keine Einstellungen, sondern immer aktiv.
 
 ### ELITE SYSTEM MODE
 
@@ -180,7 +181,8 @@ Netzbetrieb). Details und Begründungen: [docs/ELITE.md](docs/ELITE.md).
   und nur nach einem Bestätigungsdialog mit der vollständigen Änderungsübersicht für diesen PC.
 - Jede Elite-Änderung wird mit Originalwert journalisiert (eigene Arten `EliteGpuPriority`, `EliteCpuSets`,
   `ElitePowerSetting`) und von denselben Wiederherstellungswegen zurückgesetzt wie alle anderen Änderungen;
-  zusätzlich gibt es eine systemweite Notabschaltung (`Strg+Alt+Umschalt+E`).
+  zusätzlich gibt es eine systemweite Notabschaltung (Standard `Strg+Umschalt+F12`, unter Einstellungen → Spiel & Boost
+  änderbar; Strg + Alt wird wegen AltGr nicht angenommen).
 - Journal-Schutz: Wiederhergestellt werden nur Werte, die die App selbst setzen würde (drei bekannte Energieeinstellungen
   mit gültigem Bereich, GPU-Priorität höchstens „Hoch“, nur existierende CPU-Sets, Prozesse nur mit identischer Startzeit).
 - **Kein eigener Kernel-Treiber:** Die Prüfung ergab, dass alle sinnvollen Hebel über dokumentierte Schnittstellen

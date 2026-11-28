@@ -329,3 +329,13 @@ public sealed class HexToBrushConverter : IValueConverter
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }
+
+/// <summary>Multi-binding: true when all values are equal (e.g. active settings section == button parameter).</summary>
+public sealed class EqualsMultiConverter : IMultiValueConverter
+{
+    public object Convert(object?[] values, Type targetType, object? parameter, CultureInfo culture) =>
+        values.Length >= 2 && values.Skip(1).All(v => Equals(v?.ToString(), values[0]?.ToString()));
+
+    public object[] ConvertBack(object? value, Type[] targetTypes, object? parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}

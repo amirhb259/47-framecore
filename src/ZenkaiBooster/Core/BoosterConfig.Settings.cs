@@ -2,6 +2,8 @@ namespace ZenkaiBooster.Core;
 
 /// <summary>
 /// User preferences of the settings menu, persisted per Windows user in config.json (property <c>Settings</c>).
+/// Safety functions are deliberately NOT settings: restore at game end, crash recovery, watchdog and reboot recovery are
+/// always active.
 /// Defaults keep the previous behavior. The ELITE SYSTEM MODE has no auto setting on purpose – it is only ever switched on
 /// through its own confirmation dialog.
 /// </summary>
@@ -25,23 +27,22 @@ public sealed class AppSettings
     /// <summary>The user confirmed the start consent for automatic boosts.</summary>
     public bool AutoBoostConsentGiven { get; set; }
 
-    /// <summary>End the boost and restore all changes when the game exits (recommended).</summary>
-    public bool AutoRestoreOnGameEnd { get; set; } = true;
-
     /// <summary>Close 47 ZENKAI BOOSTER after the game exited and everything was restored.</summary>
     public bool ExitAfterGameEnd { get; set; }
 
     /// <summary>Check GitHub for updates periodically.</summary>
     public bool CheckForUpdates { get; set; } = true;
 
-    /// <summary>Show a notification when an update is available.</summary>
-    public bool UpdateNotifications { get; set; } = true;
-
     /// <summary>Install signed updates automatically (never during a boost).</summary>
     public bool AutoInstallUpdates { get; set; }
 
     /// <summary>In-app notifications (toasts). Errors are always shown.</summary>
     public bool Notifications { get; set; } = true;
+
+    /// <summary>System-wide emergency stop of the ELITE SYSTEM MODE (RegisterHotKey format, e.g. "Ctrl+Shift+F12").</summary>
+    public string EliteEmergencyHotkey { get; set; } = DefaultEliteHotkey;
+
+    public const string DefaultEliteHotkey = "Ctrl+Shift+F12";
 
     /// <summary>Theme id (see UI.ThemeManager.Themes).</summary>
     public string Theme { get; set; } = "crimson";
@@ -53,7 +54,9 @@ public sealed class AppSettings
     {
         Theme = string.IsNullOrWhiteSpace(Theme) ? "crimson" : Theme.Trim().ToLowerInvariant();
         if (string.IsNullOrWhiteSpace(CustomAccent) || CustomAccent.Trim().TrimStart('#').Length != 6) CustomAccent = "#FF2038";
-        if (!AutoBoostConsentGiven) AutoBoostOnGameStart = false;
+        // dependencies: an automatic boost needs consent and the automatic game detection that triggers it
+        if (!AutoBoostConsentGiven || !AutoDetectGame) AutoBoostOnGameStart = false;
+        if (!ZenkaiBooster.Overlay.HotkeyGesture.TryParse(EliteEmergencyHotkey, out _)) EliteEmergencyHotkey = DefaultEliteHotkey;
         if (!CheckForUpdates) AutoInstallUpdates = false;
         return this;
     }
