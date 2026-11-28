@@ -1,6 +1,7 @@
 // =====================================================================================
-//  GPU module facade: DXGI adapter list, game-adapter detection (PDH), telemetry (ADLX with PDH
-//  fallback), Radeon Chill handling (journaled), Windows per-app GPU preference and restore handlers.
+//  GPU module facade: DXGI adapter list, game-adapter detection (PDH), telemetry (ADLX for AMD, NVML for
+//  NVIDIA, PDH fallback for everything else incl. Intel), Radeon Chill handling (journaled), Windows per-app GPU
+//  preference and restore handlers.
 //  Public methods never throw.
 // =====================================================================================
 using System.Globalization;
@@ -17,6 +18,9 @@ public sealed class GpuManager : IDisposable
     private readonly BoosterConfig _cfg;
     private readonly object _lock = new();
     private AdlxSession? _adlx;
+    private NvmlSession? _nvml;
+    private bool _nvmlTried;
+    private readonly HashSet<string> _loggedNvmlMatch = new(StringComparer.Ordinal);
     private PdhGpuSampler? _pdh;
     private List<GpuAdapter>? _adapterCache;
     private DateTime _adapterCacheUtc;
@@ -38,9 +42,19 @@ public sealed class GpuManager : IDisposable
         get { lock (_lock) return !_disposed && _adlx is { IsOpen: true } && _adlx.Gpus.Count > 0; }
     }
 
-    /// <summary>Initializes ADLX (shared per process). Never throws; failures leave AdlxAvailable = false (PDH fallback).</summary>
+    /// <summary>True when NVML is initialized and lists at least one NVIDIA GPU.</summary>
+    public bool NvmlAvailable
+    {
+        get { lock (_lock) return !_disposed && _nvml is { IsOpen: true } && _nvml.Gpus.Count > 0; }
+    }
+
+    /// <summary>
+    /// Initializes ADLX (shared per process) and NVML. Never throws; failures leave AdlxAvailable / NvmlAvailable = false
+    /// (PDH fallback).
+    /// </summary>
     public void Initialize()
     {
+        InitializeNvml();
         lock (_lock)
         {
             if (_disposed || _adlx is { IsOpen: true }) return;
@@ -62,6 +76,32 @@ public sealed class GpuManager : IDisposable
             {
                 _adlx = null;
                 Log.Warn(Src, "ADLX-Initialisierung fehlgeschlagen – PDH-Fallback", ex);
+            }
+        }
+    }
+
+    /// <summary>One NVML attempt per GpuManager (nvml.dll missing = no NVIDIA driver; not retried every second).</summary>
+    private void InitializeNvml()
+    {
+        lock (_lock)
+        {
+            if (_disposed || _nvmlTried) return;
+            _nvmlTried = true;
+            try
+            {
+                var session = NvmlSession.Open(out string? error);
+                if (session == null)
+                {
+                    Log.Info(Src, $"NVML nicht verfügbar ({error}) – NVIDIA-Werte (falls vorhanden) über PDH (eingeschränkt)");
+                    return;
+                }
+                _nvml = session;
+                Log.Info(Src, "NVML verfügbar: " + string.Join(", ", session.Gpus.Select(g => g.Name)));
+            }
+            catch (Exception ex)
+            {
+                _nvml = null;
+                Log.Warn(Src, "NVML-Initialisierung fehlgeschlagen – PDH-Fallback", ex);
             }
         }
     }
@@ -122,6 +162,24 @@ public sealed class GpuManager : IDisposable
             if (_adapterCache != null && DateTime.UtcNow - _adapterCacheUtc < AdapterCacheTtl) return _adapterCache;
         }
         return EnumerateAdapters().ToList();
+    }
+
+    /// <summary>
+    /// True when at least one dedicated GPU exists (ADLX-corrected adapter list), false when all adapters are integrated,
+    /// null when no adapter is known. Never throws.
+    /// </summary>
+    public bool? HasDedicatedAdapter()
+    {
+        try
+        {
+            var adapters = GetAdaptersCached();
+            return adapters.Count == 0 ? null : adapters.Any(a => !a.IsIntegrated);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(Src, "Adapterliste nicht verfügbar: " + ex.Message);
+            return null;
+        }
     }
 
     /// <summary>Discrete adapter with the most dedicated VRAM, otherwise the first adapter.</summary>
@@ -217,6 +275,11 @@ public sealed class GpuManager : IDisposable
         string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
     // ---------------------------------------------------------------- telemetry
+    /// <summary>
+    /// Telemetry of the game's adapter (unknown → the primary adapter: dedicated GPU with the most VRAM). Source by vendor:
+    /// AMD → ADLX, NVIDIA → NVML, everything else (Intel, or when the vendor library is missing) → PDH (utilization and
+    /// VRAM only). Values a source cannot deliver stay null. Never throws.
+    /// </summary>
     public GpuTelemetry ReadTelemetry(GpuAdapter? gameAdapter)
     {
         try
@@ -225,8 +288,13 @@ public sealed class GpuManager : IDisposable
             lock (_lock)
             {
                 if (_disposed) return GpuTelemetry.None;
+                // Unknown game adapter → the primary GPU. (Before, ADLX's discrete-or-largest AMD GPU was used, which on a
+                // Ryzen-APU + NVIDIA laptop is the iGPU.) Without any known adapter ADLX still picks its discrete GPU.
+                var target = gameAdapter ?? PickPrimaryAdapter(adapters);
 
-                int idx = _adlx is { IsOpen: true } ? ResolveAdlxIndex(gameAdapter) : -1;
+                // ---- AMD: ADLX
+                int idx = _adlx is { IsOpen: true } && (target == null || target.VendorId == Dxgi.VendorAmd)
+                    ? ResolveAdlxIndex(target) : -1;
                 AdlxFeatureState? chill = null, frtc = null;
                 if (idx >= 0)
                 {
@@ -240,7 +308,7 @@ public sealed class GpuManager : IDisposable
                         double? vramTotal = info.TotalVramMb > 0 ? info.TotalVramMb : null;
                         if (util == null || vramUsed == null)
                         {
-                            var dxgi = gameAdapter ?? MatchDxgi(info, adapters);
+                            var dxgi = target ?? MatchDxgi(info, adapters);
                             if (dxgi != null && SamplePdh(dxgi.Luid, out var pUtil, out var pVram))
                             {
                                 util ??= pUtil;
@@ -254,9 +322,16 @@ public sealed class GpuManager : IDisposable
                     }
                 }
 
-                // PDH fallback (non-AMD GPU, ADLX missing or metrics failed)
-                var target = gameAdapter ?? PickPrimaryAdapter(adapters);
                 if (target == null) return GpuTelemetry.None;
+
+                // ---- NVIDIA: NVML
+                if (target.VendorId == Dxgi.VendorNvidia && _nvml is { IsOpen: true })
+                {
+                    var nv = ReadNvml(target);
+                    if (nv != null) return nv;
+                }
+
+                // ---- PDH fallback (Intel/other GPU, vendor library missing or its metrics failed)
                 if (!SamplePdh(target.Luid, out var utilPdh, out var vramPdh) && chill == null && frtc == null)
                     return GpuTelemetry.None;
                 double? total = target.DedicatedVideoMemoryBytes > 0 ? target.DedicatedVideoMemoryBytes / MiB : null;
@@ -269,6 +344,32 @@ public sealed class GpuManager : IDisposable
             Log.Warn(Src, "GPU-Telemetrie konnte nicht gelesen werden", ex);
             return GpuTelemetry.None;
         }
+    }
+
+    /// <summary>NVML telemetry for an NVIDIA adapter (caller holds _lock). Null when no NVML device matches or reading fails.</summary>
+    private GpuTelemetry? ReadNvml(GpuAdapter target)
+    {
+        int n = NvmlSession.Match(_nvml!.Gpus, target);
+        if (n < 0)
+        {
+            if (_loggedNvmlMatch.Add("none:" + target.Luid))
+                Log.Info(Src, $"NVML: kein Gerät passt zu „{target.Name}“ – PDH-Fallback");
+            return null;
+        }
+        if (_nvml.Gpus.Count(g => g.DeviceId == target.DeviceId) > 1 && _loggedNvmlMatch.Add("multi:" + target.Luid))
+            Log.Info(Src, $"NVML: mehrere gleiche GPUs „{target.Name}“ – Zuordnung zum Spieladapter nicht eindeutig, erste wird gemessen");
+
+        var m = _nvml.ReadMetrics(n);
+        if (m == null) return null;
+        double? util = m.UtilizationPercent, vramUsed = m.VramUsedMb;
+        if ((util == null || vramUsed == null) && SamplePdh(target.Luid, out var pUtil, out var pVram))
+        {
+            util ??= pUtil;
+            vramUsed ??= pVram;
+        }
+        double? vramTotal = m.VramTotalMb ?? (target.DedicatedVideoMemoryBytes > 0 ? target.DedicatedVideoMemoryBytes / MiB : null);
+        return new GpuTelemetry(true, "NVML", target.Name, util, m.ClockMhz, m.MemoryClockMhz, m.TemperatureC,
+            null, m.PowerW, vramUsed, vramTotal, null, null, null);
     }
 
     private static bool? ChillFlag(AdlxFeatureState? s) => s == null ? null : s.Value.Supported && s.Value.Enabled;
@@ -295,8 +396,10 @@ public sealed class GpuManager : IDisposable
 
     /// <summary>
     /// As <see cref="ApplyDriverSettings(IChangeJournal)"/>, but targets the AMD GPU that renders the game
-    /// (<paramref name="gameAdapter"/>, same mapping as the telemetry/preflight). Unknown adapter → discrete AMD GPU;
-    /// game on a non-AMD GPU → Chill is left alone (it cannot limit that game).
+    /// (<paramref name="gameAdapter"/>, same mapping as the telemetry/preflight). Unknown adapter → the primary adapter
+    /// (dedicated GPU with the most VRAM), or ADLX's discrete GPU when no adapter is listed. Game (or primary GPU) on a
+    /// non-AMD GPU → Chill is left alone (it cannot limit that game) – e.g. on a Ryzen-APU + NVIDIA laptop the iGPU's
+    /// Chill setting is never changed.
     /// </summary>
     public bool ApplyDriverSettings(IChangeJournal journal, GpuAdapter? gameAdapter)
     {
@@ -304,6 +407,13 @@ public sealed class GpuManager : IDisposable
         {
             if (!_cfg.DisableRadeonChill) { Log.Info(Src, "Radeon Chill: laut Konfiguration unverändert"); return true; }
             if (journal == null) { Log.Warn(Src, "ApplyDriverSettings ohne Journal aufgerufen"); return false; }
+            GpuAdapter? primary = gameAdapter == null ? PickPrimaryAdapter(GetAdaptersCached()) : null;
+            if (primary != null && primary.VendorId != Dxgi.VendorAmd)
+            {
+                Log.Info(Src, $"Radeon Chill: Spiel-GPU noch unbekannt, primäre GPU „{primary.Name}“ ist keine AMD-GPU – unverändert");
+                return true;
+            }
+            gameAdapter ??= primary;
 
             lock (_lock)
             {
@@ -404,6 +514,8 @@ public sealed class GpuManager : IDisposable
             _hasResolved = false;
             try { _pdh?.Dispose(); } catch (Exception ex) { Log.Warn(Src, "PDH-Abfrage konnte nicht geschlossen werden", ex); }
             _pdh = null;
+            try { _nvml?.Dispose(); } catch (Exception ex) { Log.Warn(Src, "NVML konnte nicht freigegeben werden", ex); }
+            _nvml = null;
             try { _adlx?.Dispose(); } catch (Exception ex) { Log.Warn(Src, "ADLX konnte nicht freigegeben werden", ex); }
             _adlx = null;
         }

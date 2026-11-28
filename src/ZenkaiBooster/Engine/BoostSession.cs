@@ -256,7 +256,7 @@ public sealed class BoostSession : IDisposable
 
         // 4) Which GPU renders the game? (diagnostic only)
         if (token.IsCancellationRequested) return false;
-        RunStep(progress, "Grafikkarte des Spiels wird ermittelt …", () => DescribeAdapter(ProbeGameAdapter(game)));
+        RunStep(progress, "Grafikkarte des Spiels wird ermittelt …", () => DescribeAdapter(ProbeGameAdapter(game), Gpu.HasDedicatedAdapter()));
 
         // 5) Frame time capture (ETW) – the primary metric of the Adaptive Core Engine
         if (token.IsCancellationRequested) return false;
@@ -328,7 +328,7 @@ public sealed class BoostSession : IDisposable
                     {
                         lastAdapterProbe = Environment.TickCount64;
                         var adapter = ProbeGameAdapter(game);
-                        if (adapter != null) Emit(null, DescribeAdapter(adapter));
+                        if (adapter != null) Emit(null, DescribeAdapter(adapter, Gpu.HasDedicatedAdapter()));
                     }
                     if (token.IsCancellationRequested) break;
 
@@ -336,7 +336,9 @@ public sealed class BoostSession : IDisposable
                     CpuTelemetry? cpu = c.System.Sample(alive ? game.Pid : null);
                     GpuTelemetry gpu = Gpu.ReadTelemetry(_gameAdapter) ?? GpuTelemetry.None;
                     var adapterNow = _gameAdapter;
-                    var (verdict, text) = BottleneckAnalyzer.Analyze(frames, cpu, gpu, adapterNow);
+                    // iGPU-only PCs (APUs, office laptops): rendering on the iGPU is expected, not a wrong-GPU verdict.
+                    bool dedicatedPresent = adapterNow?.IsIntegrated != true || Gpu.HasDedicatedAdapter() != false;
+                    var (verdict, text) = BottleneckAnalyzer.Analyze(frames, cpu, gpu, adapterNow, dedicatedPresent);
                     var snapshot = new MetricsSnapshot(DateTime.Now, frames, cpu, gpu, verdict, text ?? "");
                     if (token.IsCancellationRequested) break;
 
@@ -385,9 +387,11 @@ public sealed class BoostSession : IDisposable
         }
     }
 
-    private static string DescribeAdapter(GpuAdapter? adapter)
+    private static string DescribeAdapter(GpuAdapter? adapter, bool? dedicatedPresent)
     {
         if (adapter == null) return "Grafikkarte des Spiels noch nicht ermittelbar – wird während des Boosts erneut geprüft.";
+        if (adapter.IsIntegrated && dedicatedPresent == false)
+            return $"nanos world rendert auf der integrierten Grafik „{adapter.Name}“ (keine dedizierte Grafikkarte vorhanden).";
         if (adapter.IsIntegrated)
             return $"ACHTUNG: nanos world läuft auf der iGPU „{adapter.Name}“! GPU-Präferenz auf „Hohe Leistung“ setzen und das Spiel neu starten.";
         return $"nanos world rendert auf „{adapter.Name}“.";

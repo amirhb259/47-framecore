@@ -179,7 +179,7 @@ public enum GpuPreference { NotSet = -1, LetWindowsDecide = 0, PowerSaving = 1, 
 
 public sealed record GpuTelemetry(
     bool Available,
-    string Source,              // "ADLX", "PDH", "none"
+    string Source,              // "ADLX" (AMD), "NVML" (NVIDIA), "PDH", "none"
     string? Name,
     double? UtilizationPercent,
     double? ClockMhz,
@@ -226,7 +226,7 @@ public sealed record MetricsSnapshot(
     string VerdictText);
 
 // ------------------------------------------------------------------ configuration
-public sealed class BoosterConfig
+public sealed partial class BoosterConfig
 {
     public List<string> GameProcessNames { get; set; } = new() { "NanosWorld-Win64-Shipping" };
 
@@ -238,7 +238,8 @@ public sealed class BoosterConfig
     public bool SetGameHighQos { get; set; } = true;
     /// "Normal" | "AboveNormal" | "High"   (Realtime is intentionally not supported)
     public string GamePriority { get; set; } = "AboveNormal";
-    /// Confine deprioritized background processes to the last N logical processors via CPU Sets.
+    /// Confine deprioritized background processes via CPU Sets (which ones: see TopologyAwareBackgroundCpuSets; otherwise
+    /// the last N logical processors).
     public bool UseCpuSetsForBackground { get; set; } = false;
     public int BackgroundLogicalProcessorCount { get; set; } = 2;
 
@@ -261,7 +262,15 @@ public sealed class BoosterConfig
         "SecurityHealthService", "SecurityHealthSystray", "MpDefenderCoreService", "smartscreen",
         "EasyAntiCheat", "EasyAntiCheat_EOS", "BEService", "BEDaisy", "vgc", "vgtray", "FACEIT", "faceitservice",
         "NanosWorld", "NanosWorldCrashHelper", "NanosWorldWebUIHelper", "crashpad_handler",
-        "steam", "Discord", "47ZenkaiBooster", "amdow", "AMDRSServ", "RadeonSoftware", "atieclxx", "atiesrxx"
+        "steam", "Discord", "47ZenkaiBooster",
+        // GPU driver / control panel helpers – AMD
+        "amdow", "AMDRSServ", "RadeonSoftware", "atieclxx", "atiesrxx",
+        // NVIDIA
+        "NVDisplay.Container", "nvcontainer", "NVIDIA Overlay", "NVIDIA app", "NVIDIA Share", "NVIDIA Web Helper",
+        "nvsphelper64", "nvcplui",
+        // Intel
+        "igfxEM", "igfxHK", "igfxTray", "igfxCUIService", "IGCCTray", "IGCC", "OneApp.IGCC.WinService",
+        "IntelGraphicsSoftware", "ArcControl", "IntelCpHDCPSvc", "IntelCpHeciSvc"
     };
 
     // GPU

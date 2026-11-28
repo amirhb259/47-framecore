@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using ZenkaiBooster.Core;
+using ZenkaiBooster.Hardware;
 using ZenkaiBooster.Optimization;
 
 namespace ZenkaiBooster.Adaptive;
@@ -16,6 +17,10 @@ namespace ZenkaiBooster.Adaptive;
 /// re-validated every 10 min and stay journaled, so session end / watchdog restore them like everything else.</para>
 /// <para>Self-load: kernel captures are never taken during frame-based measurement windows (they would bias the
 /// result), and otherwise only every 30–60 s for 3 s. Status events ≤ 1 Hz.</para>
+/// <para>Hardware-aware: no power-plan experiment on battery (a kept one is taken back when the laptop is unplugged);
+/// windows measured on different power sources (AC ↔ battery) are never compared; contender CPU sets follow the processor
+/// topology (<see cref="CpuOptimizer.SelectBackgroundCpuSets"/>) and the experiment is skipped when there is no sensible
+/// split.</para>
 /// Never touches clocks, voltages, power limits, drivers or the kernel; never Realtime; never the game's CPU affinity.
 /// </summary>
 public sealed class AdaptiveCoreEngine : IDisposable
@@ -69,6 +74,8 @@ public sealed class AdaptiveCoreEngine : IDisposable
     private readonly List<KeptChange> _kept = new();
     private readonly Dictionary<string, int> _attempts = new(StringComparer.Ordinal);
     private readonly HashSet<string> _notApplicable = new(StringComparer.Ordinal);
+    private bool _batterySkipReported;
+    private bool _cpuSetSplitReported;
 
     // status throttle (guarded by _publishLock)
     private readonly object _publishLock = new();
@@ -188,6 +195,9 @@ public sealed class AdaptiveCoreEngine : IDisposable
                 }
                 if (!await WaitForGameReadyAsync(game, kernelOk, token).ConfigureAwait(false)) break;
 
+                // 0) laptop unplugged while a power-plan change is kept → take it back (it also affects battery operation)
+                RevertPowerPlanOnBattery();
+
                 // 1) re-validate kept changes that are due
                 KeptChange? due = NextDueKept();
                 if (due != null)
@@ -260,8 +270,11 @@ public sealed class AdaptiveCoreEngine : IDisposable
         string prefix = revalidation != null ? $"Überprüfung „{candidate.Name}“" : $"Experiment „{candidate.Name}“";
 
         // ---- A: baseline (without the change)
+        // AC ↔ battery switches change CPU/GPU limits far more than any tested change: windows measured on different power
+        // sources are never compared (laptops; desktops always report AC).
+        PowerSource powerAtStart = CurrentPowerSource();
         MeasurementWindow baseline = await MeasureAsync(BaselineSeconds, $"{prefix}: Basislinie", kernelMode, game, token).ConfigureAwait(false);
-        string? invalid = ExperimentDecision.Validate(baseline);
+        string? invalid = ExperimentDecision.Validate(baseline) ?? PowerChangedText(powerAtStart);
         if (invalid != null)
         {
             Log.Info(Src, $"{prefix}: Basislinie verworfen – {invalid}");
@@ -310,6 +323,13 @@ public sealed class AdaptiveCoreEngine : IDisposable
 
             bool reverted = Revert(candidate, ids);
             ids = Array.Empty<string>();
+            if (PowerChangedText(powerAtStart) is { } powerTrial)
+            {
+                FinishRecord(recordId, ExperimentOutcome.Inconclusive, baseline, trial, stage1.DeltaPercent,
+                    powerTrial + (reverted ? " Änderung zurückgenommen." : RevertFailedText));
+                Log.Info(Src, $"{prefix}: Inconclusive – {powerTrial}");
+                return RunResult.NotKept;
+            }
             if (stage1.Outcome != ExperimentOutcome.Running)
             {
                 FinishRecord(recordId, stage1.Outcome, baseline, trial, stage1.DeltaPercent,
@@ -331,6 +351,8 @@ public sealed class AdaptiveCoreEngine : IDisposable
             await SettleAsync($"{prefix}: Rücknahme, Einschwingen", game, token).ConfigureAwait(false);
             MeasurementWindow control = await MeasureAsync(ControlSeconds, $"{prefix}: Kontrollmessung (ohne Änderung)", kernelMode, game, token).ConfigureAwait(false);
             var stage2 = ExperimentDecision.Evaluate(baseline, trial, control);
+            if (PowerChangedText(powerAtStart) is { } powerControl)
+                stage2 = (ExperimentOutcome.Inconclusive, stage2.DeltaPercent, powerControl + " Änderung verworfen.");
             Log.Info(Src, $"{prefix}: {stage2.Outcome} – {stage2.Verdict}");
 
             if (stage2.Outcome != ExperimentOutcome.Kept)
@@ -407,6 +429,11 @@ public sealed class AdaptiveCoreEngine : IDisposable
 
         // The baseline could not be measured (alt-tab, loading …): put the change back and try again in 2 minutes.
         if (_stopping || token.IsCancellationRequested) return;
+        if (c.Kind == CandidateKind.PowerPlan && CurrentPowerSource() == PowerSource.Battery)
+        {
+            Log.Info(Src, $"„{c.Name}“ wird im Akkubetrieb nicht erneut angewendet.");
+            return;
+        }
         var (_, ids) = Apply(c, game);
         if (ids.Count == 0)
         {
@@ -441,7 +468,14 @@ public sealed class AdaptiveCoreEngine : IDisposable
         var list = new List<Candidate>();
         try
         {
-            if (Allowed(PowerPlanId) && (_cfg.SwitchToHighPerformancePlan || _cfg.ForceMinProcessorState100)
+            // Battery: a high-performance plan drains the battery and the 100 % processor state only applies to AC
+            // (PowerManager never touches DC values) – the experiment would measure nothing it could keep. Skipped, and
+            // said so once per battery period.
+            bool powerPlanWanted = Allowed(PowerPlanId) && (_cfg.SwitchToHighPerformancePlan || _cfg.ForceMinProcessorState100);
+            bool onBattery = CurrentPowerSource() == PowerSource.Battery;
+            ReportBatterySkip(powerPlanWanted && onBattery);
+
+            if (powerPlanWanted && !onBattery
                 && PowerManager.IsActivePlanHighPerformance() == false
                 && _power.PlannedActions() is { Any: true } plan)
             {
@@ -513,11 +547,26 @@ public sealed class AdaptiveCoreEngine : IDisposable
                                 : $"Niedrigere Priorität für: {who} (EcoQoS ist auf diesem Windows nicht verfügbar).",
                             2 + share / 2, targets));
                     }
-                    int lp = _bg.ConfinementProcessorCount;
-                    if (cpuSetsEnabled && lp > 0 && _cpu.Topology.LogicalProcessors >= 4)
+                    if (cpuSetsEnabled)
                     {
-                        list.Add(new Candidate(ContenderCpuSetsId, CandidateKind.ContenderCpuSets, "Konkurrenten auslagern",
-                            $"Auf die letzten {lp} logischen Prozessoren begrenzt: {who}.", 1 + share / 3, targets));
+                        // Topology decides where contenders go (E-cores, the smaller-L3 CCD, the last CCD or the last N
+                        // logical processors). Below 4 logical processors there is no split that leaves the game enough room.
+                        BackgroundCpuSetPlan? cpuPlan = _bg.ConfinementPlan;
+                        if (cpuPlan != null && _cpu.Topology.LogicalProcessors >= 4)
+                        {
+                            list.Add(new Candidate(ContenderCpuSetsId, CandidateKind.ContenderCpuSets, "Konkurrenten auslagern",
+                                $"{who} – begrenzt auf {cpuPlan.Description}.", 1 + share / 3, targets));
+                        }
+                        else
+                        {
+                            lock (_state) _notApplicable.Add(ContenderCpuSetsId);
+                            if (!_cpuSetSplitReported)
+                            {
+                                _cpuSetSplitReported = true;
+                                Log.Info(Src, $"CPU-Sets-Experiment übersprungen: Die Prozessortopologie ({_cpu.Topology.LogicalProcessors} " +
+                                              "logische Prozessoren) erlaubt keine sinnvolle Aufteilung zwischen Spiel und Hintergrund.");
+                            }
+                        }
                     }
                 }
             }
@@ -542,6 +591,65 @@ public sealed class AdaptiveCoreEngine : IDisposable
     private void CountAttempt(string id)
     {
         lock (_state) _attempts[id] = (_attempts.TryGetValue(id, out int n) ? n : 0) + 1;
+    }
+
+    // =====================================================================================================
+    // power source (laptops)
+    // =====================================================================================================
+    private static PowerSource CurrentPowerSource()
+    {
+        try { return HardwareDetector.ReadPowerSource().Source; }
+        catch { return PowerSource.Unknown; }
+    }
+
+    /// <summary>German reason when the power source changed since <paramref name="start"/> (unknown on either side = no change).</summary>
+    private static string? PowerChangedText(PowerSource start)
+    {
+        PowerSource now = CurrentPowerSource();
+        if (start == PowerSource.Unknown || now == PowerSource.Unknown || now == start) return null;
+        return now == PowerSource.Battery
+            ? "Netzteil wurde während der Messung getrennt (Akkubetrieb) – Messungen nicht vergleichbar."
+            : "Netzteil wurde während der Messung angeschlossen – Messungen nicht vergleichbar.";
+    }
+
+    /// <summary>One "skipped" entry per battery period for the power-plan experiment; reset when AC returns.</summary>
+    private void ReportBatterySkip(bool skippedNow)
+    {
+        bool add;
+        lock (_state)
+        {
+            add = skippedNow && !_batterySkipReported;
+            _batterySkipReported = skippedNow;
+        }
+        if (!add) return;
+        const string why = "Akkubetrieb: Energiesparplan und Prozessorzustand werden nicht verändert – ein Höchstleistungsplan " +
+                           "entlädt den Akku schnell, und der Prozessorzustand 100 % gilt nur im Netzbetrieb. Nach dem Anschließen " +
+                           "des Netzteils wird das Experiment wieder angeboten.";
+        Log.Info(Src, why);
+        AddRecord(new ExperimentRecord(Guid.NewGuid().ToString("N")[..12], "Energiesparplan", "Experiment im Akkubetrieb übersprungen.",
+            DateTime.UtcNow, ExperimentOutcome.Skipped, null, null, null, null, null, why));
+    }
+
+    /// <summary>
+    /// A kept power-plan change (scheme switch also changes battery behaviour) is taken back as soon as the PC runs on
+    /// battery. Entries that cannot be restored right now stay journaled and tracked; retried on the next loop pass.
+    /// </summary>
+    private void RevertPowerPlanOnBattery()
+    {
+        KeptChange? kept;
+        lock (_state) kept = _kept.FirstOrDefault(k => k.Candidate.Kind == CandidateKind.PowerPlan);
+        if (kept == null || CurrentPowerSource() != PowerSource.Battery) return;
+
+        lock (_state) _kept.Remove(kept);
+        if (!Revert(kept.Candidate, kept.EntryIds))
+        {
+            lock (_state) _kept.Add(kept);
+            return;
+        }
+        const string why = "Netzteil getrennt (Akkubetrieb) – Änderung am Energiesparplan zurückgenommen.";
+        Log.Info(Src, why);
+        AddRecord(new ExperimentRecord(Guid.NewGuid().ToString("N")[..12], kept.Candidate.Name, kept.Candidate.Description,
+            DateTime.UtcNow, ExperimentOutcome.Reverted, null, null, null, null, kept.DeltaPercent, why));
     }
 
     private (bool Ok, IReadOnlyList<string> EntryIds) Apply(Candidate c, GameProcessInfo game)

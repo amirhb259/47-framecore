@@ -1,14 +1,43 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using ZenkaiBooster.Core;
+using ZenkaiBooster.Hardware;
 using static ZenkaiBooster.Optimization.OptimizationNative;
 
 namespace ZenkaiBooster.Optimization;
 
-public sealed record CpuTopologyInfo(int LogicalProcessors, int PhysicalCores, IReadOnlyList<CpuSetEntry> CpuSets);
+public sealed record CpuTopologyInfo(int LogicalProcessors, int PhysicalCores, IReadOnlyList<CpuSetEntry> CpuSets)
+{
+    /// <summary>
+    /// L3 cache domains with their sizes (GetLogicalProcessorInformationEx). Empty when unavailable – then CPU sets are grouped
+    /// by <see cref="CpuSetEntry.LastLevelCacheIndex"/> without sizes.
+    /// </summary>
+    public IReadOnlyList<L3CacheDomain> L3Domains { get; init; } = Array.Empty<L3CacheDomain>();
+}
 
 public sealed record CpuSetEntry(uint Id, byte Group, byte LogicalProcessorIndex, byte CoreIndex,
     byte LastLevelCacheIndex, byte EfficiencyClass, bool Parked, bool Allocated);
+
+/// <summary>How the CPU sets for confined background processes were chosen.</summary>
+public enum BackgroundCpuSetStrategy
+{
+    /// <summary>Homogeneous CPU (or topology-aware selection off): the last N logical processors.</summary>
+    LastLogicalProcessors,
+    /// <summary>Hybrid CPU: the cores of the lowest EfficiencyClass (E-cores); the P-cores stay free for the game.</summary>
+    EfficiencyCores,
+    /// <summary>L3 domains of different sizes (dual-CCD X3D): the smaller one; the game keeps the large-cache CCD.</summary>
+    SmallerL3Domain,
+    /// <summary>Several equal L3 domains (multi-CCD): the last one.</summary>
+    LastL3Domain
+}
+
+/// <param name="CpuSetIds">CPU set ids background processes are confined to (never all CPU sets of the system).</param>
+/// <param name="Description">German, e.g. "die 16 Effizienzkerne (E-Kerne)".</param>
+public sealed record BackgroundCpuSetPlan(BackgroundCpuSetStrategy Strategy, IReadOnlyList<uint> CpuSetIds, string Description)
+{
+    public int LogicalProcessorCount => CpuSetIds.Count;
+}
 
 /// <summary>
 /// Game process CPU tuning: priority class and High-QoS (power throttling disabled) for the process and all of
@@ -135,9 +164,13 @@ public sealed class CpuOptimizer
 
             sets.Sort((a, b) => a.Group != b.Group ? a.Group.CompareTo(b.Group) : a.LogicalProcessorIndex.CompareTo(b.LogicalProcessorIndex));
             int cores = sets.Select(s => (s.Group, s.CoreIndex)).Distinct().Count();
-            var info = new CpuTopologyInfo(sets.Count, cores, sets.AsReadOnly());
-            Log.Info(Src, $"CPU-Topologie: {info.LogicalProcessors} logische Prozessoren, {info.PhysicalCores} Kerne, " +
-                          $"{sets.Select(s => s.LastLevelCacheIndex).Distinct().Count()} L3-Cache-Domäne(n).");
+            IReadOnlyList<L3CacheDomain> l3 = CpuTopologyReader.Read()?.L3Domains ?? Array.Empty<L3CacheDomain>();
+            var info = new CpuTopologyInfo(sets.Count, cores, sets.AsReadOnly()) { L3Domains = l3 };
+            string l3Text = l3.Count > 0
+                ? $"{l3.Count} L3-Cache-Domäne(n) ({string.Join(" + ", l3.Select(d => MbText(d.SizeBytes)))})"
+                : $"{sets.Select(s => (s.Group, s.LastLevelCacheIndex)).Distinct().Count()} L3-Cache-Domäne(n)";
+            string hybrid = sets.Select(s => s.EfficiencyClass).Distinct().Count() > 1 ? ", Hybrid (P-/E-Kerne)" : "";
+            Log.Info(Src, $"CPU-Topologie: {info.LogicalProcessors} logische Prozessoren, {info.PhysicalCores} Kerne, {l3Text}{hybrid}.");
             return info;
         }
         catch (Exception ex)
@@ -149,6 +182,109 @@ public sealed class CpuOptimizer
         static CpuTopologyInfo Fallback() =>
             new(Environment.ProcessorCount, Environment.ProcessorCount, Array.Empty<CpuSetEntry>());
     }
+
+    // ------------------------------------------------------------------ background CPU sets (topology-aware)
+
+    /// <summary>
+    /// CPU sets for confined background processes on this PC (config: <see cref="BoosterConfig.BackgroundLogicalProcessorCount"/>,
+    /// <see cref="BoosterConfig.TopologyAwareBackgroundCpuSets"/>). Null when no split is possible. Never throws.
+    /// </summary>
+    public BackgroundCpuSetPlan? PlanBackgroundCpuSets()
+    {
+        try { return SelectBackgroundCpuSets(Topology, _cfg.BackgroundLogicalProcessorCount, _cfg.TopologyAwareBackgroundCpuSets); }
+        catch (Exception ex)
+        {
+            Log.Warn(Src, "Auswahl der Hintergrund-CPU-Sets fehlgeschlagen", ex);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Pure selection of the CPU sets background processes are confined to (the game's affinity is never touched):
+    /// <list type="number">
+    /// <item>Hybrid CPU (more than one EfficiencyClass) → all CPU sets of the lowest class (E-cores).</item>
+    /// <item>Several L3 domains (each ≥ 2 logical processors) with different, known sizes (dual-CCD X3D) → the domain with
+    /// the smallest L3, so the game keeps the large-cache (3D V-Cache) CCD.</item>
+    /// <item>Several equal (or size-unknown) L3 domains (multi-CCD) → the last domain.</item>
+    /// <item>Otherwise (one homogeneous domain, or <paramref name="topologyAware"/> false) → the last
+    /// <paramref name="homogeneousCount"/> logical processors (clamped to 1 … all − 1).</item>
+    /// </list>
+    /// The result never contains every CPU set of the system. Null with fewer than two CPU sets.
+    /// </summary>
+    public static BackgroundCpuSetPlan? SelectBackgroundCpuSets(CpuTopologyInfo topology, int homogeneousCount, bool topologyAware)
+    {
+        if (topology?.CpuSets is not { Count: >= 2 } sets) return null;
+        var ordered = sets.OrderBy(s => s.Group).ThenBy(s => s.LogicalProcessorIndex).ToList();
+
+        if (topologyAware)
+        {
+            var classes = ordered.Select(s => s.EfficiencyClass).Distinct().ToList();
+            if (classes.Count > 1)
+            {
+                byte min = classes.Min();
+                var e = ordered.Where(s => s.EfficiencyClass == min).ToList();
+                if (e.Count > 0 && e.Count < ordered.Count)
+                    return new BackgroundCpuSetPlan(BackgroundCpuSetStrategy.EfficiencyCores, Ids(e),
+                        $"die Effizienzkerne (E-Kerne, {e.Count} logische Prozessoren) – die P-Kerne bleiben dem Spiel");
+            }
+
+            var domains = GroupByL3(ordered, topology.L3Domains);
+            if (domains.Count > 1 && domains.All(d => d.Sets.Count >= 2))
+            {
+                bool sizesKnown = domains.All(d => d.SizeBytes > 0);
+                if (sizesKnown && domains.Select(d => d.SizeBytes).Distinct().Count() > 1)
+                {
+                    long smallest = domains.Min(d => d.SizeBytes), largest = domains.Max(d => d.SizeBytes);
+                    var pick = domains.Last(d => d.SizeBytes == smallest);
+                    return new BackgroundCpuSetPlan(BackgroundCpuSetStrategy.SmallerL3Domain, Ids(pick.Sets),
+                        $"die L3-Domäne mit dem kleineren Cache ({MbText(smallest)}, {pick.Sets.Count} logische Prozessoren) – " +
+                        $"die Domäne mit {MbText(largest)} L3 (3D V-Cache) bleibt dem Spiel");
+                }
+                var last = domains[^1];
+                return new BackgroundCpuSetPlan(BackgroundCpuSetStrategy.LastL3Domain, Ids(last.Sets),
+                    $"die letzte von {domains.Count} L3-Domänen (CCD, {last.Sets.Count} logische Prozessoren)");
+            }
+        }
+
+        int n = Math.Clamp(homogeneousCount, 1, ordered.Count - 1);
+        return new BackgroundCpuSetPlan(BackgroundCpuSetStrategy.LastLogicalProcessors, Ids(ordered.Skip(ordered.Count - n)),
+            n == 1 ? "den letzten logischen Prozessor" : $"die letzten {n} logischen Prozessoren");
+
+        static uint[] Ids(IEnumerable<CpuSetEntry> s) => s.Select(x => x.Id).ToArray();
+    }
+
+    /// <summary>
+    /// CPU sets grouped by L3 domain, ordered by their first logical processor. Uses the measured L3 domains (with sizes)
+    /// when every CPU set lies in one of them, else <see cref="CpuSetEntry.LastLevelCacheIndex"/> (size 0 = unknown).
+    /// </summary>
+    private static List<(long SizeBytes, List<CpuSetEntry> Sets)> GroupByL3(List<CpuSetEntry> ordered, IReadOnlyList<L3CacheDomain>? l3)
+    {
+        if (l3 is { Count: > 0 })
+        {
+            var byDomain = new Dictionary<int, List<CpuSetEntry>>();
+            var order = new List<int>();
+            bool allMatched = true;
+            foreach (var s in ordered)
+            {
+                var d = l3.FirstOrDefault(x => x.Contains(s.Group, s.LogicalProcessorIndex));
+                if (d is null) { allMatched = false; break; }
+                if (!byDomain.TryGetValue(d.Index, out var list))
+                {
+                    byDomain[d.Index] = list = new List<CpuSetEntry>();
+                    order.Add(d.Index);
+                }
+                list.Add(s);
+            }
+            if (allMatched)
+                return order.Select(i => (l3.First(x => x.Index == i).SizeBytes, byDomain[i])).ToList();
+        }
+        return ordered.GroupBy(s => (s.Group, s.LastLevelCacheIndex))
+                      .Select(g => (0L, g.ToList()))
+                      .ToList();
+    }
+
+    private static string MbText(long bytes) =>
+        (bytes / (1024.0 * 1024.0)).ToString("0.#", CultureInfo.GetCultureInfo("de-DE")) + " MB";
 
     // ------------------------------------------------------------------ game
 
