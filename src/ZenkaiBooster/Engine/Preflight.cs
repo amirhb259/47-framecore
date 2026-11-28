@@ -2,6 +2,7 @@
 using System.Diagnostics;
 using ZenkaiBooster.Core;
 using ZenkaiBooster.Gpu;
+using ZenkaiBooster.Hardware;
 using ZenkaiBooster.Optimization;
 using System.IO;
 
@@ -50,11 +51,24 @@ public static class Preflight
 
         // ---- GPU adapter of the game + Windows GPU preference
         GpuAdapter? gameAdapter = null;
+        IReadOnlyList<GpuAdapter> adapters = Array.Empty<GpuAdapter>();
         Guard(findings, "gpu-adapter", () =>
         {
-            var adapters = gpu.EnumerateAdapters() ?? Array.Empty<GpuAdapter>();
+            adapters = gpu.EnumerateAdapters() ?? Array.Empty<GpuAdapter>();
             int adapterCount = adapters.Select(a => a.Luid).Distinct().Count();
+            // ADLX-corrected adapter list: false = only integrated graphics (APU / iGPU-only laptop), null = no adapter listed.
+            bool? hasDedicated = adapters.Count == 0 ? null : adapters.Any(a => !a.IsIntegrated);
             gameAdapter = gpu.DetectGameAdapter(game.Pid);
+
+            if (hasDedicated == false)
+            {
+                var names = string.Join(", ", adapters.Select(a => $"„{a.Name}“").Distinct());
+                findings.Add(new DiagnosticFinding("igpu-only", FindingSeverity.Warning, "Nur integrierte Grafik",
+                    $"Es wurde keine dedizierte Grafikkarte gefunden – nanos world läuft auf der integrierten Grafik ({names}). " +
+                    "Die GPU ist hier fast immer der Engpass: niedrige Grafikeinstellungen, eine geringere Auflösung oder " +
+                    "Upscaling bringen am meisten FPS. Integrierte Grafik nutzt den Arbeitsspeicher als Grafikspeicher, daher " +
+                    "helfen auch Dual-Channel-RAM und das Schließen speicherintensiver Programme.", null));
+            }
 
             GpuPreference? pref = null;
             if (imagePath != null) pref = gpu.GetGpuPreference(imagePath);
@@ -66,6 +80,10 @@ public static class Preflight
                 findings.Add(new DiagnosticFinding("gpu-adapter", FindingSeverity.Info, "Grafikkarte des Spiels noch unbekannt",
                     "Das Spiel erzeugt noch keine 3D-Last (z. B. im Ladebildschirm). Die Prüfung wird während des Boosts wiederholt.",
                     null));
+            }
+            else if (gameAdapter.IsIntegrated && hasDedicated == false)
+            {
+                // No dedicated GPU to switch to – nothing is wrong with the adapter choice ("igpu-only" explains it).
             }
             else if (gameAdapter.IsIntegrated)
             {
@@ -143,13 +161,31 @@ public static class Preflight
                          "ursprünglichen Werte wiederhergestellt.";
             else
                 detail = missing + "Am aktiven Energiesparplan wird nichts geändert.";
+            // Same rule as the Adaptive Core Engine: no power-plan experiment while on battery.
+            if (!isFast && cfg.EnableAdaptive && plan.Any && HardwareDetector.ReadPowerSource().Source == PowerSource.Battery)
+                detail = missing + "Akkubetrieb: Der Adaptive Core ändert den Energiesparplan nicht, solange das Netzteil getrennt " +
+                         "ist – nach dem Anschließen wird die Änderung als Experiment getestet.";
             findings.Add(new DiagnosticFinding("power-plan", isFast ? FindingSeverity.Ok : FindingSeverity.Info,
                 $"Aktiver Energiesparplan: {name}", detail, null));
         });
 
-        // ---- AMD driver settings (Chill / FRTC) via ADLX telemetry
+        // ---- this PC's hardware (laptop on battery, RAM, hybrid CPU on Windows 10, game on an HDD)
+        Guard(findings, "hardware", () => AddHardwareFindings(findings, imagePath));
+
+        // ---- NVIDIA telemetry (NVML) – only relevant when an NVIDIA GPU is present
+        Guard(findings, "nvml", () =>
+        {
+            if (!adapters.Any(a => a.VendorId == Dxgi.VendorNvidia) || gpu.NvmlAvailable) return;
+            findings.Add(new DiagnosticFinding("nvml", FindingSeverity.Info, "NVIDIA-Telemetrie nicht verfügbar",
+                "Die NVIDIA Management Library (nvml.dll, Teil des NVIDIA-Treibers) konnte nicht geladen werden. GPU-Auslastung " +
+                "und Grafikspeicher werden über die Windows-Leistungsindikatoren gelesen (ohne Takt, Temperatur und Leistungsaufnahme).",
+                null));
+        });
+
+        // ---- AMD driver settings (Chill / FRTC) via ADLX telemetry – only relevant when an AMD GPU is present
         Guard(findings, "adlx", () =>
         {
+            if (adapters.Count > 0 && !adapters.Any(a => a.VendorId == Dxgi.VendorAmd)) return;
             if (!gpu.AdlxAvailable)
             {
                 findings.Add(new DiagnosticFinding("adlx", FindingSeverity.Info, "AMD ADLX nicht verfügbar",
@@ -177,6 +213,56 @@ public static class Preflight
         });
 
         return findings;
+    }
+
+    /// <summary>Facts about this PC that limit performance and that the booster cannot change (no fix actions).</summary>
+    private static void AddHardwareFindings(List<DiagnosticFinding> findings, string? gameImagePath)
+    {
+        HardwareProfile hw = HardwareDetector.Current;
+
+        // Live value – the cached profile may be older than the last plug/unplug.
+        PowerSourceInfo power = HardwareDetector.ReadPowerSource();
+        if (power.Source == PowerSource.Battery)
+        {
+            string pct = power.BatteryPercent is { } p ? $" ({p} % Akku)" : "";
+            string saver = power.BatterySaver == true ? " Der Windows-Energiesparmodus ist zusätzlich aktiv." : "";
+            findings.Add(new DiagnosticFinding("battery", FindingSeverity.Warning,
+                (hw.Platform.FormFactor == FormFactor.Laptop ? "Laptop im Akkubetrieb" : "Akkubetrieb") + pct,
+                "Im Akkubetrieb begrenzen Windows und der Hersteller die Leistung von CPU und Grafikkarte deutlich." + saver +
+                " Für volle Leistung das Netzteil anschließen. Am Energiesparplan nimmt der Booster im Akkubetrieb keine Änderungen vor.",
+                null));
+        }
+
+        if (hw.Memory.InstalledOrModuleBytes is { } ram && ram < 16L * 1024 * 1024 * 1024)
+        {
+            bool veryLow = ram < 8L * 1024 * 1024 * 1024;
+            findings.Add(new DiagnosticFinding("ram-low", veryLow ? FindingSeverity.Warning : FindingSeverity.Info,
+                $"{HardwareDetector.Gb(ram)} Arbeitsspeicher (weniger als 16 GB)",
+                "Bei großen Servern und Maps muss Windows mit wenig RAM eher auf den Datenträger auslagern – das verursacht " +
+                "Nachladeruckler. Speicherintensive Programme (z. B. Browser mit vielen Tabs) vor dem Spielen schließen.", null));
+        }
+
+        if (hw.Cpu.IsHybrid == true && hw.Os.IsWindows11 == false)
+        {
+            string split = hw.Cpu.PerformanceCores is { } pc && hw.Cpu.EfficiencyCores is { } ec ? $" ({pc} P + {ec} E)" : "";
+            findings.Add(new DiagnosticFinding("hybrid-win10", FindingSeverity.Warning, "Hybrid-CPU unter Windows 10",
+                $"Dieser Prozessor hat Leistungs- und Effizienzkerne{split}. Windows 10 unterstützt die Thread-Zuweisung für " +
+                "solche CPUs (Intel Thread Director) nicht und kann Spiel-Threads auf Effizienzkerne legen. Windows 11 verteilt " +
+                "Threads auf Hybrid-CPUs gezielt.", null));
+        }
+
+        if (gameImagePath != null)
+        {
+            StorageInfo st = HardwareDetector.GetStorageForPath(gameImagePath);
+            if (st.Kind == StorageKind.Hdd)
+            {
+                findings.Add(new DiagnosticFinding("game-hdd", FindingSeverity.Warning, "Spiel auf einer Festplatte (HDD)",
+                    "nanos world ist auf einer Festplatte mit drehenden Scheiben installiert" +
+                    (st.Model != null ? $" ({st.Model})" : "") + ". Maps und Assets laden dadurch deutlich langsamer, beim " +
+                    "Nachladen während des Spiels entstehen Ruckler. Eine SSD beseitigt das – in Steam: nanos world → " +
+                    "Eigenschaften → Installierte Dateien → Installationsordner verschieben.", null));
+            }
+        }
     }
 
     public static bool ExecuteFix(string fixActionId, GameProcessInfo game, GpuManager gpu)

@@ -14,8 +14,8 @@ public class BottleneckAnalyzerTests
     private static GpuTelemetry Gpu(double util, bool frtc = false, int? cap = null) =>
         GpuTelemetry.None with { Available = true, Source = "ADLX", UtilizationPercent = util, FrtcEnabled = frtc, FrtcMaxFps = cap };
 
-    private static readonly GpuAdapter Dgpu = new("AMD Radeon RX 9070 XT", 1, 0x1002, 0x7550, 16UL << 30, false);
-    private static readonly GpuAdapter Igpu = new("AMD Radeon(TM) Graphics", 2, 0x1002, 0x164E, 512UL << 20, true);
+    private static readonly GpuAdapter Dgpu = new("Dedicated GPU", 1, 0x1002, 0x1234, 16UL << 30, false);
+    private static readonly GpuAdapter Igpu = new("Integrated GPU", 2, 0x1002, 0x5678, 512UL << 20, true);
 
     [Fact]
     public void Integrated_gpu_is_critical_and_beats_everything()

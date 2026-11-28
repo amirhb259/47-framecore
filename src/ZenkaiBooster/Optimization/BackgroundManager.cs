@@ -473,9 +473,9 @@ public sealed class BackgroundManager
     });
 
     /// <summary>
-    /// Confines the given (measured) contender processes to the last N logical processors (default CPU sets,
-    /// N = BackgroundLogicalProcessorCount). Journaled; returns the number changed and the created entry ids. Does nothing
-    /// when <see cref="BoosterConfig.UseCpuSetsForBackground"/> is off.
+    /// Confines the given (measured) contender processes to the topology-selected CPU sets (default CPU sets of the
+    /// process, see <see cref="ConfinementPlan"/>). Journaled; returns the number changed and the created entry ids. Does
+    /// nothing when <see cref="BoosterConfig.UseCpuSetsForBackground"/> is off.
     /// </summary>
     public int ConfineProcesses(IEnumerable<int> pids, GameProcessInfo game, IChangeJournal journal, out IReadOnlyList<string> entryIds)
     {
@@ -522,7 +522,8 @@ public sealed class BackgroundManager
         {
             Log.Error(Src, "CPU-Set-Begrenzung konkurrierender Prozesse fehlgeschlagen", ex);
         }
-        if (changed > 0) Log.Info(Src, $"{changed} konkurrierende(r) Prozess(e) auf die letzten logischen Prozessoren begrenzt.");
+        if (changed > 0)
+            Log.Info(Src, $"{changed} konkurrierende(r) Prozess(e) begrenzt auf {_cpu.PlanBackgroundCpuSets()?.Description ?? "wenige logische Prozessoren"}.");
         return changed;
     }
 
@@ -692,15 +693,17 @@ public sealed class BackgroundManager
 
     // ================================================================== CPU set confinement
 
-    /// <summary>CPU set ids of the last N logical processors (N = BackgroundLogicalProcessorCount), null if not possible.</summary>
-    private uint[]? GetConfinementCpuSetIds()
-    {
-        IReadOnlyList<CpuSetEntry> sets = _cpu.Topology.CpuSets;
-        if (sets.Count < 2) return null;
-        int n = Math.Clamp(_cfg.BackgroundLogicalProcessorCount, 1, sets.Count - 1);
-        return sets.OrderBy(s => s.Group).ThenBy(s => s.LogicalProcessorIndex)
-                   .Skip(sets.Count - n).Select(s => s.Id).ToArray();
-    }
+    /// <summary>
+    /// CPU set ids for confined contenders, chosen by <see cref="CpuOptimizer.SelectBackgroundCpuSets"/> (E-cores, the
+    /// smaller-L3 CCD, the last CCD or the last N logical processors), null if not possible.
+    /// </summary>
+    private uint[]? GetConfinementCpuSetIds() => _cpu.PlanBackgroundCpuSets()?.CpuSetIds.ToArray();
+
+    /// <summary>
+    /// Where confined contender processes would go on this PC (strategy, CPU set ids, German description); null when no
+    /// split is possible. For the UI and the Adaptive Core Engine. Never throws.
+    /// </summary>
+    public BackgroundCpuSetPlan? ConfinementPlan => _cpu.PlanBackgroundCpuSets();
 
     /// <summary>Sets the default CPU sets of one process (journaled). Returns the entry id, null when nothing was changed.</summary>
     private string? TryConfineLocked(int pid, long start, string name, uint[] ids, IChangeJournal journal)

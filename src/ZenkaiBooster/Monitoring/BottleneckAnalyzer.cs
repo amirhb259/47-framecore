@@ -14,11 +14,15 @@ public static class BottleneckAnalyzer
 
     private static readonly CultureInfo De = CultureInfo.GetCultureInfo("de-DE");
 
-    public static (Bottleneck Verdict, string Text) Analyze(FrameStats? frames, CpuTelemetry? cpu, GpuTelemetry? gpu, GpuAdapter? gameAdapter)
+    /// <param name="dedicatedGpuPresent">
+    /// False on PCs with only integrated graphics: rendering on the iGPU is then not a wrong-GPU problem.
+    /// </param>
+    public static (Bottleneck Verdict, string Text) Analyze(FrameStats? frames, CpuTelemetry? cpu, GpuTelemetry? gpu, GpuAdapter? gameAdapter,
+        bool dedicatedGpuPresent = true)
     {
         try
         {
-            return AnalyzeCore(frames, cpu, gpu, gameAdapter);
+            return AnalyzeCore(frames, cpu, gpu, gameAdapter, dedicatedGpuPresent);
         }
         catch (Exception ex)
         {
@@ -27,10 +31,11 @@ public static class BottleneckAnalyzer
         }
     }
 
-    private static (Bottleneck, string) AnalyzeCore(FrameStats? frames, CpuTelemetry? cpu, GpuTelemetry? gpu, GpuAdapter? gameAdapter)
+    private static (Bottleneck, string) AnalyzeCore(FrameStats? frames, CpuTelemetry? cpu, GpuTelemetry? gpu, GpuAdapter? gameAdapter,
+        bool dedicatedGpuPresent)
     {
-        // 1) Wrong adapter beats everything – no other tuning matters while the iGPU renders.
-        if (gameAdapter?.IsIntegrated == true)
+        // 1) Wrong adapter beats everything – no other tuning matters while the iGPU renders although a dedicated GPU exists.
+        if (gameAdapter?.IsIntegrated == true && dedicatedGpuPresent)
         {
             return (Bottleneck.WrongGpu,
                 $"KRITISCH: Spiel läuft auf der iGPU ({gameAdapter.Name}) statt auf der dedizierten Grafikkarte. " +
@@ -62,7 +67,7 @@ public static class BottleneckAnalyzer
         {
             return (Bottleneck.GpuBound,
                 $"GPU-limitiert ({F0(gpuUtil.Value)} % Auslastung) – die Grafikkarte ist voll ausgelastet. " +
-                "Mehr FPS nur über niedrigere Grafikeinstellungen/Auflösung oder Upscaling (FSR).");
+                "Mehr FPS nur über niedrigere Grafikeinstellungen/Auflösung oder Upscaling (FSR, DLSS, XeSS).");
         }
 
         if (cpu != null)
