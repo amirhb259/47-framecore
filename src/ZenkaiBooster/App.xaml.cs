@@ -17,7 +17,9 @@ namespace ZenkaiBooster;
 /// <item><c>--update-helper &lt;plan&gt;</c>: installs a verified update (backup, silent setup, health check, rollback);
 ///   only a small status window, never the main window, never the single-instance mutex.</item>
 /// <item><c>--restore-all</c>: headless – reverts every pending journal entry, stops leftover ETW sessions and exits
-///   (run elevated by the uninstaller).</item>
+///   (run elevated by the uninstaller). <c>--restore-all --at-logon</c> = reboot recovery started by Windows from
+///   HKCU\…\RunOnce (registered while a session has pending changes, see <see cref="RebootRecovery"/>); only this run
+///   asks for elevation itself, and only when the remaining entries need admin rights.</item>
 /// <item>normal: single instance, crash recovery of a previous session, then the main window.
 ///   <c>--elevated-start --consented-game &lt;pid&gt;:&lt;starttime&gt;</c> = relaunched elevated after consent (auto-start
 ///   boost, only for that game instance and only within 60 s), <c>--recover</c> = relaunched
@@ -42,6 +44,10 @@ public partial class App : Application
     private static readonly TimeSpan UpdateCleanupDelay = TimeSpan.FromSeconds(30);
     /// <summary>--restore-all: how long to wait for a running instance to close before restoring underneath it.</summary>
     private static readonly TimeSpan RestoreAllInstanceWait = TimeSpan.FromSeconds(15);
+    /// <summary>A normal start waits this long for a running --restore-all (reboot recovery / uninstaller) to finish.</summary>
+    private static readonly TimeSpan RestoreAllRunWait = TimeSpan.FromSeconds(90);
+    /// <summary>Held by a running --restore-all so a normal start can tell it apart from a second app instance.</summary>
+    private const string RestoreAllMutexName = @"Local\47ZenkaiBooster.RestoreAll";
 
     /// <summary>The un-elevated instance that relaunched us may still be shutting down and hold the instance mutex.</summary>
     private static readonly TimeSpan RelaunchInstanceWait = TimeSpan.FromSeconds(20);
@@ -121,7 +127,11 @@ public partial class App : Application
         }
 
         Config = BoosterConfig.LoadOrCreate();
-        Journal = new ChangeJournal(AppPaths.JournalPath);
+        var journal = new ChangeJournal(AppPaths.JournalPath);
+        // Reboot recovery: RunOnce value while entries are pending, removed once the journal is empty (every process –
+        // app, watchdog, restore run – keeps it in sync under the journal's cross-process lock).
+        journal.PendingStateChanged = RebootRecovery.Default.OnPendingStateChanged;
+        Journal = journal;
 
         bool restoreAll = !_isWatchdog && HasArg(args, ArgRestoreAll);
         Log.Info(Src, string.Format(CultureInfo.InvariantCulture,
@@ -146,7 +156,7 @@ public partial class App : Application
         if (restoreAll)
         {
             _isHeadless = true;
-            Shutdown(RunRestoreAll());
+            Shutdown(RunRestoreAll(HasArg(args, RebootRecovery.AtLogonArgument)));
             return;
         }
 
@@ -155,7 +165,17 @@ public partial class App : Application
         bool updateFailed = TryGetArgValue(args, ArgUpdateFailed, out string? failReason);
         // Started by the update helper right after the previous instance exited – it may still release the mutex.
         bool relaunched = HasArg(args, ArgElevatedStart) || HasArg(args, ArgRecover) || postUpdate || updateFailed;
-        if (!AcquireSingleInstance(relaunched ? RelaunchInstanceWait : TimeSpan.Zero))
+        bool acquired = AcquireSingleInstance(relaunched ? RelaunchInstanceWait : TimeSpan.Zero);
+        if (!acquired && IsRestoreAllRunning())
+        {
+            // The reboot-recovery run (RunOnce at logon) or the uninstaller holds the instance mutex while it restores –
+            // wait for it instead of reporting "already running"; recovery below then finds an empty journal.
+            Log.Info(Src, "Wiederherstellung nach Neustart läuft gerade – warte auf deren Abschluss");
+            ReleaseInstanceMutex();
+            acquired = AcquireSingleInstance(RestoreAllRunWait);
+            Journal.Reload();
+        }
+        if (!acquired)
         {
             Log.Info(Src, "Weitere Instanz läuft bereits – beende");
             ShowMessage("47 ZENKAI BOOSTER läuft bereits.\nBitte das bereits geöffnete Fenster verwenden.",
@@ -164,6 +184,9 @@ public partial class App : Application
             return;
         }
         _isPrimaryInstance = true;
+        // Journal ↔ RunOnce in line from the start: entries left over (declined recovery, failed restore) keep the reboot
+        // recovery registered; a stale value from an earlier run is removed. Transitions are kept in sync by the journal.
+        RebootRecovery.Default.Sync(Journal.HasPendingEntries);
 
         // 4. crash recovery --------------------------------------------------------------
         // After an update the helper waits (time-boxed) for the health marker, which is written once the main window
@@ -415,31 +438,54 @@ public partial class App : Application
 
     /// <summary>
     /// <c>--restore-all</c>: reverts every pending journal entry (all owners), stops our ETW sessions and removes the
-    /// per-machine update staging folder. Headless, no prompts. Returns 0 when nothing is left open.
+    /// per-machine update staging folder. Headless, no prompts – except in the reboot-recovery run
+    /// (<paramref name="atLogon"/>, started by Windows from RunOnce): there, entries that only an administrator can revert
+    /// lead to ONE elevated relaunch (UAC); entries that need no admin rights never trigger a prompt. Idempotent (every
+    /// handler is), serialized against app/watchdog by the instance mutex and the restore mutex. A run that leaves entries
+    /// behind registers the reboot recovery again. Returns 0 when nothing is left open.
     /// </summary>
-    private int RunRestoreAll()
+    private int RunRestoreAll(bool atLogon)
     {
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         int failed = 0;
+        Mutex? marker = null;
         try
         {
+            try { marker = new Mutex(false, RestoreAllMutexName); }
+            catch (Exception ex) { Log.Debug(Src, $"Markierungs-Mutex nicht verfügbar ({ex.GetType().Name})"); }
+
             // Give a closing instance the chance to restore its own session first; holding the mutex afterwards also
             // keeps a new instance from starting while the uninstaller runs.
             bool instanceGone = AcquireSingleInstance(RestoreAllInstanceWait);
             if (!instanceGone)
                 Log.Warn(Src, "Alles zurücksetzen: eine Instanz läuft noch – setze die Systemänderungen trotzdem zurück");
+            if (atLogon) Log.Info(Src, "Wiederherstellung nach Neustart (RunOnce bei der Anmeldung)");
 
             if (Journal.HasPendingEntries) WaitForActiveWatchdogs();
             if (Journal.HasPendingEntries)
             {
                 Log.Info(Src, $"Alles zurücksetzen: {Journal.Entries.Count} offene Änderung(en)");
-                for (int attempt = 1; attempt <= 3; attempt++)
+                // Without admin rights a retry cannot succeed where the first pass was denied – one pass, then elevate.
+                int attempts = atLogon && !Elevation.IsElevated ? 1 : 3;
+                for (int attempt = 1; attempt <= attempts; attempt++)
                 {
                     var report = RestoreCoordinator.RestoreAll(Journal, CreateHandlersSafe());
                     failed = report.Failed;
                     Log.Info(Src, $"Alles zurücksetzen (Versuch {attempt}): {report.Restored} wiederhergestellt, {report.Failed} offen");
                     if (failed == 0) break;
-                    Thread.Sleep(2000);
+                    if (attempt < attempts) Thread.Sleep(2000);
+                }
+
+                if (failed > 0 && atLogon && !Elevation.IsElevated && RebootRecovery.NeedsElevation(Journal.Entries))
+                {
+                    Log.Info(Src, $"Wiederherstellung nach Neustart: {failed} Änderung(en) brauchen Administratorrechte – fordere sie an");
+                    if (Elevation.RelaunchElevated($"{ArgRestoreAll} {RebootRecovery.AtLogonArgument}"))
+                    {
+                        // The elevated run takes over (it waits for this instance's mutex); the RunOnce value stays registered
+                        // (finally below) until that run has emptied the journal – the journal transition removes it.
+                        return 1;
+                    }
+                    Log.Warn(Src, "Wiederherstellung nach Neustart: Administratorrechte abgelehnt – erneuter Versuch bei der nächsten Anmeldung oder beim nächsten App-Start");
                 }
             }
             else
@@ -478,9 +524,37 @@ public partial class App : Application
         catch (Exception ex)
         {
             Log.Error(Src, "Alles zurücksetzen fehlgeschlagen", ex);
-            return 1;
+            failed = Math.Max(failed, 1);
+        }
+        finally
+        {
+            // Windows deleted the RunOnce value before starting us: re-register while entries remain, otherwise make sure
+            // no value is left (uninstall: the installer additionally deletes it after removing the files).
+            bool pending = true;
+            try { pending = Journal.HasPendingEntries; } catch { /* keep "pending" – fail safe */ }
+            RebootRecovery.Default.Sync(pending);
+            marker?.Dispose();
         }
         return failed == 0 ? 0 : 1;
+    }
+
+    /// <summary>True while a <c>--restore-all</c> run (reboot recovery, uninstaller) is active in this session.</summary>
+    private static bool IsRestoreAllRunning()
+    {
+        try
+        {
+            if (!Mutex.TryOpenExisting(RestoreAllMutexName, out var existing)) return false;
+            existing.Dispose();
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return true; // created by an elevated restore run
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static void RemoveInstallDirStaging()

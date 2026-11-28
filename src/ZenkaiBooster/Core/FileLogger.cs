@@ -10,11 +10,18 @@ namespace ZenkaiBooster.Core;
 /// Daily rolling log file (<c>zenkai-yyyyMMdd.log</c>). Thread-safe and safe for several processes (app + watchdog)
 /// writing the same file: the file is opened with FILE_APPEND_DATA only, so every WriteFile call is appended
 /// atomically at the current end of file by the OS. There is no user-mode buffering – each line reaches the OS
-/// immediately and survives a crash of this process. Never throws from <see cref="Write"/>.
+/// immediately and survives a crash of this process (one WriteFile per line, no flush-to-disk; the UTF-8 bytes come from a
+/// pooled buffer). Retention: 14 daily files, each capped at <see cref="MaxFileBytes"/> (beyond it only warnings and
+/// errors). Never throws from <see cref="Write"/>.
 /// </summary>
 public sealed class FileLogger : ILog, IDisposable
 {
     private const int RetainedFiles = 14;
+    /// <summary>
+    /// Per-day size cap: beyond it only warnings and errors are written (plus one notice), so a runaway log can never fill
+    /// the disk or cost I/O during a session. 14 days × 32 MB bounds the folder.
+    /// </summary>
+    internal const long MaxFileBytes = 32L * 1024 * 1024;
     private const string FilePrefix = "zenkai-";
     private const string FileExtension = ".log";
     private static readonly TimeSpan ReopenBackoff = TimeSpan.FromSeconds(5);
@@ -27,6 +34,9 @@ public sealed class FileLogger : ILog, IDisposable
     private DateTime _currentDay = DateTime.MinValue;
     private DateTime _nextOpenAttemptUtc = DateTime.MinValue;
     private bool _disposed;
+    /// <summary>Approximate size of the current file (size at open + bytes this process appended).</summary>
+    private long _approxSize;
+    private bool _capNoticeWritten;
 
     public event Action<LogLine>? LineWritten;
 
@@ -66,7 +76,7 @@ public sealed class FileLogger : ILog, IDisposable
         {
             if (!_disposed)
             {
-                try { WriteToFile(now, text); }
+                try { WriteToFile(now, level, text); }
                 catch (Exception writeEx) { System.Diagnostics.Debug.WriteLine($"FileLogger: write failed: {writeEx.Message}"); }
             }
         }
@@ -113,28 +123,57 @@ public sealed class FileLogger : ILog, IDisposable
         return sb.ToString();
     }
 
-    private void WriteToFile(DateTime now, string text)
+    private void WriteToFile(DateTime now, LogLevel level, string text)
     {
         if (!EnsureOpen(now)) return;
 
-        byte[] bytes = Utf8NoBom.GetBytes(text);
-        if (TryWriteAll(bytes)) return;
-
-        // The handle may have become invalid (file deleted / volume issue) – reopen once and retry.
-        CloseHandle();
-        _nextOpenAttemptUtc = DateTime.MinValue;
-        if (EnsureOpen(now)) TryWriteAll(bytes);
+        if (_approxSize >= MaxFileBytes)
+        {
+            if (!_capNoticeWritten)
+            {
+                _capNoticeWritten = true;
+                WriteEncoded(now, Format(now, LogLevel.Warn, "Log",
+                    $"Protokolldatei hat {MaxFileBytes / (1024 * 1024)} MB erreicht – bis zum Tageswechsel werden nur noch Warnungen und Fehler geschrieben.",
+                    null));
+            }
+            if (level < LogLevel.Warn) return;
+        }
+        WriteEncoded(now, text);
     }
 
-    private unsafe bool TryWriteAll(byte[] bytes)
+    /// <summary>UTF-8 encodes into a pooled buffer (no per-line byte[] allocation) and appends it.</summary>
+    private void WriteEncoded(DateTime now, string text)
+    {
+        byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(Utf8NoBom.GetMaxByteCount(text.Length));
+        try
+        {
+            int count = Utf8NoBom.GetBytes(text, 0, text.Length, buffer, 0);
+            if (TryWriteAll(buffer, count))
+            {
+                _approxSize += count;
+                return;
+            }
+
+            // The handle may have become invalid (file deleted / volume issue) – reopen once and retry.
+            CloseHandle();
+            _nextOpenAttemptUtc = DateTime.MinValue;
+            if (EnsureOpen(now) && TryWriteAll(buffer, count)) _approxSize += count;
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private unsafe bool TryWriteAll(byte[] bytes, int length)
     {
         if (_handle == null || _handle.IsInvalid || _handle.IsClosed) return false;
         fixed (byte* p = bytes)
         {
             int offset = 0;
-            while (offset < bytes.Length)
+            while (offset < length)
             {
-                if (!FileLoggerNative.WriteFile(_handle, p + offset, (uint)(bytes.Length - offset), out uint written, IntPtr.Zero)
+                if (!FileLoggerNative.WriteFile(_handle, p + offset, (uint)(length - offset), out uint written, IntPtr.Zero)
                     || written == 0)
                 {
                     System.Diagnostics.Debug.WriteLine($"FileLogger: WriteFile failed, error {Marshal.GetLastWin32Error()}");
@@ -182,7 +221,13 @@ public sealed class FileLogger : ILog, IDisposable
         _handle = handle;
         _currentDay = day;
         CurrentFilePath = path;
-        if (dayChanged) DeleteOldFiles();
+        try { _approxSize = RandomAccess.GetLength(handle); }
+        catch { _approxSize = 0; }
+        if (dayChanged)
+        {
+            _capNoticeWritten = false;
+            DeleteOldFiles();
+        }
         return true;
     }
 

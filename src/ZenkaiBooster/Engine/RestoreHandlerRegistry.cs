@@ -19,7 +19,7 @@ public static class RestoreHandlerRegistry
     {
         ChangeKinds.PowerScheme, ChangeKinds.PowerSettingValue, ChangeKinds.ServiceStopped, ChangeKinds.ProcessPriority,
         ChangeKinds.ProcessPowerThrottling, ChangeKinds.ThreadPowerThrottling, ChangeKinds.ProcessDefaultCpuSets,
-        ChangeKinds.ProcessClosed, ChangeKinds.RegistryValue, ChangeKinds.AdlxChill
+        ChangeKinds.ProcessClosed, ChangeKinds.RegistryValue, ChangeKinds.AdlxChill, ChangeKinds.ProcessMemoryPriority
     };
 
     public static IReadOnlyList<IRestoreHandler> CreateAll(BoosterConfig cfg)

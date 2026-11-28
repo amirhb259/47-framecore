@@ -173,6 +173,21 @@ begin
   Result := FileExists(ExpandConstant('{app}\{#AppExeName}'));
 end;
 
+// Reboot recovery (App: RebootRecovery): while a boost has pending changes the app registers
+// HKCU\...\RunOnce\47ZenkaiBoosterRecovery = "<exe>" --restore-all --at-logon. "--restore-all" below removes it after a
+// complete restore and re-registers it when entries remain - after the files are gone it would point to a missing exe,
+// so it is always deleted at the end of the uninstall (the journal itself stays for a later reinstall).
+procedure RemoveRebootRecoveryValue;
+begin
+  if RegValueExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\RunOnce', '47ZenkaiBoosterRecovery') then
+  begin
+    if RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\RunOnce', '47ZenkaiBoosterRecovery') then
+      Log('RunOnce-Wert 47ZenkaiBoosterRecovery entfernt.')
+    else
+      Log('RunOnce-Wert 47ZenkaiBoosterRecovery konnte nicht entfernt werden.');
+  end;
+end;
+
 #ifndef NoUninstallRestore
 // A per-user install uninstalls without elevation, but pending journal entries (left behind only when a boost could
 // not be restored, e.g. after a crash) are system changes that need admin rights to revert (services, power plan,
@@ -190,6 +205,8 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   ResultCode: Integer;
 begin
+  if CurUninstallStep = usPostUninstall then
+    RemoveRebootRecoveryValue;
   if (CurUninstallStep = usUninstall) and not IsAdmin and JournalHasPendingEntries then
   begin
     Log('Offene Systemaenderungen gefunden - starte "--restore-all" mit Administratorrechten.');
@@ -199,5 +216,11 @@ begin
     else
       Log(Format('"--restore-all" (elevated) nicht gestartet: %s', [SysErrorMessage(ResultCode)]));
   end;
+end;
+#else
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+    RemoveRebootRecoveryValue;
 end;
 #endif

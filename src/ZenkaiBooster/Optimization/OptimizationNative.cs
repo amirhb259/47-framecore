@@ -81,6 +81,49 @@ internal static class OptimizationNative
         public uint StateMask;
     }
 
+    // ---------------------------------------------------------------- memory priority (SetProcessInformation)
+    public const int ProcessMemoryPriority = 0;           // PROCESS_INFORMATION_CLASS
+    public const uint MEMORY_PRIORITY_VERY_LOW = 1;
+    public const uint MEMORY_PRIORITY_LOW = 2;
+    public const uint MEMORY_PRIORITY_MEDIUM = 3;
+    public const uint MEMORY_PRIORITY_BELOW_NORMAL = 4;
+    public const uint MEMORY_PRIORITY_NORMAL = 5;
+
+    /// <summary>Memory priority a measured background contender is lowered to (from Normal).</summary>
+    public const uint ContenderMemoryPriority = MEMORY_PRIORITY_LOW;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MEMORY_PRIORITY_INFORMATION
+    {
+        public uint MemoryPriority;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct IO_COUNTERS
+    {
+        public ulong ReadOperationCount;
+        public ulong WriteOperationCount;
+        public ulong OtherOperationCount;
+        public ulong ReadTransferCount;
+        public ulong WriteTransferCount;
+        public ulong OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PROCESS_MEMORY_COUNTERS
+    {
+        public uint cb;
+        public uint PageFaultCount;
+        public nuint PeakWorkingSetSize;
+        public nuint WorkingSetSize;
+        public nuint QuotaPeakPagedPoolUsage;
+        public nuint QuotaPagedPoolUsage;
+        public nuint QuotaPeakNonPagedPoolUsage;
+        public nuint QuotaNonPagedPoolUsage;
+        public nuint PagefileUsage;
+        public nuint PeakPagefileUsage;
+    }
+
     // ---------------------------------------------------------------- toolhelp
     public const uint TH32CS_SNAPTHREAD = 0x00000004;
 
@@ -182,6 +225,93 @@ internal static class OptimizationNative
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetProcessInformation(SafeKernelHandle hProcess, int processInformationClass,
         ref PROCESS_POWER_THROTTLING_STATE processInformation, uint processInformationSize);
+
+    [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "SetProcessInformation")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetProcessMemoryPriorityInformation(SafeKernelHandle hProcess, int processInformationClass,
+        ref MEMORY_PRIORITY_INFORMATION processInformation, uint processInformationSize);
+
+    [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "GetProcessInformation")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetProcessMemoryPriorityInformation(SafeKernelHandle hProcess, int processInformationClass,
+        ref MEMORY_PRIORITY_INFORMATION processInformation, uint processInformationSize);
+
+    /// <summary>I/O counters of a process (handle needs PROCESS_QUERY_LIMITED_INFORMATION).</summary>
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetProcessIoCounters(SafeKernelHandle hProcess, out IO_COUNTERS ioCounters);
+
+    /// <summary>psapi GetProcessMemoryInfo (kernel32 K32 export; PROCESS_QUERY_LIMITED_INFORMATION suffices).</summary>
+    [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "K32GetProcessMemoryInfo")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetProcessMemoryInfo(SafeKernelHandle hProcess, out PROCESS_MEMORY_COUNTERS counters, uint cb);
+
+    /// <summary>psapi EnumProcesses (kernel32 K32 export). <paramref name="bytesReturned"/> is in bytes.</summary>
+    [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "K32EnumProcesses")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool EnumProcesses([Out] uint[] processIds, uint cb, out uint bytesReturned);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    /// <summary>Pid owning the current foreground window, 0 if none / not determinable.</summary>
+    public static int GetForegroundProcessId()
+    {
+        try
+        {
+            IntPtr hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero) return 0;
+            return GetWindowThreadProcessId(hwnd, out uint pid) == 0 ? 0 : unchecked((int)pid);
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// Current memory priority (MEMORY_PRIORITY_* 1..5) of a process; false with Win32 error when it cannot be read
+    /// (GetProcessInformation / ProcessMemoryPriority, Windows 8+).
+    /// </summary>
+    public static bool TryGetMemoryPriority(SafeKernelHandle hProcess, out uint priority, out int error)
+    {
+        priority = 0;
+        error = 0;
+        var info = new MEMORY_PRIORITY_INFORMATION();
+        try
+        {
+            if (!GetProcessMemoryPriorityInformation(hProcess, ProcessMemoryPriority, ref info,
+                    (uint)Marshal.SizeOf<MEMORY_PRIORITY_INFORMATION>()))
+            {
+                error = Marshal.GetLastWin32Error();
+                return false;
+            }
+        }
+        catch (EntryPointNotFoundException)
+        {
+            error = ERROR_INVALID_PARAMETER;
+            return false;
+        }
+        priority = info.MemoryPriority;
+        return true;
+    }
+
+    public static bool SetMemoryPriority(SafeKernelHandle hProcess, uint priority)
+    {
+        var info = new MEMORY_PRIORITY_INFORMATION { MemoryPriority = priority };
+        try
+        {
+            return SetProcessMemoryPriorityInformation(hProcess, ProcessMemoryPriority, ref info,
+                (uint)Marshal.SizeOf<MEMORY_PRIORITY_INFORMATION>());
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return false;
+        }
+    }
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
