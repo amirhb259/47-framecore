@@ -1250,6 +1250,7 @@
                                                    Text="{Binding ActiveOptimizationsEmptyText, Mode=OneTime}"
                                                    Visibility="{Binding HasActiveOptimizations, Converter={StaticResource BoolToVisInv}}" />
                                         <ScrollViewer Grid.Row="1" Style="{StaticResource SV.Slim}">
+                                            <StackPanel>
                                             <ItemsControl ItemsSource="{Binding ActiveOptimizations}" Focusable="False" Margin="0,0,4,0">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
@@ -1265,6 +1266,14 @@
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
+                                            <ItemsControl ItemsSource="{Binding PlanNotes}" Focusable="False" Margin="0,4,4,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding}" Style="{StaticResource T.Caption}" TextWrapping="Wrap" Margin="0,0,0,5" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            </StackPanel>
                                         </ScrollViewer>
                                     </Grid>
                                 </Border>
@@ -1329,10 +1338,28 @@
                                         Margin="0,2,13,2" />
                                 <StackPanel Grid.Column="1">
                                     <TextBlock Text="ENGPASS-ANALYSE" Style="{StaticResource T.Label}" />
-                                    <TextBlock Text="{Binding Verdict, Converter={StaticResource BottleneckToTitle}}"
-                                               FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="17" Margin="0,3,0,0"
-                                               Foreground="{Binding Verdict, Converter={StaticResource BottleneckToBrush}}" />
+                                    <TextBlock FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="17" Margin="0,3,0,0"
+                                               Foreground="{Binding Verdict, Converter={StaticResource BottleneckToBrush}}" TextTrimming="CharacterEllipsis">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="{Binding ReportTitle}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ReportTitle}" Value="">
+                                                        <Setter Property="Text" Value="{Binding Verdict, Converter={StaticResource BottleneckToTitle}}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                     <TextBlock Text="{Binding VerdictText}" Style="{StaticResource T.Dim}" FontSize="11.5" Margin="0,3,0,0" />
+                                    <TextBlock Text="{Binding ReportAdvice}" Style="{StaticResource T.Caption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               Visibility="{Binding ReportAdvice, Converter={StaticResource NullToCollapsed}}" />
+                                    <TextBlock Text="{Binding ReportSecondaryText}" Style="{StaticResource T.Caption}" Foreground="{StaticResource B.Warn}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               Visibility="{Binding ReportSecondaryText, Converter={StaticResource NullToCollapsed}}" />
+                                    <TextBlock Text="{Binding StutterText}" Style="{StaticResource T.Caption}" Margin="0,3,0,0"
+                                               Visibility="{Binding StutterText, Converter={StaticResource NullToCollapsed}}" />
+                                    <TextBlock Text="{Binding UnavailableSignalsText}" Style="{StaticResource T.Caption}" TextWrapping="Wrap" Margin="0,3,0,0"
+                                               Visibility="{Binding UnavailableSignalsText, Converter={StaticResource NullToCollapsed}}" />
                                 </StackPanel>
                             </Grid>
                         </Border>

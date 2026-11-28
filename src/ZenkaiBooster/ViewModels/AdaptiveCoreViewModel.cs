@@ -96,6 +96,9 @@ public sealed class AdaptiveCoreViewModel : ObservableObject
     public ObservableCollection<ExperimentItem> Experiments { get; } = new();
     public ObservableCollection<string> ActiveOptimizations { get; } = new();
 
+    /// <summary>Why the engine skipped actions for the current bottleneck (German, from AdaptiveCoreStatus.PlanNotes).</summary>
+    public ObservableCollection<string> PlanNotes { get; } = new();
+
     private bool _hasStatus;
     public bool HasStatus { get => _hasStatus; private set => SetField(ref _hasStatus, value); }
 
@@ -209,6 +212,7 @@ public sealed class AdaptiveCoreViewModel : ObservableObject
         SyncExperiments(experiments);
         SyncStrings(ActiveOptimizations, s.ActiveOptimizations ?? Array.Empty<string>());
         HasActiveOptimizations = ActiveOptimizations.Count > 0;
+        SyncStrings(PlanNotes, s.PlanNotes ?? Array.Empty<string>());
 
         int kept = 0, running = 0, finished = 0;
         foreach (var e in experiments)
@@ -239,6 +243,7 @@ public sealed class AdaptiveCoreViewModel : ObservableObject
         ApplyScheduler(null);
         Experiments.Clear();
         ActiveOptimizations.Clear();
+        PlanNotes.Clear();
         HasExperiments = false;
         HasActiveOptimizations = false;
     }

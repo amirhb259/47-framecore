@@ -1436,6 +1436,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         // ---- verdict
         Verdict = s.Verdict;
         VerdictText = string.IsNullOrWhiteSpace(s.VerdictText) ? "Sammle Messdaten …" : s.VerdictText;
+        ApplyReport(s.Report);
     }
 
     private void ResetMetrics()
@@ -1470,6 +1471,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         GpuFeatureText = "";
         Verdict = Bottleneck.Unknown;
         VerdictText = "Sammle Messdaten …";
+        ApplyReport(null);
     }
 
     // ================================================================== overlay
