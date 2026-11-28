@@ -1,0 +1,21 @@
+<Project>
+  <!--
+    Single source of truth for the product version and shared assembly metadata.
+    CI overrides the version with -p:Version=<tag without "v"> (see .github/workflows/release.yml).
+    The app reads it at runtime via AppInfo.Version (AssemblyInformationalVersion without "+commit").
+  -->
+  <PropertyGroup>
+    <Version>2.0.0</Version>
+    <Company>47 ZENKAI</Company>
+    <Product>47 ZENKAI BOOSTER</Product>
+    <Authors>amirhb259</Authors>
+    <Copyright>Copyright © 2025-2026 amirhb259</Copyright>
+    <RepositoryUrl>https://github.com/amirhb259/47-zenkai-booster</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <NeutralLanguage>de-DE</NeutralLanguage>
+    <Deterministic>true</Deterministic>
+    <!-- Normalised source paths in PDBs for reproducible CI builds (GitHub Actions sets GITHUB_ACTIONS=true). -->
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true' or '$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+    <SatelliteResourceLanguages>de;en</SatelliteResourceLanguages>
+  </PropertyGroup>
+</Project>

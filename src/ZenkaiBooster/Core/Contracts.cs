@@ -1,0 +1,418 @@
+﻿// =====================================================================================
+//  47 ZENKAI BOOSTER – shared contracts.
+//  Every module compiles against the types in this file. Do not change signatures here
+//  without updating all implementers.
+// =====================================================================================
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.IO;
+
+namespace ZenkaiBooster.Core;
+
+// ------------------------------------------------------------------ paths
+public static class AppPaths
+{
+    public static string DataDir { get; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "47ZenkaiBooster");
+    public static string LogDir => Path.Combine(DataDir, "logs");
+    public static string SessionDir => Path.Combine(DataDir, "sessions");
+    public static string JournalPath => Path.Combine(DataDir, "journal.json");
+    public static string ConfigPath => Path.Combine(DataDir, "config.json");
+    public static string GpuPreferenceBackupPath => Path.Combine(DataDir, "gpu_preference_backup.json");
+
+    /// <summary>
+    /// Creates the data folders. Goes through <see cref="DataDirGuard"/> so an elevated process never creates folders
+    /// through a planted junction; a folder chain that fails the check is simply not created (the following guarded file
+    /// operation then refuses as well).
+    /// </summary>
+    public static void EnsureCreated()
+    {
+        DataDirGuard.Pin(DataDir)?.Dispose();
+        DataDirGuard.Pin(LogDir)?.Dispose();
+        DataDirGuard.Pin(SessionDir)?.Dispose();
+    }
+}
+
+// ------------------------------------------------------------------ logging
+public enum LogLevel { Debug, Info, Warn, Error }
+
+public sealed record LogLine(DateTime Time, LogLevel Level, string Source, string Message);
+
+public interface ILog
+{
+    void Write(LogLevel level, string source, string message, Exception? ex = null);
+    event Action<LogLine>? LineWritten;
+}
+
+/// <summary>Static facade. App sets Log.Instance at startup (FileLogger). Never throws.</summary>
+public static class Log
+{
+    public static ILog? Instance { get; set; }
+    public static void Debug(string src, string msg) => Safe(LogLevel.Debug, src, msg, null);
+    public static void Info(string src, string msg) => Safe(LogLevel.Info, src, msg, null);
+    public static void Warn(string src, string msg, Exception? ex = null) => Safe(LogLevel.Warn, src, msg, ex);
+    public static void Error(string src, string msg, Exception? ex = null) => Safe(LogLevel.Error, src, msg, ex);
+
+    private static void Safe(LogLevel l, string s, string m, Exception? e)
+    {
+        try { Instance?.Write(l, s, m, e); } catch { /* logging must never crash the app */ }
+    }
+}
+
+// ------------------------------------------------------------------ change journal (write-ahead)
+/// <summary>Kinds of reversible system changes. Data keys documented per kind.</summary>
+public static class ChangeKinds
+{
+    /// Data: "originalScheme" (GUID string)
+    public const string PowerScheme = "PowerScheme";
+    /// Data: "scheme","subgroup","setting" (GUID strings), "acValue","dcValue" (uint as string)
+    public const string PowerSettingValue = "PowerSettingValue";
+    /// Data: "serviceName"   (service was Running before and was stopped by us; restore = start it)
+    public const string ServiceStopped = "ServiceStopped";
+    /// Data: "pid","startTime" (FILETIME long), "originalPriorityClass" (uint)
+    public const string ProcessPriority = "ProcessPriority";
+    /// Data: "pid","startTime","originalControlMask","originalStateMask" (uint) – PROCESS_POWER_THROTTLING_STATE
+    public const string ProcessPowerThrottling = "ProcessPowerThrottling";
+    /// Data: "pid","startTime"  – we tagged all threads High-QoS; restore = reset every thread's throttling state to system default
+    public const string ThreadPowerThrottling = "ThreadPowerThrottling";
+    /// Data: "pid","startTime","originalCpuSetIds" (comma separated uint, empty = no default CPU sets)
+    public const string ProcessDefaultCpuSets = "ProcessDefaultCpuSets";
+    /// Data: "imagePath","arguments"   (process gracefully closed by us; restore = relaunch un-elevated)
+    public const string ProcessClosed = "ProcessClosed";
+    /// Data: "hive" ("HKCU"/"HKLM"),"keyPath","valueName","existed" ("true"/"false"),"originalValue","valueKind" (RegistryValueKind name)
+    public const string RegistryValue = "RegistryValue";
+    /// Data: "gpuIndex" (int), "wasEnabled" ("true"/"false")   – ADLX global Radeon Chill
+    public const string AdlxChill = "AdlxChill";
+}
+
+public sealed class JournalEntry
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Kind { get; set; } = "";
+    public string Description { get; set; } = "";
+    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+    public Dictionary<string, string> Data { get; set; } = new();
+
+    public string Get(string key, string fallback = "") => Data.TryGetValue(key, out var v) ? v : fallback;
+}
+
+public interface IChangeJournal
+{
+    string FilePath { get; }
+    IReadOnlyList<JournalEntry> Entries { get; }
+    bool HasPendingEntries { get; }
+
+    /// <summary>
+    /// Records a change and flushes the journal to disk atomically BEFORE the caller applies the change
+    /// (write-ahead). If the caller then fails to apply the change it must call Remove(entry.Id).
+    /// Thread-safe.
+    /// </summary>
+    /// <exception cref="JournalWriteException">
+    /// The entry could not be persisted; it is discarded and the caller must NOT apply the change.
+    /// </exception>
+    JournalEntry Record(string kind, string description, IDictionary<string, string> data);
+
+    /// <summary>Removes an entry (after successful restore or failed apply) and flushes. Thread-safe.</summary>
+    void Remove(string entryId);
+
+    /// <summary>Reloads entries from disk (used by the watchdog process).</summary>
+    void Reload();
+}
+
+public interface IRestoreHandler
+{
+    string Kind { get; }
+    /// <summary>
+    /// Reverts one change. Return true when reverted OR no longer applicable (e.g. process gone) – the entry
+    /// is then removed. Return false on a transient failure – the entry is kept for a later retry.
+    /// Must never throw.
+    /// </summary>
+    bool Restore(JournalEntry entry);
+}
+
+public sealed record RestoreReport(int Restored, int Failed, IReadOnlyList<string> Messages);
+
+// ------------------------------------------------------------------ process identity
+/// <summary>pid + creation FILETIME uniquely identifies a process (pids are recycled).</summary>
+public static class ProcessIdentity
+{
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetProcessTimes(IntPtr h, out long creation, out long exit, out long kernel, out long user);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr h);
+
+    /// <summary>Creation time as FILETIME, 0 if the process cannot be queried.</summary>
+    public static long GetStartTime(int pid)
+    {
+        IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (h == IntPtr.Zero) return 0;
+        try { return GetProcessTimes(h, out var c, out _, out _, out _) ? c : 0; }
+        finally { CloseHandle(h); }
+    }
+
+    public static bool IsSameProcess(int pid, long startTime) => startTime != 0 && GetStartTime(pid) == startTime;
+}
+
+// ------------------------------------------------------------------ game
+public sealed record GameProcessInfo(int Pid, string Name, string? ImagePath, long StartTime);
+
+public interface IGameDetector : IDisposable
+{
+    GameProcessInfo? Current { get; }
+    event Action<GameProcessInfo>? GameStarted;
+    event Action<GameProcessInfo>? GameExited;
+    void Start();
+}
+
+// ------------------------------------------------------------------ GPU
+public sealed record GpuAdapter(string Name, long Luid, uint VendorId, uint DeviceId, ulong DedicatedVideoMemoryBytes, bool IsIntegrated);
+
+/// <summary>Windows per-app graphics preference (HKCU\Software\Microsoft\DirectX\UserGpuPreferences).</summary>
+public enum GpuPreference { NotSet = -1, LetWindowsDecide = 0, PowerSaving = 1, HighPerformance = 2 }
+
+public sealed record GpuTelemetry(
+    bool Available,
+    string Source,              // "ADLX", "PDH", "none"
+    string? Name,
+    double? UtilizationPercent,
+    double? ClockMhz,
+    double? MemoryClockMhz,
+    double? TemperatureC,
+    double? HotspotC,
+    double? PowerW,
+    double? VramUsedMb,
+    double? VramTotalMb,
+    bool? ChillEnabled,
+    bool? FrtcEnabled,
+    int? FrtcMaxFps)
+{
+    public static GpuTelemetry None { get; } = new(false, "none", null, null, null, null, null, null, null, null, null, null, null, null);
+}
+
+// ------------------------------------------------------------------ monitoring
+public sealed record FrameStats(
+    double Fps,
+    double AvgFrameTimeMs,
+    double OnePercentLowFps,
+    double PointOnePercentLowFps,
+    double MaxFrameTimeMs,
+    int SampleCount,
+    IReadOnlyList<double> RecentFrameTimesMs);   // newest last, max ~240 entries for graphing
+
+public sealed record CpuTelemetry(
+    double TotalPercent,                 // whole machine 0..100
+    double GameProcessPercent,           // game share of whole machine 0..100
+    double HottestGameThreadPercent,     // busiest game thread as % of ONE logical core 0..100
+    int HottestGameThreadId,
+    double BackgroundPercent,            // Total - Game, clamped >= 0
+    IReadOnlyList<double> PerLogicalProcessorPercent,
+    double? EffectiveClockMhz);          // average processor frequency if available
+
+public enum Bottleneck { Unknown, GpuBound, CpuGameThreadBound, CpuBound, WrongGpu, FrameCapped, BackgroundLoad, Balanced }
+
+public sealed record MetricsSnapshot(
+    DateTime Time,
+    FrameStats? Frames,
+    CpuTelemetry? Cpu,
+    GpuTelemetry? Gpu,
+    Bottleneck Verdict,
+    string VerdictText);
+
+// ------------------------------------------------------------------ configuration
+public sealed class BoosterConfig
+{
+    public List<string> GameProcessNames { get; set; } = new() { "NanosWorld-Win64-Shipping" };
+
+    // power
+    public bool SwitchToHighPerformancePlan { get; set; } = true;
+    public bool ForceMinProcessorState100 { get; set; } = true;
+
+    // CPU
+    public bool SetGameHighQos { get; set; } = true;
+    /// "Normal" | "AboveNormal" | "High"   (Realtime is intentionally not supported)
+    public string GamePriority { get; set; } = "AboveNormal";
+    /// Confine deprioritized background processes to the last N logical processors via CPU Sets.
+    public bool UseCpuSetsForBackground { get; set; } = false;
+    public int BackgroundLogicalProcessorCount { get; set; } = 2;
+
+    // background
+    public bool PauseServices { get; set; } = true;
+    public List<string> ServicesToPause { get; set; } = new() { "wuauserv", "UsoSvc", "BITS", "DoSvc", "WSearch", "DiagTrack" };
+    public bool DeprioritizeBackgroundProcesses { get; set; } = true;
+    public List<string> BackgroundProcessesToDeprioritize { get; set; } = new()
+    {
+        "OneDrive", "msedge", "chrome", "firefox", "opera", "brave", "Teams", "ms-teams",
+        "EpicGamesLauncher", "EADesktop", "Battle.net", "steamwebhelper", "Spotify", "Dropbox", "GoogleDriveFS"
+    };
+    public bool CloseOneDriveDuringSession { get; set; } = false;
+
+    /// Processes that are never touched (anti-cheat, security, core OS). Matched case-insensitively without ".exe".
+    public List<string> NeverTouchProcesses { get; set; } = new()
+    {
+        "System", "Idle", "Registry", "smss", "csrss", "wininit", "winlogon", "services", "lsass", "lsaiso", "svchost",
+        "dwm", "fontdrvhost", "audiodg", "explorer", "sihost", "ctfmon", "conhost", "MsMpEng", "NisSrv",
+        "SecurityHealthService", "SecurityHealthSystray", "MpDefenderCoreService", "smartscreen",
+        "EasyAntiCheat", "EasyAntiCheat_EOS", "BEService", "BEDaisy", "vgc", "vgtray", "FACEIT", "faceitservice",
+        "NanosWorld", "NanosWorldCrashHelper", "NanosWorldWebUIHelper", "crashpad_handler",
+        "steam", "Discord", "47ZenkaiBooster", "amdow", "AMDRSServ", "RadeonSoftware", "atieclxx", "atiesrxx"
+    };
+
+    // GPU
+    public bool DisableRadeonChill { get; set; } = true;
+
+    // monitoring
+    public bool EnableOverlay { get; set; } = true;
+    public bool EnableCsvLog { get; set; } = true;
+    public bool EnableAdaptive { get; set; } = true;
+    public int MonitorIntervalMs { get; set; } = 1000;
+
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.Never
+    };
+
+    /// <summary>Loads %LOCALAPPDATA%\47ZenkaiBooster\config.json, creating it with defaults on first run.</summary>
+    public static BoosterConfig LoadOrCreate()
+    {
+        try
+        {
+            AppPaths.EnsureCreated();
+            if (File.Exists(AppPaths.ConfigPath))
+            {
+                var cfg = JsonSerializer.Deserialize<BoosterConfig>(File.ReadAllText(AppPaths.ConfigPath), JsonOpts);
+                if (cfg != null) return cfg.Sanitize();
+            }
+            var def = new BoosterConfig();
+            def.Save();
+            return def;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Config", "config.json unreadable – using defaults", ex);
+            return new BoosterConfig();
+        }
+    }
+
+    public void Save()
+    {
+        try
+        {
+            // Elevated callers write into the user-writable data dir: pin the folder chain (no junctions) for the whole
+            // write + rename, write the temp file through the guard (no reparse point / hard link), then replace atomically.
+            using var pin = DataDirGuard.Pin(AppPaths.DataDir)
+                ?? throw new IOException("Datenordner hat die Sicherheitsprüfung nicht bestanden.");
+            var tmp = AppPaths.ConfigPath + ".tmp";
+            using (var fs = DataDirGuard.OpenWrite(pin, tmp, FileMode.Create, FileShare.None, writeThrough: true))
+            using (var w = new StreamWriter(fs, new System.Text.UTF8Encoding(false)))
+                w.Write(JsonSerializer.Serialize(this, JsonOpts));
+            File.Move(tmp, AppPaths.ConfigPath, true);
+        }
+        catch (Exception ex) { Log.Warn("Config", "config.json could not be saved", ex); }
+    }
+
+    private BoosterConfig Sanitize()
+    {
+        if (GamePriority is not ("Normal" or "AboveNormal" or "High")) GamePriority = "AboveNormal";
+        BackgroundLogicalProcessorCount = Math.Clamp(BackgroundLogicalProcessorCount, 1, 4);
+        MonitorIntervalMs = Math.Clamp(MonitorIntervalMs, 250, 5000);
+        GameProcessNames ??= new() { "NanosWorld-Win64-Shipping" };
+        ServicesToPause ??= new();
+        BackgroundProcessesToDeprioritize ??= new();
+        NeverTouchProcesses ??= new();
+        return this;
+    }
+
+    public bool IsNeverTouch(string processName) =>
+        NeverTouchProcesses.Any(n => string.Equals(n, StripExe(processName), StringComparison.OrdinalIgnoreCase))
+        || GameProcessNames.Any(n => string.Equals(n, StripExe(processName), StringComparison.OrdinalIgnoreCase));
+
+    public static string StripExe(string name) =>
+        name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+}
+
+// ------------------------------------------------------------------ preflight diagnostics
+public enum FindingSeverity { Ok, Info, Warning, Critical }
+
+public sealed record DiagnosticFinding(string Id, FindingSeverity Severity, string Title, string Detail, string? FixActionId);
+
+// ------------------------------------------------------------------ app info (v2)
+public static class AppInfo
+{
+    public const string ProductName = "47 ZENKAI BOOSTER";
+    public const string GitHubOwner = "amirhb259";
+    public const string GitHubRepo = "47-zenkai-booster";
+
+    /// <summary>SemVer from AssemblyInformationalVersion (without "+commit" build metadata), e.g. "2.0.0".</summary>
+    public static string Version { get; } = ReadVersion();
+
+    /// <summary>"v2.0.0"</summary>
+    public static string DisplayVersion => "v" + Version;
+
+    private static string ReadVersion()
+    {
+        var asm = typeof(AppInfo).Assembly;
+        var info = asm.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(info))
+        {
+            int plus = info.IndexOf('+');
+            return plus > 0 ? info[..plus] : info;
+        }
+        var v = asm.GetName().Version;
+        return v is null ? "0.0.0" : $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
+    }
+}
+
+// ------------------------------------------------------------------ Adaptive Core Engine (v2)
+/// <summary>A process that takes CPU time away from the game's hot threads (measured via kernel context switches).</summary>
+public sealed record ContentionSample(string ProcessName, int Pid, double StolenMsPerSec, double SharePercent);
+
+/// <summary>DPC/ISR load attributed to a kernel module (driver).</summary>
+public sealed record DriverLatency(string Module, double DpcMsPerSec, double IsrMsPerSec, double MaxDpcUs, double MaxIsrUs);
+
+/// <summary>One scheduler analysis window (kernel ETW: CSwitch, ReadyThread, DPC, ISR).</summary>
+public sealed record SchedulerStats(
+    DateTime TimeUtc,
+    double WindowSeconds,
+    bool Available,
+    string? Error,
+    double GameContextSwitchesPerSec,
+    double GameInvoluntaryPreemptionsPerSec,     // game thread switched out while still runnable, replaced by a thread of another process
+    double ReadyLatencyP50Us,                    // game threads: ReadyThread → switched in
+    double ReadyLatencyP99Us,
+    double DpcIsrPercentTotal,                   // all CPUs, % of total CPU time
+    double DpcIsrPercentMaxCpu,                  // worst single logical CPU
+    IReadOnlyList<ContentionSample> TopContenders,
+    IReadOnlyList<DriverLatency> TopDrivers);
+
+public enum ExperimentOutcome { Running, Kept, Reverted, Inconclusive, Failed, Skipped }
+
+public sealed record ExperimentRecord(
+    string Id,
+    string Name,                // German, short
+    string Description,         // German
+    DateTime StartedUtc,
+    ExperimentOutcome Outcome,
+    double? BaselineFps,
+    double? TrialFps,
+    double? BaselineLow1Fps,
+    double? TrialLow1Fps,
+    double? DeltaPercent,       // primary metric change, positive = better
+    string Verdict);            // German explanation
+
+public sealed record AdaptiveCoreStatus(
+    string Phase,                                   // German, e.g. "Messe Basislinie (12/15 s)"
+    SchedulerStats? Scheduler,
+    IReadOnlyList<ExperimentRecord> Experiments,
+    IReadOnlyList<string> ActiveOptimizations);     // German, currently kept changes

@@ -1,0 +1,160 @@
+#if DEBUG
+using System.Windows.Threading;
+using ZenkaiBooster.Core;
+
+namespace ZenkaiBooster.ViewModels;
+
+/// <summary>
+/// DEBUG-only design preview (environment variable <c>ZB_UI_PREVIEW</c>, see MainWindow.Preview.cs). Fills the view model
+/// with representative sample data so the Ready / Boosting / Adaptive Core layouts can be reviewed without the game.
+/// Every system action (preflight, fixes, boost) is blocked while the preview is active. Not compiled in Release builds.
+/// </summary>
+public sealed partial class MainViewModel
+{
+    private DispatcherTimer? _previewTimer;
+    private readonly Random _previewRng = new(47);
+    private int _previewTick;
+
+    internal void ApplyDesignPreview(bool ready, bool boost)
+    {
+        if (!ready && !boost) return;
+        _isDesignPreview = true;
+        var fake = new GameProcessInfo(4711, "NanosWorld-Win64-Shipping",
+            @"C:\Program Files (x86)\Steam\steamapps\common\nanos world\NanosWorld\Binaries\Win64\NanosWorld-Win64-Shipping.exe", 0);
+        SetGame(fake);
+        AddLog("Design-Vorschau aktiv – Beispieldaten, keine Systemänderungen.");
+
+        if (!boost)
+        {
+            State = AppState.Ready;
+            Findings.Clear();
+            Findings.Add(new DiagnosticFinding("gpu-pref", FindingSeverity.Warning, "GPU-Zuweisung nicht festgelegt",
+                "Windows entscheidet selbst, welche Grafikkarte nanos world nutzt. Empfohlen: „Hohe Leistung“.", "gpu-pref"));
+            Findings.Add(new DiagnosticFinding("chill", FindingSeverity.Info, "Radeon Chill ist aktiv",
+                "Chill begrenzt die Bildrate dynamisch – wird während des Boosts deaktiviert.", null));
+            Findings.Add(new DiagnosticFinding("adapter", FindingSeverity.Ok, "AMD Radeon RX 9070 XT",
+                "nanos world rendert auf der dedizierten Grafikkarte (16 GB VRAM).", null));
+            FindingsSummary = "1 Warnung(en)";
+            StatusText = "Bereit für den Boost.";
+            LastRestoreText = "7 Änderung(en) vollständig zurückgesetzt.";
+            return;
+        }
+
+        ResetMetrics();
+        _boostStartedUtc = DateTime.UtcNow - TimeSpan.FromMinutes(12.4);
+        GameAdapterText = "AMD Radeon RX 9070 XT";
+        State = AppState.Boosting;
+        StatusText = "Boost aktiv – die Adaptive Core Engine misst und optimiert nanos world.";
+        AddLog("Radeon Chill deaktiviert.");
+        AddLog("Dienste pausiert: wuauserv, BITS, DoSvc.");
+        AddLog("Adaptive Core: Energieplan „Höchstleistung“ behalten (+3,8 % FPS).");
+        _uiTimer.Start();
+
+        _previewTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher) { Interval = TimeSpan.FromMilliseconds(250) };
+        _previewTimer.Tick += (_, _) =>
+        {
+            if (IsShutdown)
+            {
+                _previewTimer?.Stop();
+                return;
+            }
+            OnMetricsUpdated(PreviewSnapshot());
+            if (_previewTick++ % 4 == 0) OnAdaptiveStatusUpdated(PreviewAdaptive());
+        };
+        _previewTimer.Start();
+        OnMetricsUpdated(PreviewSnapshot());
+        OnAdaptiveStatusUpdated(PreviewAdaptive());
+    }
+
+    internal void ApplyDesignPreviewState(string mode)
+    {
+        _isDesignPreview = true;
+        if (mode == "restoring")
+        {
+            State = AppState.Restoring;
+            StatusText = "Alle Änderungen werden wiederhergestellt …";
+            AddLog("Energieplan wiederhergestellt: Ausbalanciert.");
+            AddLog("Dienst „wuauserv“ wieder gestartet.");
+            AddLog(StatusText);
+        }
+        else if (mode == "error")
+        {
+            ShowError("Der Boost konnte nicht gestartet werden. Details stehen im Aktionsprotokoll und im Log-Ordner.");
+        }
+    }
+
+    internal void ShowPreviewToast(bool error)
+    {
+        if (error) NotifyUpdateFailed("Installer-Prüfsumme stimmt nicht mit dem signierten Manifest überein");
+        else NotifyUpdated("1.0.0");
+    }
+
+    private MetricsSnapshot PreviewSnapshot()
+    {
+        var frames = new double[240];
+        for (int i = 0; i < frames.Length; i++)
+        {
+            double ft = 6.4 + _previewRng.NextDouble() * 1.1;
+            if (_previewRng.NextDouble() < 0.012) ft *= 2.6;
+            frames[i] = ft;
+        }
+        var sorted = frames.OrderBy(x => x).ToArray();
+        double avg = frames.Average();
+        double low1 = 1000.0 / sorted[(int)(sorted.Length * 0.99) - 1];
+        double low01 = 1000.0 / sorted[^1];
+
+        var cores = new double[16];
+        for (int i = 0; i < cores.Length; i++)
+            cores[i] = i == 2 ? 92 + _previewRng.NextDouble() * 6 : 18 + _previewRng.NextDouble() * (i < 8 ? 50 : 22);
+
+        return new MetricsSnapshot(DateTime.Now,
+            new FrameStats(1000.0 / avg, avg, low1, low01, sorted[^1], 712, frames),
+            new CpuTelemetry(41 + _previewRng.NextDouble() * 4, 33 + _previewRng.NextDouble() * 3, 94 + _previewRng.NextDouble() * 4, 13512,
+                8.2, cores, 5050 - _previewRng.NextDouble() * 60),
+            new GpuTelemetry(true, "ADLX", "AMD Radeon RX 9070 XT", 96 + _previewRng.NextDouble() * 3, 2970, 2518, 62, 78, 287,
+                9830, 16304, false, false, null),
+            Bottleneck.GpuBound,
+            "Die Grafikkarte ist voll ausgelastet – das ist das optimale Ziel. Mehr FPS nur über Grafikeinstellungen.");
+    }
+
+    private AdaptiveCoreStatus PreviewAdaptive()
+    {
+        var now = DateTime.UtcNow;
+        var scheduler = new SchedulerStats(now, 3, true, null,
+            6120 + _previewRng.Next(0, 300), 84 + _previewRng.Next(0, 12), 11 + _previewRng.NextDouble() * 3, 162 + _previewRng.Next(0, 40),
+            0.42 + _previewRng.NextDouble() * 0.08, 2.9 + _previewRng.NextDouble() * 0.4,
+            new[]
+            {
+                new ContentionSample("msedge.exe", 18244, 21.4, 2.1),
+                new ContentionSample("steamwebhelper.exe", 9120, 12.8, 1.3),
+                new ContentionSample("Discord.exe", 7716, 6.1, 0.6),
+                new ContentionSample("SearchIndexer.exe", 5208, 3.3, 0.3)
+            },
+            new[]
+            {
+                new DriverLatency("amdkmdag.sys", 2.84, 0.62, 188, 41),
+                new DriverLatency("ndis.sys", 0.91, 0.12, 96, 22),
+                new DriverLatency("storport.sys", 0.44, 0.31, 61, 18),
+                new DriverLatency("USBXHCI.SYS", 0.21, 0.19, 38, 12)
+            });
+
+        var experiments = new[]
+        {
+            new ExperimentRecord("e1", "Energieplan Höchstleistung", "Höchstleistung + 100 % Prozessorzustand (Netzbetrieb)",
+                now.AddMinutes(-11), ExperimentOutcome.Kept, 141.2, 146.6, 102.4, 108.1, 3.8,
+                "Behalten: +3,8 % FPS, 1 % Low +5,6 %; Kontrolle fiel auf die Basislinie zurück."),
+            new ExperimentRecord("e2", "Spielpriorität „Höher als normal“", "Prozesspriorität des Spiels",
+                now.AddMinutes(-9), ExperimentOutcome.Inconclusive, 146.1, 146.9, 107.6, 107.2, 0.5,
+                "Ohne Befund: Unterschied innerhalb der Messstreuung – zurückgesetzt."),
+            new ExperimentRecord("e3", "High-QoS für nanos world", "Ausnahme von der Energiedrosselung für Spiel und Threads",
+                now.AddMinutes(-6), ExperimentOutcome.Reverted, 146.4, 145.1, 108.0, 106.3, -0.9,
+                "Zurückgesetzt: kein messbarer Vorteil."),
+            new ExperimentRecord("e4", "EcoQoS für Hintergrundlast", "msedge, steamwebhelper → EcoQoS + niedrigere Priorität",
+                now.AddSeconds(-40), ExperimentOutcome.Running, 146.3, null, 107.9, null, null, "Messung läuft (9/15 s)")
+        };
+
+        return new AdaptiveCoreStatus("Experiment 4: EcoQoS für Hintergrundlast – Messung 9/15 s", scheduler, experiments,
+            new[] { "Energieplan „Höchstleistung“ (100 % Prozessorzustand, Netzbetrieb)" });
+    }
+}
+#endif

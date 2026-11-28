@@ -1,0 +1,1842 @@
+﻿<Window x:Class="ZenkaiBooster.UI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:ZenkaiBooster.UI"
+        Title="47 ZENKAI BOOSTER"
+        Width="1200" Height="780" MinWidth="1040" MinHeight="660"
+        WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
+        Background="{StaticResource B.Bg}" Foreground="{StaticResource B.Text}"
+        FontFamily="{StaticResource F.UI}" FontSize="13"
+        Language="de-DE"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="52" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0"
+                      UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <Window.InputBindings>
+        <KeyBinding Key="O" Modifiers="Control" Command="{Binding ToggleOverlayCommand}" />
+        <KeyBinding Key="Escape" Command="{Binding Update.CloseOverlayCommand}" />
+    </Window.InputBindings>
+
+    <Window.Resources>
+        <SineEase x:Key="Ease" EasingMode="EaseInOut" />
+
+        <!-- Subtrees that change only with their data (≤ 4 Hz) are cached as bitmaps: the ambient background repaints the
+             whole window ~11×/s, and with a cache those frames only re-blit the content instead of re-rendering every
+             text run, tile and bar. -->
+        <BitmapCache x:Key="ContentCache" RenderAtScale="1" SnapsToDevicePixels="True" EnableClearType="False" />
+
+        <!-- Every continuous storyboard is started/paused from code-behind (MainWindow.UpdateAnimations): they only run
+             while the window is visible and – while a game runs – active. -->
+
+        <!-- Searching: radar sweep + expanding pings + soft text pulse. -->
+        <Storyboard x:Key="SearchStoryboard" Timeline.DesiredFrameRate="24">
+            <DoubleAnimation Storyboard.TargetName="RadarSweep" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                             From="0" To="360" Duration="0:0:4" RepeatBehavior="Forever" />
+            <DoubleAnimation Storyboard.TargetName="RadarPing1" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
+                             From="0.15" To="1" Duration="0:0:2.8" RepeatBehavior="Forever" />
+            <DoubleAnimation Storyboard.TargetName="RadarPing1" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
+                             From="0.15" To="1" Duration="0:0:2.8" RepeatBehavior="Forever" />
+            <DoubleAnimation Storyboard.TargetName="RadarPing1" Storyboard.TargetProperty="Opacity"
+                             From="0.85" To="0" Duration="0:0:2.8" RepeatBehavior="Forever" />
+            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="RadarPing2" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
+                                           Duration="0:0:2.8" RepeatBehavior="Forever">
+                <LinearDoubleKeyFrame KeyTime="0:0:0" Value="0.575" />
+                <LinearDoubleKeyFrame KeyTime="0:0:1.4" Value="1" />
+                <DiscreteDoubleKeyFrame KeyTime="0:0:1.4001" Value="0.15" />
+                <LinearDoubleKeyFrame KeyTime="0:0:2.8" Value="0.575" />
+            </DoubleAnimationUsingKeyFrames>
+            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="RadarPing2" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
+                                           Duration="0:0:2.8" RepeatBehavior="Forever">
+                <LinearDoubleKeyFrame KeyTime="0:0:0" Value="0.575" />
+                <LinearDoubleKeyFrame KeyTime="0:0:1.4" Value="1" />
+                <DiscreteDoubleKeyFrame KeyTime="0:0:1.4001" Value="0.15" />
+                <LinearDoubleKeyFrame KeyTime="0:0:2.8" Value="0.575" />
+            </DoubleAnimationUsingKeyFrames>
+            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="RadarPing2" Storyboard.TargetProperty="Opacity"
+                                           Duration="0:0:2.8" RepeatBehavior="Forever">
+                <LinearDoubleKeyFrame KeyTime="0:0:0" Value="0.42" />
+                <LinearDoubleKeyFrame KeyTime="0:0:1.4" Value="0" />
+                <DiscreteDoubleKeyFrame KeyTime="0:0:1.4001" Value="0.85" />
+                <LinearDoubleKeyFrame KeyTime="0:0:2.8" Value="0.42" />
+            </DoubleAnimationUsingKeyFrames>
+            <DoubleAnimation Storyboard.TargetName="SearchText" Storyboard.TargetProperty="Opacity"
+                             From="0.55" To="1" Duration="0:0:1.4" AutoReverse="True" RepeatBehavior="Forever" EasingFunction="{StaticResource Ease}" />
+        </Storyboard>
+
+        <!-- Ready: rotating rings + breathing halo around the START button (strokes only – no animated gradient fills). -->
+        <Storyboard x:Key="StartStoryboard" Timeline.DesiredFrameRate="24">
+            <DoubleAnimation Storyboard.TargetName="StartRing" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                             From="0" To="360" Duration="0:0:6" RepeatBehavior="Forever" />
+            <DoubleAnimation Storyboard.TargetName="StartRing2" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                             From="360" To="0" Duration="0:0:16" RepeatBehavior="Forever" />
+            <DoubleAnimation Storyboard.TargetName="StartPulse" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
+                             From="0.80" To="1.0" Duration="0:0:2.4" RepeatBehavior="Forever">
+                <DoubleAnimation.EasingFunction>
+                    <CubicEase EasingMode="EaseOut" />
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+            <DoubleAnimation Storyboard.TargetName="StartPulse" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
+                             From="0.80" To="1.0" Duration="0:0:2.4" RepeatBehavior="Forever">
+                <DoubleAnimation.EasingFunction>
+                    <CubicEase EasingMode="EaseOut" />
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+            <DoubleAnimation Storyboard.TargetName="StartPulse" Storyboard.TargetProperty="Opacity"
+                             From="0.7" To="0" Duration="0:0:2.4" RepeatBehavior="Forever" />
+        </Storyboard>
+
+
+        <!-- Restoring: spinner. -->
+        <Storyboard x:Key="SpinStoryboard" Timeline.DesiredFrameRate="30">
+            <DoubleAnimation Storyboard.TargetName="RestoreSpinner" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                             From="0" To="360" Duration="0:0:1.2" RepeatBehavior="Forever" />
+        </Storyboard>
+
+        <!-- Update icon: spins while the updater is busy (the red "available" dot pulses on the ambient clock, see code-behind). -->
+        <Storyboard x:Key="UpdateSpinStoryboard" Timeline.DesiredFrameRate="30">
+            <DoubleAnimation Storyboard.TargetName="UpdateIcon" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                             From="0" To="360" Duration="0:0:1.1" RepeatBehavior="Forever" />
+        </Storyboard>
+
+
+        <!-- small reusable pieces -->
+        <Style x:Key="StatValue" TargetType="TextBlock" BasedOn="{StaticResource T.Num}">
+            <Setter Property="FontSize" Value="24" />
+        </Style>
+        <Style x:Key="StatUnit" TargetType="TextBlock" BasedOn="{StaticResource T.Unit}">
+            <Setter Property="Margin" Value="4,0,0,3" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style x:Key="SectionLabel" TargetType="TextBlock" BasedOn="{StaticResource T.Label}">
+            <Setter Property="Foreground" Value="{StaticResource B.TextDim}" />
+        </Style>
+        <Style x:Key="Bar" TargetType="Border">
+            <Setter Property="CornerRadius" Value="2" />
+            <Setter Property="RenderTransformOrigin" Value="0,0.5" />
+        </Style>
+
+        <!-- one step of the update overlay -->
+        <DataTemplate x:Key="UpdateStepTemplate">
+            <StackPanel HorizontalAlignment="Center">
+                <Grid Width="26" Height="26" HorizontalAlignment="Center">
+                    <Ellipse x:Name="Pulse" Stroke="{StaticResource B.RedHot}" StrokeThickness="1.5" Opacity="0" RenderTransformOrigin="0.5,0.5"
+                             SnapsToDevicePixels="False">
+                        <Ellipse.RenderTransform>
+                            <ScaleTransform ScaleX="1" ScaleY="1" />
+                        </Ellipse.RenderTransform>
+                    </Ellipse>
+                    <Ellipse x:Name="Circle" Fill="{StaticResource B.Surface}" Stroke="#3DFFFFFF" StrokeThickness="1.5" />
+                    <Ellipse x:Name="Dot" Width="6" Height="6" Fill="#4DFFFFFF" />
+                    <Path x:Name="Check" Data="M 8,13.5 L 11.5,17 L 18,9.5" Stroke="{StaticResource B.Bg}" StrokeThickness="2"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed" />
+                    <Path x:Name="Cross" Data="M 9.5,9.5 L 16.5,16.5 M 16.5,9.5 L 9.5,16.5" Stroke="White" StrokeThickness="2"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed" />
+                </Grid>
+                <TextBlock x:Name="Title" Text="{Binding Title}" Style="{StaticResource T.Caption}" HorizontalAlignment="Center"
+                           Margin="0,7,0,0" />
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Status}" Value="active">
+                    <Setter TargetName="Circle" Property="Stroke" Value="{StaticResource B.RedHot}" />
+                    <Setter TargetName="Circle" Property="Fill" Value="#FF2A0B0D" />
+                    <Setter TargetName="Dot" Property="Fill" Value="{StaticResource B.RedHot}" />
+                    <Setter TargetName="Dot" Property="Width" Value="8" />
+                    <Setter TargetName="Dot" Property="Height" Value="8" />
+                    <Setter TargetName="Title" Property="Foreground" Value="{StaticResource B.Text}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="done">
+                    <Setter TargetName="Circle" Property="Fill" Value="{StaticResource B.Ok}" />
+                    <Setter TargetName="Circle" Property="Stroke" Value="{StaticResource B.Ok}" />
+                    <Setter TargetName="Dot" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Title" Property="Foreground" Value="{StaticResource B.TextDim}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="failed">
+                    <Setter TargetName="Circle" Property="Fill" Value="{StaticResource B.Red}" />
+                    <Setter TargetName="Circle" Property="Stroke" Value="{StaticResource B.RedHot}" />
+                    <Setter TargetName="Dot" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="Cross" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Title" Property="Foreground" Value="{StaticResource B.RedHot}" />
+                </DataTrigger>
+                <!-- pulse only while the step is running AND the window may animate (ui:Motion.Enabled) -->
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding Status}" Value="active" />
+                        <Condition Binding="{Binding (ui:Motion.Enabled), RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <MultiDataTrigger.EnterActions>
+                        <BeginStoryboard x:Name="StepPulse">
+                            <Storyboard Timeline.DesiredFrameRate="24">
+                                <DoubleAnimation Storyboard.TargetName="Pulse" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
+                                                 From="1" To="1.7" Duration="0:0:1.4" RepeatBehavior="Forever" />
+                                <DoubleAnimation Storyboard.TargetName="Pulse" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
+                                                 From="1" To="1.7" Duration="0:0:1.4" RepeatBehavior="Forever" />
+                                <DoubleAnimation Storyboard.TargetName="Pulse" Storyboard.TargetProperty="Opacity"
+                                                 From="0.8" To="0" Duration="0:0:1.4" RepeatBehavior="Forever" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </MultiDataTrigger.EnterActions>
+                    <MultiDataTrigger.ExitActions>
+                        <StopStoryboard BeginStoryboardName="StepPulse" />
+                    </MultiDataTrigger.ExitActions>
+                </MultiDataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- last-restore chip: green check only for a complete restore, warning triangle while changes are still open -->
+        <Style x:Key="LastRestoreIcon" TargetType="Path">
+            <Setter Property="Data" Value="M 0,5 L 4,9 L 11,1" />
+            <Setter Property="Stroke" Value="{StaticResource B.Ok}" />
+            <Setter Property="StrokeThickness" Value="1.6" />
+            <Setter Property="StrokeStartLineCap" Value="Round" />
+            <Setter Property="StrokeEndLineCap" Value="Round" />
+            <Setter Property="StrokeLineJoin" Value="Round" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding LastRestoreFailed}" Value="True">
+                    <Setter Property="Data" Value="M 5.5,0.8 L 10.8,10.2 L 0.2,10.2 Z M 5.5,4.2 L 5.5,6.7 M 5.5,8.5 L 5.5,8.6" />
+                    <Setter Property="Stroke" Value="{StaticResource B.Warn}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="LastRestoreText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{StaticResource B.TextDim}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding LastRestoreFailed}" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource B.Warn}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <Grid x:Name="RootGrid">
+        <!-- ====================================================== ambient background -->
+        <!-- Animated layers must not pixel-snap: with the window-wide SnapsToDevicePixels/UseLayoutRounding, WPF's dirty
+             rects for continuously moving content left unrepainted seams. -->
+        <Grid x:Name="BackgroundLayer" IsHitTestVisible="False" SnapsToDevicePixels="False" UseLayoutRounding="False">
+            <ui:AuroraBackground x:Name="Aurora" />
+            <ui:ParticleField x:Name="Particles" ParticleCount="28" />
+        </Grid>
+
+        <!-- ====================================================== chrome + content -->
+        <Grid x:Name="ChromeGrid">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="52" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="36" />
+            </Grid.RowDefinitions>
+
+            <!-- ====== title bar -->
+            <Grid x:Name="TitleBar" Grid.Row="0" Margin="20,0,10,0" CacheMode="{StaticResource ContentCache}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- emblem -->
+                    <Grid Width="30" Height="30">
+                        <Border Width="21" Height="21" CornerRadius="5" BorderThickness="1.6" BorderBrush="{StaticResource B.AccentDiag}"
+                                Background="#26E10600" RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <RotateTransform Angle="45" />
+                            </Border.RenderTransform>
+                        </Border>
+                        <TextBlock Text="47" FontFamily="{StaticResource F.Number}" FontSize="11" Foreground="{StaticResource B.Text}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                    <TextBlock FontFamily="{StaticResource F.Number}" FontSize="18" VerticalAlignment="Center" Margin="11,0,0,0">
+                        <Run Text="47 " Foreground="{StaticResource B.TextDim}" /><Run Text="ZENKAI" Foreground="{StaticResource B.RedHot}" /><Run Text=" BOOSTER" Foreground="{StaticResource B.Text}" />
+                    </TextBlock>
+                    <Border Width="1" Height="16" Background="#24FFFFFF" Margin="14,1,0,0" />
+                    <TextBlock Text="für nanos world" Style="{StaticResource T.Caption}" VerticalAlignment="Center" Margin="14,2,0,0" />
+                </StackPanel>
+
+                <!-- state chip -->
+                <Border Grid.Column="1" Style="{StaticResource Chip}" Margin="18,0,0,0">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,7,0">
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Setter Property="Fill" Value="{StaticResource B.TextMute}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsReady}" Value="True">
+                                            <Setter Property="Fill" Value="{StaticResource B.Ok}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsBoosting}" Value="True">
+                                            <Setter Property="Fill" Value="{StaticResource B.RedHot}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsRestoring}" Value="True">
+                                            <Setter Property="Fill" Value="{StaticResource B.Warn}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsError}" Value="True">
+                                            <Setter Property="Fill" Value="{StaticResource B.Danger}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+                        <TextBlock Text="{Binding StateTitle}" FontFamily="{StaticResource F.Number}" FontSize="11"
+                                   Foreground="{StaticResource B.TextDim}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+
+                <!-- elevation chip -->
+                <Border Grid.Column="3" Style="{StaticResource Chip}" Margin="0,0,8,0" ToolTip="{Binding ElevationHint}"
+                        WindowChrome.IsHitTestVisibleInChrome="True">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Data="M 5,0 L 10,2 L 10,6 C 10,9 7.5,11 5,12 C 2.5,11 0,9 0,6 L 0,2 Z" VerticalAlignment="Center"
+                              Margin="0,0,7,0">
+                            <Path.Style>
+                                <Style TargetType="Path">
+                                    <Setter Property="Fill" Value="{StaticResource B.TextMute}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsElevated}" Value="True">
+                                            <Setter Property="Fill" Value="{StaticResource B.Red}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Path.Style>
+                        </Path>
+                        <TextBlock Text="{Binding ElevationText}" FontFamily="{StaticResource F.Number}" FontSize="11"
+                                   Foreground="{StaticResource B.TextDim}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+
+                <!-- animated update indicator (DataContext = UpdateViewModel) -->
+                <Button x:Name="UpdateButton" Grid.Column="4" DataContext="{Binding Update}" Style="{StaticResource Btn.TitleIcon}"
+                        Command="{Binding OpenOverlayCommand}" Margin="0,0,4,0" AutomationProperties.Name="Updates">
+                    <Button.ToolTip>
+                        <StackPanel>
+                            <TextBlock Text="Updates" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding StatusText}" Foreground="{StaticResource B.TextDim}" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Button.ToolTip>
+                    <StackPanel Orientation="Horizontal" Margin="10,0">
+                        <Grid Width="18" Height="18" VerticalAlignment="Center" SnapsToDevicePixels="False" UseLayoutRounding="False">
+                            <Path x:Name="UpdateIcon" Width="16" Height="16" StrokeThickness="1.5"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  Data="M 13.17,6.12 A 5.5,5.5 0 0 0 2.83,6.12 M 1.81,3.30 L 2.83,6.12 L 5.41,4.62 M 2.83,9.88 A 5.5,5.5 0 0 0 13.17,9.88 M 14.19,12.70 L 13.17,9.88 L 10.59,11.38"
+                                  RenderTransformOrigin="0.5,0.5">
+                                <Path.RenderTransform>
+                                    <RotateTransform Angle="0" />
+                                </Path.RenderTransform>
+                            </Path>
+                            <Grid Width="8" Height="8" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,-3,0"
+                                  Visibility="{Binding IsUpdateAvailable, Converter={StaticResource BoolToVis}}">
+                                <Ellipse x:Name="UpdateDotPulse" Stroke="{StaticResource B.RedHot}" StrokeThickness="1" Opacity="0"
+                                         RenderTransformOrigin="0.5,0.5">
+                                    <Ellipse.RenderTransform>
+                                        <ScaleTransform x:Name="UpdateDotScale" ScaleX="1" ScaleY="1" />
+                                    </Ellipse.RenderTransform>
+                                </Ellipse>
+                                <Ellipse Fill="{StaticResource B.RedHot}" Stroke="{StaticResource B.Bg}" StrokeThickness="1.2" />
+                            </Grid>
+                        </Grid>
+                        <TextBlock Text="{Binding AvailableVersion, Converter={StaticResource VersionLabel}}" FontFamily="{StaticResource F.Number}"
+                                   FontSize="11" Foreground="{StaticResource B.RedHot}" VerticalAlignment="Center" Margin="8,1,0,0"
+                                   Visibility="{Binding IsUpdateAvailable, Converter={StaticResource BoolToVis}}" />
+                    </StackPanel>
+                </Button>
+
+                <Button x:Name="MinimizeButton" Grid.Column="5" Style="{StaticResource Btn.Chrome}" Click="MinimizeButton_Click"
+                        ToolTip="Minimieren">
+                    <Rectangle Width="11" Height="1.2" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+                <Button x:Name="CloseButton" Grid.Column="6" Style="{StaticResource Btn.ChromeClose}" Click="CloseButton_Click"
+                        ToolTip="Schließen (stellt alle Änderungen wieder her)">
+                    <Path Data="M 0,0 L 10,10 M 10,0 L 0,10" StrokeThickness="1.3"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+            </Grid>
+            <Rectangle Grid.Row="0" Height="1" VerticalAlignment="Bottom" Margin="20,0" Fill="{StaticResource B.TitleRule}" />
+
+            <!-- ====== content -->
+            <Grid x:Name="ContentHost" Grid.Row="1" Margin="22,16,22,4">
+
+                <!-- ======================= SEARCHING -->
+                <Grid x:Name="SearchingPanel" Visibility="{Binding IsSearching, Converter={StaticResource BoolToVis}}">
+                    <Grid.RenderTransform>
+                        <TranslateTransform />
+                    </Grid.RenderTransform>
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <!-- radar: opaque dish, opaque sweep gradient (no translucent animated gradients) -->
+                        <Grid Width="250" Height="250" HorizontalAlignment="Center" SnapsToDevicePixels="False" UseLayoutRounding="False">
+                            <Ellipse StrokeThickness="1" Stroke="#FF2A1A1D">
+                                <Ellipse.Fill>
+                                    <RadialGradientBrush>
+                                        <GradientStop Color="#FF120A0C" Offset="0" />
+                                        <GradientStop Color="#FF0B090C" Offset="1" />
+                                    </RadialGradientBrush>
+                                </Ellipse.Fill>
+                            </Ellipse>
+                            <Grid x:Name="RadarSweep" RenderTransformOrigin="0.5,0.5" CacheMode="{StaticResource ContentCache}">
+                                <Grid.RenderTransform>
+                                    <RotateTransform Angle="0" />
+                                </Grid.RenderTransform>
+                                <!-- 50° wedge from the centre (125,125) to the top and 50° clockwise -->
+                                <Path Data="M 124,125 L 124,1 A 124,124 0 0 1 219,45.3 Z">
+                                    <Path.Fill>
+                                        <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                                            <GradientStop Color="#FF0F0A0C" Offset="0" />
+                                            <GradientStop Color="#FF4A070C" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Path.Fill>
+                                </Path>
+                                <Line X1="124" Y1="125" X2="219" Y2="45.3" Stroke="{StaticResource B.RedHot}" StrokeThickness="1.5" />
+                            </Grid>
+                            <Ellipse Width="170" Height="170" Stroke="#FF241619" StrokeThickness="1" />
+                            <Ellipse Width="90" Height="90" Stroke="#FF2A191C" StrokeThickness="1" />
+                            <Rectangle Width="1" Fill="#FF1C1316" Margin="0,8" />
+                            <Rectangle Height="1" Fill="#FF1C1316" Margin="8,0" />
+                            <Ellipse x:Name="RadarPing1" Stroke="{StaticResource B.Red}" StrokeThickness="1.5" Opacity="0" CacheMode="{StaticResource ContentCache}"
+                                     RenderTransformOrigin="0.5,0.5">
+                                <Ellipse.RenderTransform>
+                                    <ScaleTransform ScaleX="0.15" ScaleY="0.15" />
+                                </Ellipse.RenderTransform>
+                            </Ellipse>
+                            <Ellipse x:Name="RadarPing2" Stroke="{StaticResource B.Crimson}" StrokeThickness="1" Opacity="0" CacheMode="{StaticResource ContentCache}"
+                                     RenderTransformOrigin="0.5,0.5">
+                                <Ellipse.RenderTransform>
+                                    <ScaleTransform ScaleX="0.15" ScaleY="0.15" />
+                                </Ellipse.RenderTransform>
+                            </Ellipse>
+                            <Ellipse Width="4" Height="4" Fill="{StaticResource B.RedHot}" Opacity="0.7" Margin="-120,-80,0,0" />
+                            <Ellipse Width="3" Height="3" Fill="{StaticResource B.Neutral}" Opacity="0.45" Margin="100,130,0,0" />
+                            <Ellipse Width="26" Height="26" Fill="#33E10600" />
+                            <Ellipse Width="12" Height="12" Fill="{StaticResource B.Accent}" />
+                        </Grid>
+
+                        <TextBlock x:Name="SearchText" Text="nanos world wird gesucht …" FontFamily="{StaticResource F.Display}"
+                                   FontSize="28" FontWeight="SemiBold" Foreground="{StaticResource B.Text}"
+                                   HorizontalAlignment="Center" Margin="0,32,0,0" />
+                        <TextBlock Text="Starte das Spiel – der Booster erkennt es automatisch und analysiert dein System."
+                                   Style="{StaticResource T.Dim}" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center"
+                                   Margin="0,10,0,0" />
+                        <TextBlock Text="{Binding WatchedProcessesText}" Style="{StaticResource T.Caption}"
+                                   HorizontalAlignment="Center" Margin="0,12,0,0" />
+                        <Border Style="{StaticResource Chip}" HorizontalAlignment="Center" Margin="0,18,0,0"
+                                Visibility="{Binding LastRestoreText, Converter={StaticResource NullToCollapsed}}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource LastRestoreIcon}" />
+                                <TextBlock Text="{Binding LastRestoreText}" Style="{StaticResource LastRestoreText}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <!-- ======================= READY -->
+                <Grid x:Name="ReadyPanel" Visibility="{Binding IsReady, Converter={StaticResource BoolToVis}}">
+                    <Grid.RenderTransform>
+                        <TranslateTransform />
+                    </Grid.RenderTransform>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.15*" />
+                        <ColumnDefinition Width="24" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Grid Grid.Column="0" CacheMode="{StaticResource ContentCache}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="14" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- game card -->
+                        <Border Style="{StaticResource Tile.Hero}" Padding="20,18">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid Width="56" Height="56" VerticalAlignment="Top">
+                                    <Ellipse Fill="#1A2BD67B" />
+                                    <Ellipse Margin="4" Stroke="#662BD67B" StrokeThickness="1.5" />
+                                    <Path Data="M 22,17 L 39,28 L 22,39 Z" Fill="{StaticResource B.Ok}" StrokeLineJoin="Round"
+                                          Stroke="{StaticResource B.Ok}" StrokeThickness="2" />
+                                </Grid>
+                                <StackPanel Grid.Column="1" Margin="18,0,0,0">
+                                    <TextBlock Text="SPIEL ERKANNT" Style="{StaticResource T.Label}" Foreground="{StaticResource B.Ok}" />
+                                    <TextBlock Text="{Binding GameName}" FontFamily="{StaticResource F.Display}" FontSize="27"
+                                               FontWeight="SemiBold" Margin="0,2,0,0" />
+                                    <TextBlock Text="{Binding GameProcessText}" FontFamily="{StaticResource F.Number}" FontSize="13"
+                                               Foreground="{StaticResource B.TextDim}" Margin="0,2,0,0" />
+                                    <TextBlock Text="{Binding GameImagePath}" Style="{StaticResource T.Caption}"
+                                               TextTrimming="CharacterEllipsis" Margin="0,6,0,0" ToolTip="{Binding GameImagePath}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- preflight findings -->
+                        <Border Grid.Row="2" Style="{StaticResource Tile}" Padding="20,16,14,16">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Grid Margin="0,0,6,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="SYSTEMANALYSE" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{Binding FindingsSummary}" FontSize="12" Foreground="{StaticResource B.TextDim}"
+                                               VerticalAlignment="Center" Margin="12,0,0,0" TextTrimming="CharacterEllipsis" />
+                                    <Button Grid.Column="2" Style="{StaticResource Btn.Ghost}" Content="Erneut prüfen" Padding="12,5"
+                                            Command="{Binding RecheckCommand}" />
+                                </Grid>
+                                <Border Grid.Row="1" Style="{StaticResource Tile.Inner}" Margin="0,0,6,10"
+                                        Visibility="{Binding IsPreflightRunning, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Grafikkarte, GPU-Zuweisung, Energieplan und Treibereinstellungen werden geprüft …"
+                                               Style="{StaticResource T.Dim}" />
+                                </Border>
+                                <ScrollViewer Grid.Row="2" Style="{StaticResource SV.Slim}">
+                                    <ItemsControl ItemsSource="{Binding Findings}" Focusable="False" Margin="0,0,4,0">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Margin="0,0,0,8" CornerRadius="10" Background="#0AFFFFFF" BorderBrush="#12FFFFFF"
+                                                        BorderThickness="1">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="3" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border CornerRadius="10,0,0,10"
+                                                                Background="{Binding Severity, Converter={StaticResource SeverityToBrush}}" />
+                                                        <StackPanel Grid.Column="1" Margin="14,10,10,11">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <TextBlock Text="{Binding Severity, Converter={StaticResource SeverityToLabel}}"
+                                                                           FontFamily="{StaticResource F.Number}" FontSize="10.5"
+                                                                           Foreground="{Binding Severity, Converter={StaticResource SeverityToBrush}}"
+                                                                           VerticalAlignment="Center" Margin="0,1,10,0" />
+                                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13.5"
+                                                                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                            </StackPanel>
+                                                            <TextBlock Text="{Binding Detail}" Style="{StaticResource T.Dim}" Margin="0,4,0,0" />
+                                                        </StackPanel>
+                                                        <Button Grid.Column="2" Style="{StaticResource Btn.Small}" Content="BEHEBEN"
+                                                                Margin="0,0,12,0" VerticalAlignment="Center"
+                                                                Visibility="{Binding FixActionId, Converter={StaticResource NullToCollapsed}}"
+                                                                CommandParameter="{Binding}"
+                                                                Command="{Binding DataContext.FixCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                ToolTip="Setzt die Windows-Grafikeinstellung für nanos world dauerhaft auf „Hohe Leistung“ (wirkt nach Spielneustart)." />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- START -->
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Button x:Name="StartButton" Style="{StaticResource Btn.Start}" Command="{Binding StartCommand}"
+                                Width="290" Height="290" ToolTip="Boost starten">
+                            <Grid Width="290" Height="290" SnapsToDevicePixels="False" UseLayoutRounding="False">
+                                <Ellipse x:Name="StartPulse" Width="286" Height="286" Stroke="{StaticResource B.Red}" StrokeThickness="2" CacheMode="{StaticResource ContentCache}"
+                                         Opacity="0" RenderTransformOrigin="0.5,0.5">
+                                    <Ellipse.RenderTransform>
+                                        <ScaleTransform ScaleX="0.8" ScaleY="0.8" />
+                                    </Ellipse.RenderTransform>
+                                </Ellipse>
+                                <Ellipse Width="250" Height="250" Stroke="#FF1D1416" StrokeThickness="3" />
+                                <!-- opaque stroke gradient: fades into the dark ring colour instead of transparency -->
+                                <Ellipse x:Name="StartRing" Width="250" Height="250" StrokeThickness="3" RenderTransformOrigin="0.5,0.5" CacheMode="{StaticResource ContentCache}">
+                                    <Ellipse.Stroke>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#FFFF2A2A" Offset="0" />
+                                            <GradientStop Color="#FFE10600" Offset="0.2" />
+                                            <GradientStop Color="#FF5A0710" Offset="0.45" />
+                                            <GradientStop Color="#FF1D1416" Offset="0.6" />
+                                            <GradientStop Color="#FF7A0010" Offset="0.85" />
+                                            <GradientStop Color="#FFFF2A2A" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Ellipse.Stroke>
+                                    <Ellipse.RenderTransform>
+                                        <RotateTransform Angle="0" />
+                                    </Ellipse.RenderTransform>
+                                </Ellipse>
+                                <Ellipse x:Name="StartRing2" Width="226" Height="226" StrokeThickness="1.5" Stroke="#FF4A1A20" CacheMode="{StaticResource ContentCache}"
+                                         StrokeDashArray="1 6" RenderTransformOrigin="0.5,0.5">
+                                    <Ellipse.RenderTransform>
+                                        <RotateTransform Angle="0" />
+                                    </Ellipse.RenderTransform>
+                                </Ellipse>
+                                <Grid CacheMode="{StaticResource ContentCache}" IsHitTestVisible="False">
+                                <Ellipse x:Name="StartCore" Width="198" Height="198" StrokeThickness="1.5" Stroke="#FF5C0A12">
+                                    <Ellipse.Fill>
+                                        <RadialGradientBrush GradientOrigin="0.5,0.25" Center="0.5,0.35" RadiusX="0.75" RadiusY="0.75">
+                                            <GradientStop Color="#FF3A080D" Offset="0" />
+                                            <GradientStop Color="#FF160B0E" Offset="0.65" />
+                                            <GradientStop Color="#FF0C0A0D" Offset="1" />
+                                        </RadialGradientBrush>
+                                    </Ellipse.Fill>
+                                    <Ellipse.Effect>
+                                        <DropShadowEffect Color="#FFE10600" ShadowDepth="0" BlurRadius="40" Opacity="0.45" />
+                                    </Ellipse.Effect>
+                                </Ellipse>
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                                    <TextBlock Text="START" FontFamily="{StaticResource F.Number}" FontSize="50"
+                                               Foreground="{StaticResource B.Text}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="BOOST AKTIVIEREN" Style="{StaticResource T.Label}" Foreground="{StaticResource B.RedHot}"
+                                               HorizontalAlignment="Center" Margin="0,-2,0,0" />
+                                </StackPanel>
+                                </Grid>
+                            </Grid>
+                        </Button>
+                        <TextBlock Text="EIN KLICK – MESSBAR MEHR LEISTUNG" FontFamily="{StaticResource F.Number}" FontSize="14"
+                                   Foreground="{StaticResource B.Text}" HorizontalAlignment="Center" Margin="0,14,0,0" />
+                        <TextBlock Text="Die Adaptive Core Engine behält nur Änderungen, die nachweislich helfen. Beim Beenden wird alles automatisch zurückgesetzt."
+                                   Style="{StaticResource T.Dim}" HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="420"
+                                   Margin="0,8,0,0" />
+                        <TextBlock Text="{Binding ElevationHint}" Style="{StaticResource T.Caption}"
+                                   HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="420" Margin="0,6,0,0" />
+                        <Border Style="{StaticResource Chip}" HorizontalAlignment="Center" Margin="0,16,0,0" MaxWidth="420"
+                                Visibility="{Binding LastRestoreText, Converter={StaticResource NullToCollapsed}}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource LastRestoreIcon}" />
+                                <TextBlock Text="{Binding LastRestoreText}" Style="{StaticResource LastRestoreText}"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding LastRestoreText}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <!-- ======================= BOOSTING (dashboard) -->
+                <Grid x:Name="BoostPanel" Visibility="{Binding IsBoosting, Converter={StaticResource BoolToVis}}">
+                    <Grid.RenderTransform>
+                        <TranslateTransform />
+                    </Grid.RenderTransform>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="320" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- left: pages -->
+                    <Grid Grid.Column="0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="10" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Grid>
+                            <Border HorizontalAlignment="Left" CornerRadius="10" Background="#0AFFFFFF" BorderBrush="#14FFFFFF"
+                                    BorderThickness="1" Padding="3">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="PerfTab" GroupName="DashboardPages" Style="{StaticResource Tab.Segment}"
+                                                 IsChecked="True" Content="LIVE-LEISTUNG" Checked="DashboardTab_Checked" />
+                                    <RadioButton x:Name="AdaptiveTab" GroupName="DashboardPages" Style="{StaticResource Tab.Segment}"
+                                                 Checked="DashboardTab_Checked">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="ADAPTIVE CORE" />
+                                            <Ellipse Width="6" Height="6" Fill="{StaticResource B.RedHot}" Margin="7,0,0,0" VerticalAlignment="Center"
+                                                     Visibility="{Binding AdaptivePanel.IsExperimentRunning, Converter={StaticResource BoolToVis}}"
+                                                     ToolTip="Ein Experiment läuft gerade" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Text="{Binding FrameHint}" Style="{StaticResource T.Caption}" HorizontalAlignment="Right"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="300,0,4,0"
+                                       Visibility="{Binding IsChecked, ElementName=PerfTab, Converter={StaticResource BoolToVis}}" />
+                        </Grid>
+
+                        <!-- ===== page 1: live performance -->
+                        <Grid x:Name="PerfPage" Grid.Row="2" CacheMode="{StaticResource ContentCache}" Visibility="{Binding IsChecked, ElementName=PerfTab, Converter={StaticResource BoolToVis}}">
+                            <Grid.RenderTransform>
+                                <TranslateTransform />
+                            </Grid.RenderTransform>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="12" />
+                                <RowDefinition Height="*" MinHeight="110" />
+                                <RowDefinition Height="12" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <!-- frame tiles -->
+                            <Grid Grid.Row="0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.45*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0" Style="{StaticResource Tile.Hero}" Padding="20,10,20,10">
+                                    <StackPanel>
+                                        <TextBlock Text="FPS" Style="{StaticResource T.Label}" Foreground="{StaticResource B.RedHot}" />
+                                        <TextBlock Text="{Binding FpsText}" Style="{StaticResource T.Num.Huge}" />
+                                        <TextBlock Text="Durchschnitt der letzten 5 s" Style="{StaticResource T.Caption}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Grid.Column="2" Style="{StaticResource Tile}">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="1 % LOW" Style="{StaticResource T.Label}" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                            <TextBlock Text="{Binding OnePercentLowText}" Style="{StaticResource T.Num.Big}" />
+                                            <TextBlock Text="FPS" Style="{StaticResource T.Unit}" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Grid.Column="4" Style="{StaticResource Tile}">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="0,1 % LOW" Style="{StaticResource T.Label}" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                            <TextBlock Text="{Binding PointOnePercentLowText}" Style="{StaticResource T.Num.Big}" />
+                                            <TextBlock Text="FPS" Style="{StaticResource T.Unit}" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Grid.Column="6" Style="{StaticResource Tile}">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="FRAMETIME" Style="{StaticResource T.Label}" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                            <TextBlock Text="{Binding FrameTimeText}" Style="{StaticResource T.Num.Big}" />
+                                            <TextBlock Text="ms" Style="{StaticResource T.Unit}" />
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding MaxFrameTimeText}" Style="{StaticResource T.Caption}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <!-- frame time graph -->
+                            <Border Grid.Row="2" Style="{StaticResource Tile}" Padding="18,12,18,14">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Text="FRAMETIME-VERLAUF" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
+                                    <ui:FrameTimeGraph Grid.Row="1" x:Name="Graph" FrameTimes="{Binding FrameTimes}"
+                                                       LineBrush="{StaticResource B.RedHot}" SpikeBrush="{StaticResource B.Warn}" />
+                                </Grid>
+                            </Border>
+
+                            <!-- CPU + GPU -->
+                            <Grid Grid.Row="4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- CPU -->
+                                <Border Grid.Column="0" Style="{StaticResource Tile}">
+                                    <StackPanel>
+                                        <Grid>
+                                            <TextBlock Text="CPU" Style="{StaticResource SectionLabel}" />
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <TextBlock Text="{Binding CpuClockText}" Style="{StaticResource T.Num.Small}" FontSize="12" />
+                                                <TextBlock Text="MHz" Style="{StaticResource T.Caption}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid Margin="0,8,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                                <TextBlock Text="Gesamt" Style="{StaticResource T.Caption}" />
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding CpuTotalText}" Style="{StaticResource StatValue}" />
+                                                    <TextBlock Text="%" Style="{StaticResource StatUnit}" />
+                                                </StackPanel>
+                                                <Grid Height="4" Margin="0,4,0,0">
+                                                    <Border CornerRadius="2" Background="{StaticResource B.Track}" />
+                                                    <Border Style="{StaticResource Bar}" Background="{StaticResource B.Accent}">
+                                                        <Border.RenderTransform>
+                                                            <ScaleTransform ScaleX="{Binding CpuTotal, Converter={StaticResource PercentToScale}}" />
+                                                        </Border.RenderTransform>
+                                                    </Border>
+                                                </Grid>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Margin="0,0,10,0">
+                                                <TextBlock Text="nanos world" Style="{StaticResource T.Caption}" />
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding CpuGameText}" Style="{StaticResource StatValue}" />
+                                                    <TextBlock Text="%" Style="{StaticResource StatUnit}" />
+                                                </StackPanel>
+                                                <Grid Height="4" Margin="0,4,0,0">
+                                                    <Border CornerRadius="2" Background="{StaticResource B.Track}" />
+                                                    <Border Style="{StaticResource Bar}" Background="{StaticResource B.NeutralGrad}">
+                                                        <Border.RenderTransform>
+                                                            <ScaleTransform ScaleX="{Binding CpuGame, Converter={StaticResource PercentToScale}}" />
+                                                        </Border.RenderTransform>
+                                                    </Border>
+                                                </Grid>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2" ToolTip="Auslastung des stärksten Spiel-Threads in % eines logischen Kerns (Game-/Render-Thread).">
+                                                <TextBlock Text="Game-Thread" Style="{StaticResource T.Caption}" />
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding HottestThreadText}" Style="{StaticResource StatValue}" />
+                                                    <TextBlock Text="%" Style="{StaticResource StatUnit}" />
+                                                </StackPanel>
+                                                <Grid Height="4" Margin="0,4,0,0">
+                                                    <Border CornerRadius="2" Background="{StaticResource B.Track}" />
+                                                    <Border Style="{StaticResource Bar}" Background="{Binding HottestThread, Converter={StaticResource LoadToBrush}}">
+                                                        <Border.RenderTransform>
+                                                            <ScaleTransform ScaleX="{Binding HottestThread, Converter={StaticResource PercentToScale}}" />
+                                                        </Border.RenderTransform>
+                                                    </Border>
+                                                </Grid>
+                                            </StackPanel>
+                                        </Grid>
+                                        <!-- per logical processor -->
+                                        <ItemsControl ItemsSource="{Binding CoreLoads}" Height="40" Margin="0,12,0,0" Focusable="False">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <UniformGrid Rows="1" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="1.5,0" Background="Transparent">
+                                                        <Grid.ToolTip>
+                                                            <TextBlock>
+                                                                <Run Text="Logischer Prozessor " /><Run Text="{Binding Label, Mode=OneWay}" /><Run Text=": " /><Run Text="{Binding Percent, Mode=OneWay, StringFormat={}{0:F0} %}" />
+                                                            </TextBlock>
+                                                        </Grid.ToolTip>
+                                                        <Border CornerRadius="2" Background="{StaticResource B.Track}" />
+                                                        <Border CornerRadius="2" Background="{Binding Percent, Converter={StaticResource LoadToBrush}}"
+                                                                RenderTransformOrigin="0.5,1">
+                                                            <Border.RenderTransform>
+                                                                <ScaleTransform ScaleX="1" ScaleY="{Binding Percent, Converter={StaticResource PercentToScale}}" />
+                                                            </Border.RenderTransform>
+                                                        </Border>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <Grid Margin="0,6,0,0">
+                                            <TextBlock Text="Logische Prozessoren" Style="{StaticResource T.Caption}" />
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <TextBlock Text="Hintergrund " Style="{StaticResource T.Caption}" />
+                                                <TextBlock Text="{Binding CpuBackgroundText}" Style="{StaticResource T.Caption}" Foreground="{StaticResource B.TextDim}" />
+                                                <TextBlock Text=" %" Style="{StaticResource T.Caption}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- GPU -->
+                                <Border Grid.Column="2" Style="{StaticResource Tile}">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="GPU" Style="{StaticResource SectionLabel}" />
+                                            <TextBlock Grid.Column="1" Text="{Binding GpuName}" Style="{StaticResource T.Caption}"
+                                                       Foreground="{StaticResource B.TextDim}" HorizontalAlignment="Right"
+                                                       TextTrimming="CharacterEllipsis" Margin="12,0,0,0" ToolTip="{Binding GpuSourceText}" />
+                                        </Grid>
+                                        <Grid Margin="0,8,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,10,0">
+                                                <TextBlock Text="Auslastung" Style="{StaticResource T.Caption}" />
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding GpuUtilText}" Style="{StaticResource StatValue}" />
+                                                    <TextBlock Text="%" Style="{StaticResource StatUnit}" />
+                                                </StackPanel>
+                                                <Grid Height="4" Margin="0,4,0,0">
+                                                    <Border CornerRadius="2" Background="{StaticResource B.Track}" />
+                                                    <Border Style="{StaticResource Bar}" Background="{StaticResource B.Accent}">
+                                                        <Border.RenderTransform>
+                                                            <ScaleTransform ScaleX="{Binding GpuUtil, Converter={StaticResource PercentToScale}}" />
+                                                        </Border.RenderTransform>
+                                                    </Border>
+                                                </Grid>
+                                            </StackPanel>
+                                            <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,10,0">
+                                                <TextBlock Text="Takt" Style="{StaticResource T.Caption}" />
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding GpuClockText}" Style="{StaticResource StatValue}" />
+                                                    <TextBlock Text="MHz" Style="{StaticResource StatUnit}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <StackPanel Grid.Row="0" Grid.Column="2">
+                                                <TextBlock Text="VRAM" Style="{StaticResource T.Caption}" />
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding GpuVramText}" Style="{StaticResource StatValue}" FontSize="19" VerticalAlignment="Bottom" />
+                                                    <TextBlock Text="GB" Style="{StaticResource StatUnit}" />
+                                                </StackPanel>
+                                                <Grid Height="4" Margin="0,4,0,0">
+                                                    <Border CornerRadius="2" Background="{StaticResource B.Track}" />
+                                                    <Border Style="{StaticResource Bar}" Background="{StaticResource B.NeutralGrad}">
+                                                        <Border.RenderTransform>
+                                                            <ScaleTransform ScaleX="{Binding GpuVramPercent, Converter={StaticResource PercentToScale}}" />
+                                                        </Border.RenderTransform>
+                                                    </Border>
+                                                </Grid>
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,12,10,0">
+                                                <TextBlock Text="Temperatur" Style="{StaticResource T.Caption}" />
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding GpuTempText}" Style="{StaticResource StatValue}" />
+                                                    <TextBlock Text="°C" Style="{StaticResource StatUnit}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,12,10,0">
+                                                <TextBlock Text="Hotspot" Style="{StaticResource T.Caption}" />
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding GpuHotspotText}" Style="{StaticResource StatValue}" />
+                                                    <TextBlock Text="°C" Style="{StaticResource StatUnit}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,12,0,0">
+                                                <TextBlock Text="Leistung" Style="{StaticResource T.Caption}" />
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding GpuPowerText}" Style="{StaticResource StatValue}" />
+                                                    <TextBlock Text="W" Style="{StaticResource StatUnit}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid Margin="0,10,0,0">
+                                            <TextBlock Text="{Binding GpuFeatureText}" Style="{StaticResource T.Caption}" TextTrimming="CharacterEllipsis" />
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <TextBlock Text="VRAM-Takt " Style="{StaticResource T.Caption}" />
+                                                <TextBlock Text="{Binding GpuMemClockText}" Style="{StaticResource T.Caption}" Foreground="{StaticResource B.TextDim}" />
+                                                <TextBlock Text=" MHz" Style="{StaticResource T.Caption}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Grid>
+
+                        <!-- ===== page 2: Adaptive Core Engine -->
+                        <Grid x:Name="AdaptivePage" Grid.Row="2" DataContext="{Binding AdaptivePanel}" CacheMode="{StaticResource ContentCache}"
+                              Visibility="{Binding IsChecked, ElementName=AdaptiveTab, Converter={StaticResource BoolToVis}}">
+                            <Grid.RenderTransform>
+                                <TranslateTransform />
+                            </Grid.RenderTransform>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="12" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="12" />
+                                <RowDefinition Height="*" MinHeight="96" />
+                                <RowDefinition Height="12" />
+                                <RowDefinition Height="1.35*" MinHeight="120" />
+                            </Grid.RowDefinitions>
+
+                            <!-- phase header -->
+                            <Border Style="{StaticResource Tile.Hero}" Padding="18,12">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <!-- core glyph -->
+                                    <Grid Width="40" Height="40" VerticalAlignment="Center">
+                                        <Border CornerRadius="10" Background="#1FE10600" BorderBrush="#66E10600" BorderThickness="1" />
+                                        <Path Data="M 13,13 H 27 V 27 H 13 Z M 17,9 V 13 M 23,9 V 13 M 17,27 V 31 M 23,27 V 31 M 9,17 H 13 M 9,23 H 13 M 27,17 H 31 M 27,23 H 31"
+                                              Stroke="{StaticResource B.RedHot}" StrokeThickness="1.6" StrokeLineJoin="Round"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                        <Rectangle Width="6" Height="6" RadiusX="1" RadiusY="1" Fill="{StaticResource B.RedHot}" />
+                                    </Grid>
+                                    <StackPanel Grid.Column="1" Margin="14,0,12,0" VerticalAlignment="Center">
+                                        <TextBlock Text="ADAPTIVE CORE ENGINE" Style="{StaticResource T.Label}" Foreground="{StaticResource B.RedHot}" />
+                                        <TextBlock Text="{Binding PhaseText}" FontFamily="{StaticResource F.Display}" FontSize="17" FontWeight="SemiBold"
+                                                   Margin="0,2,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding PhaseText}" />
+                                        <TextBlock Text="{Binding SchedulerNote}" Margin="0,3,0,0"
+                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding SchedulerNote}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource T.Caption}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasSchedulerError}" Value="True">
+                                                            <Setter Property="Foreground" Value="{StaticResource B.Warn}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Style="{StaticResource Chip}" Background="{StaticResource B.OkSoft}" BorderBrush="#402BD67B">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding KeptCount}" FontFamily="{StaticResource F.Number}" FontSize="12"
+                                                           Foreground="{StaticResource B.Ok}" />
+                                                <TextBlock Text=" behalten" FontSize="11" Foreground="{StaticResource B.TextDim}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Style="{StaticResource Chip}" Margin="8,0,0,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding ExperimentCount}" FontFamily="{StaticResource F.Number}" FontSize="12" />
+                                                <TextBlock Text=" Experimente" FontSize="11" Foreground="{StaticResource B.TextDim}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- scheduler stats -->
+                            <UniformGrid Grid.Row="2" Rows="1" Columns="5">
+                                <Border Style="{StaticResource Tile}" Margin="0,0,6,0" Padding="14,10"
+                                        ToolTip="Median der Ready-Latenz der Spiel-Threads: Zeit vom Bereitwerden (ReadyThread) bis zur Ausführung (CSwitch).">
+                                    <StackPanel>
+                                        <TextBlock Text="READY-LATENZ P50" Style="{StaticResource T.Label}" />
+                                        <TextBlock Text="{Binding ReadyP50Text}" Style="{StaticResource T.Num}" FontSize="21" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Tile}" Margin="6,0" Padding="14,10"
+                                        ToolTip="99. Perzentil der Ready-Latenz der Spiel-Threads – Ausreißer, die als Ruckler spürbar werden.">
+                                    <StackPanel>
+                                        <TextBlock Text="READY-LATENZ P99" Style="{StaticResource T.Label}" />
+                                        <TextBlock Text="{Binding ReadyP99Text}" Style="{StaticResource T.Num}" FontSize="21" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Tile}" Margin="6,0" Padding="14,10"
+                                        ToolTip="Unfreiwillige Verdrängungen pro Sekunde: Spiel-Thread war noch lauffähig und wurde durch einen fremden Prozess ersetzt.">
+                                    <StackPanel>
+                                        <TextBlock Text="VERDRÄNGUNGEN/S" Style="{StaticResource T.Label}" />
+                                        <TextBlock Text="{Binding PreemptionsText}" Style="{StaticResource T.Num}" FontSize="21" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Tile}" Margin="6,0" Padding="14,10"
+                                        ToolTip="Kontextwechsel der Spiel-Threads pro Sekunde.">
+                                    <StackPanel>
+                                        <TextBlock Text="KONTEXTWECHSEL/S" Style="{StaticResource T.Label}" />
+                                        <TextBlock Text="{Binding ContextSwitchesText}" Style="{StaticResource T.Num}" FontSize="21" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Tile}" Margin="6,0,0,0" Padding="14,10"
+                                        ToolTip="Anteil der CPU-Zeit in Treiber-DPCs und Interrupts (ISR) über alle Kerne, darunter der schlechteste einzelne Kern.">
+                                    <StackPanel>
+                                        <TextBlock Text="DPC/ISR" Style="{StaticResource T.Label}" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                            <TextBlock Text="{Binding DpcIsrText}" Style="{StaticResource T.Num}" FontSize="21" />
+                                            <TextBlock Text="%" Style="{StaticResource StatUnit}" />
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding DpcIsrMaxCpuText}" Style="{StaticResource T.Caption}" FontSize="10.5"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Border>
+                            </UniformGrid>
+
+                            <!-- contenders + drivers -->
+                            <Grid Grid.Row="4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource Tile}" Padding="16,12,10,10">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <Grid Margin="0,0,6,8">
+                                            <TextBlock Text="KONKURRIERENDE LAST" Style="{StaticResource SectionLabel}" />
+                                            <TextBlock Text="CPU-Zeit auf den Kernen der Spiel-Threads" Style="{StaticResource T.Caption}" FontSize="10.5"
+                                                       HorizontalAlignment="Right" />
+                                        </Grid>
+                                        <TextBlock Grid.Row="1" Style="{StaticResource T.Caption}" TextWrapping="Wrap" Margin="0,0,6,0"
+                                                   Text="Keine nennenswerte Konkurrenz um die Spiel-Kerne gemessen."
+                                                   Visibility="{Binding HasContenders, Converter={StaticResource BoolToVisInv}}" />
+                                        <ScrollViewer Grid.Row="1" Style="{StaticResource SV.Slim}">
+                                            <ItemsControl ItemsSource="{Binding Contenders}" Focusable="False" Margin="0,0,4,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid Margin="0,0,0,7">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <Grid.RowDefinitions>
+                                                                <RowDefinition Height="Auto" />
+                                                                <RowDefinition Height="Auto" />
+                                                            </Grid.RowDefinitions>
+                                                            <TextBlock TextTrimming="CharacterEllipsis" FontSize="12">
+                                                                <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding PidText, Mode=OneWay}" Foreground="{StaticResource B.TextMute}" FontSize="10.5" />
+                                                            </TextBlock>
+                                                            <TextBlock Grid.Column="1" FontFamily="{StaticResource F.Number}" FontSize="11.5" Margin="8,0,0,0">
+                                                                <Run Text="{Binding StolenText, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding ShareText, Mode=OneWay}" Foreground="{StaticResource B.TextDim}" />
+                                                            </TextBlock>
+                                                            <Grid Grid.Row="1" Grid.ColumnSpan="2" Height="3" Margin="0,4,0,0">
+                                                                <Border CornerRadius="1.5" Background="{StaticResource B.Track}" />
+                                                                <Border Style="{StaticResource Bar}" CornerRadius="1.5" Background="{StaticResource B.CrimsonGrad}">
+                                                                    <Border.RenderTransform>
+                                                                        <ScaleTransform ScaleX="{Binding Share, Converter={StaticResource PercentToScale}}" />
+                                                                    </Border.RenderTransform>
+                                                                </Border>
+                                                            </Grid>
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Border>
+                                <Border Grid.Column="2" Style="{StaticResource Tile}" Padding="16,12,10,10">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <Grid Margin="0,0,6,8">
+                                            <TextBlock Text="TREIBER-LATENZ (DPC/ISR)" Style="{StaticResource SectionLabel}" />
+                                            <TextBlock Text="max. DPC / ISR" Style="{StaticResource T.Caption}" FontSize="10.5" HorizontalAlignment="Right" />
+                                        </Grid>
+                                        <TextBlock Grid.Row="1" Style="{StaticResource T.Caption}" TextWrapping="Wrap" Margin="0,0,6,0"
+                                                   Text="Noch keine Treiberdaten im Messfenster."
+                                                   Visibility="{Binding HasDrivers, Converter={StaticResource BoolToVisInv}}" />
+                                        <ScrollViewer Grid.Row="1" Style="{StaticResource SV.Slim}">
+                                            <ItemsControl ItemsSource="{Binding Drivers}" Focusable="False" Margin="0,0,4,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid Margin="0,0,0,7">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <Grid.RowDefinitions>
+                                                                <RowDefinition Height="Auto" />
+                                                                <RowDefinition Height="Auto" />
+                                                                <RowDefinition Height="Auto" />
+                                                            </Grid.RowDefinitions>
+                                                            <TextBlock Text="{Binding Module}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Grid.Column="1" Text="{Binding MaxText}" FontFamily="{StaticResource F.Number}" FontSize="11.5"
+                                                                       Margin="8,0,0,0" />
+                                                            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding LoadText}" Style="{StaticResource T.Caption}"
+                                                                       FontSize="10.5" />
+                                                            <Grid Grid.Row="2" Grid.ColumnSpan="2" Height="3" Margin="0,3,0,0">
+                                                                <Border CornerRadius="1.5" Background="{StaticResource B.Track}" />
+                                                                <Border Style="{StaticResource Bar}" CornerRadius="1.5" Background="{StaticResource B.NeutralGrad}">
+                                                                    <Border.RenderTransform>
+                                                                        <ScaleTransform ScaleX="{Binding RelativeLoad, Converter={StaticResource PercentToScale}}" />
+                                                                    </Border.RenderTransform>
+                                                                </Border>
+                                                            </Grid>
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- experiments + active optimizations -->
+                            <Grid Grid.Row="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.6*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource Tile}" Padding="16,12,10,10">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <Grid Margin="0,0,6,8">
+                                            <TextBlock Text="EXPERIMENTE (A/B/A)" Style="{StaticResource SectionLabel}" />
+                                            <TextBlock Text="{Binding SummaryText}" Style="{StaticResource T.Caption}" FontSize="10.5" HorizontalAlignment="Right" />
+                                        </Grid>
+                                        <TextBlock Grid.Row="1" Style="{StaticResource T.Caption}" TextWrapping="Wrap" Margin="0,0,6,0"
+                                                   Text="Jede Optimierung wird einzeln gemessen: Basislinie → Änderung → Kontrolle. Behalten wird nur, was messbar mehr FPS oder bessere 1 % Lows bringt."
+                                                   Visibility="{Binding HasExperiments, Converter={StaticResource BoolToVisInv}}" />
+                                        <ScrollViewer Grid.Row="1" Style="{StaticResource SV.Slim}">
+                                            <ItemsControl ItemsSource="{Binding Experiments}" Focusable="False" Margin="0,0,4,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid Margin="0,0,0,8" ToolTip="{Binding Description}">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="12" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <Rectangle Width="1" Fill="#1FFFFFFF" HorizontalAlignment="Center" Margin="0,12,0,-8" />
+                                                            <Ellipse Width="8" Height="8" VerticalAlignment="Top" Margin="0,4,0,0"
+                                                                     Fill="{Binding Outcome, Converter={StaticResource OutcomeToBrush}}" />
+                                                            <StackPanel Grid.Column="1" Margin="8,0,10,0">
+                                                                <TextBlock TextTrimming="CharacterEllipsis" FontSize="12.5">
+                                                                    <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="   " /><Run Text="{Binding TimeText, Mode=OneWay}" FontFamily="{StaticResource F.Number}" FontSize="10.5" Foreground="{StaticResource B.TextMute}" />
+                                                                </TextBlock>
+                                                                <TextBlock Text="{Binding Verdict}" Style="{StaticResource T.Dim}" FontSize="11.5" Margin="0,2,0,0"
+                                                                           Visibility="{Binding Verdict, Converter={StaticResource NullToCollapsed}}" />
+                                                                <TextBlock Text="{Binding MetricsText}" Style="{StaticResource T.Caption}" FontSize="10.5" Margin="0,2,0,0"
+                                                                           Visibility="{Binding MetricsText, Converter={StaticResource NullToCollapsed}}" />
+                                                            </StackPanel>
+                                                            <StackPanel Grid.Column="2" HorizontalAlignment="Right">
+                                                                <Border CornerRadius="8" Padding="7,1,7,2" BorderThickness="1" HorizontalAlignment="Right"
+                                                                        BorderBrush="{Binding Outcome, Converter={StaticResource OutcomeToBrush}}">
+                                                                    <TextBlock Text="{Binding Outcome, Converter={StaticResource OutcomeToLabel}}"
+                                                                               FontFamily="{StaticResource F.Number}" FontSize="10"
+                                                                               Foreground="{Binding Outcome, Converter={StaticResource OutcomeToBrush}}" />
+                                                                </Border>
+                                                                <TextBlock Text="{Binding DeltaText}" FontFamily="{StaticResource F.Number}" FontSize="13"
+                                                                           HorizontalAlignment="Right" Margin="0,4,0,0"
+                                                                           Foreground="{Binding Delta, Converter={StaticResource SignToBrush}}" />
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Border>
+                                <Border Grid.Column="2" Style="{StaticResource Tile}" Padding="16,12,10,10">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Text="AKTIVE OPTIMIERUNGEN" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
+                                        <TextBlock Grid.Row="1" Style="{StaticResource T.Caption}" TextWrapping="Wrap" Margin="0,0,6,0"
+                                                   Text="Keine – bisher hat keine Änderung einen messbaren Vorteil gebracht oder die Basislinie läuft noch."
+                                                   Visibility="{Binding HasActiveOptimizations, Converter={StaticResource BoolToVisInv}}" />
+                                        <ScrollViewer Grid.Row="1" Style="{StaticResource SV.Slim}">
+                                            <ItemsControl ItemsSource="{Binding ActiveOptimizations}" Focusable="False" Margin="0,0,4,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid Margin="0,0,0,7">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="*" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <Path Data="M 0,5 L 4,9 L 11,1" Stroke="{StaticResource B.Ok}" StrokeThickness="1.6" VerticalAlignment="Top"
+                                                                  Margin="0,4,9,0" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                                            <TextBlock Grid.Column="1" Text="{Binding}" Style="{StaticResource T.Body}" FontSize="12" />
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </Grid>
+
+                    <!-- right: session, verdict, adaptive summary, log, controls -->
+                    <Grid Grid.Column="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="10" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="10" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="10" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="10" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- session -->
+                        <Border Grid.Row="0" Style="{StaticResource Tile.Hero}">
+                            <StackPanel>
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Grid Width="12" Height="12" VerticalAlignment="Center" SnapsToDevicePixels="False" UseLayoutRounding="False">
+                                            <!-- live pulse: driven by the ambient clock (MainWindow.OnLivePulse) so it shares frames
+                                                 with the background instead of adding its own -->
+                                            <Ellipse x:Name="LiveRing" Stroke="{StaticResource B.RedHot}" StrokeThickness="1.2" Opacity="0"
+                                                     RenderTransformOrigin="0.5,0.5">
+                                                <Ellipse.RenderTransform>
+                                                    <ScaleTransform x:Name="LiveRingScale" ScaleX="1" ScaleY="1" />
+                                                </Ellipse.RenderTransform>
+                                            </Ellipse>
+                                            <Ellipse Width="8" Height="8" Fill="{StaticResource B.RedHot}" />
+                                        </Grid>
+                                        <TextBlock Text="BOOST AKTIV" FontFamily="{StaticResource F.Number}" FontSize="16"
+                                                   Foreground="{StaticResource B.Text}" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding SessionElapsedText}" FontFamily="{StaticResource F.Number}" FontSize="16"
+                                               Foreground="{StaticResource B.TextDim}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                               ToolTip="Sitzungsdauer" />
+                                </Grid>
+                                <TextBlock Text="{Binding GameProcessText}" Style="{StaticResource T.Caption}" Margin="0,10,0,0" />
+                                <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                    <TextBlock Text="Render-GPU: " Style="{StaticResource T.Caption}" />
+                                    <TextBlock Text="{Binding GameAdapterText}" Style="{StaticResource T.Caption}" Foreground="{StaticResource B.TextDim}"
+                                               TextTrimming="CharacterEllipsis" MaxWidth="210" ToolTip="{Binding GameAdapterText}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- verdict banner -->
+                        <Border Grid.Row="2" Style="{StaticResource Tile}" Padding="16,12,16,13" CacheMode="{StaticResource ContentCache}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="3" CornerRadius="1.5" Background="{Binding Verdict, Converter={StaticResource BottleneckToBrush}}"
+                                        Margin="0,2,13,2" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="ENGPASS-ANALYSE" Style="{StaticResource T.Label}" />
+                                    <TextBlock Text="{Binding Verdict, Converter={StaticResource BottleneckToTitle}}"
+                                               FontFamily="{StaticResource F.Number}" FontSize="17" Margin="0,3,0,0"
+                                               Foreground="{Binding Verdict, Converter={StaticResource BottleneckToBrush}}" />
+                                    <TextBlock Text="{Binding VerdictText}" Style="{StaticResource T.Dim}" FontSize="11.5" Margin="0,3,0,0" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- adaptive summary (opens the Adaptive Core page) -->
+                        <Border Grid.Row="4" Style="{StaticResource Tile}" Padding="16,11,10,11" DataContext="{Binding AdaptivePanel}" CacheMode="{StaticResource ContentCache}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="ADAPTIVE CORE" Style="{StaticResource T.Label}" Foreground="{StaticResource B.RedHot}" />
+                                    <TextBlock Text="{Binding PhaseText}" FontSize="12" FontWeight="SemiBold" Margin="0,3,0,0"
+                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding PhaseText}" />
+                                    <TextBlock Text="{Binding SummaryText}" Style="{StaticResource T.Caption}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Style="{StaticResource Btn.IconGhost}" VerticalAlignment="Center" Click="ShowAdaptivePage_Click"
+                                        ToolTip="Adaptive Core öffnen">
+                                    <Path Data="M 0,0 L 5,5 L 0,10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                </Button>
+                            </Grid>
+                        </Border>
+
+                        <!-- action log -->
+                        <Border Grid.Row="6" Style="{StaticResource Tile}" Padding="16,12,10,12" CacheMode="{StaticResource ContentCache}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="AKTIONSPROTOKOLL" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
+                                <ScrollViewer Grid.Row="1" Style="{StaticResource SV.Slim}">
+                                    <ItemsControl ItemsSource="{Binding ActionLog}" Focusable="False" Margin="0,0,4,0">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding}" FontSize="11.5" Foreground="{StaticResource B.TextDim}"
+                                                           TextWrapping="Wrap" Margin="0,0,0,5" TextOptions.TextFormattingMode="Display" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Grid>
+                        </Border>
+
+                        <!-- controls -->
+                        <Border Grid.Row="8" Style="{StaticResource Tile}" CacheMode="{StaticResource ContentCache}">
+                            <StackPanel>
+                                <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding IsOverlayEnabled, Mode=TwoWay}"
+                                              ToolTip="Kleines FPS-Overlay oben links (klick-durchlässig). Umschalten auch mit Strg+O.">
+                                    <StackPanel>
+                                        <TextBlock Text="In-Game-Overlay" />
+                                        <TextBlock Text="FPS · 1 % Low · CPU · GPU · Temperatur · Strg+O" Style="{StaticResource T.Caption}" FontWeight="Normal" />
+                                    </StackPanel>
+                                </ToggleButton>
+                                <Button Style="{StaticResource Btn.Danger}" Command="{Binding StopCommand}"
+                                        Content="BOOST BEENDEN &amp; WIEDERHERSTELLEN" Margin="0,14,0,0" HorizontalAlignment="Stretch"
+                                        Padding="16,12" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+
+                <!-- ======================= RESTORING -->
+                <Grid x:Name="RestoringPanel" Visibility="{Binding IsRestoring, Converter={StaticResource BoolToVis}}">
+                    <Grid.RenderTransform>
+                        <TranslateTransform />
+                    </Grid.RenderTransform>
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="640">
+                        <Grid Width="112" Height="112" HorizontalAlignment="Center" SnapsToDevicePixels="False" UseLayoutRounding="False">
+                            <Ellipse Stroke="#16FFFFFF" StrokeThickness="4" />
+                            <Ellipse x:Name="RestoreSpinner" StrokeThickness="4" Stroke="{StaticResource B.Red}" StrokeDashArray="8 16"
+                                     StrokeDashCap="Round" RenderTransformOrigin="0.5,0.5">
+                                <Ellipse.RenderTransform>
+                                    <RotateTransform Angle="0" />
+                                </Ellipse.RenderTransform>
+                            </Ellipse>
+                        </Grid>
+                        <TextBlock Text="WIEDERHERSTELLUNG" FontFamily="{StaticResource F.Number}" FontSize="25"
+                                   Foreground="{StaticResource B.Text}" HorizontalAlignment="Center" Margin="0,24,0,0" />
+                        <TextBlock Text="{Binding StatusText}" Style="{StaticResource T.Dim}" FontSize="14" HorizontalAlignment="Center"
+                                   TextAlignment="Center" Margin="0,8,0,0" />
+                        <Border Style="{StaticResource Tile}" Margin="0,24,0,0" MaxHeight="190" Padding="16,12,10,12">
+                            <ScrollViewer Style="{StaticResource SV.Slim}">
+                                <ItemsControl ItemsSource="{Binding ActionLog}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" FontSize="11.5" Foreground="{StaticResource B.TextDim}"
+                                                       TextWrapping="Wrap" Margin="0,0,0,4" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <!-- ======================= ERROR -->
+                <Grid x:Name="ErrorPanel" Visibility="{Binding IsError, Converter={StaticResource BoolToVis}}">
+                    <Grid.RenderTransform>
+                        <TranslateTransform />
+                    </Grid.RenderTransform>
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="640">
+                        <Grid Width="82" Height="82" HorizontalAlignment="Center">
+                            <Ellipse Fill="#1AFF2A2A" />
+                            <Ellipse Margin="5" Stroke="#80FF2A2A" StrokeThickness="1.5" />
+                            <Path Data="M 29,29 L 53,53 M 53,29 L 29,53" Stroke="{StaticResource B.RedHot}" StrokeThickness="3.5"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        </Grid>
+                        <TextBlock Text="FEHLER" FontFamily="{StaticResource F.Number}" FontSize="25" Foreground="{StaticResource B.RedHot}"
+                                   HorizontalAlignment="Center" Margin="0,22,0,0" />
+                        <TextBlock Text="{Binding ErrorText}" Style="{StaticResource T.Body}" FontSize="14" HorizontalAlignment="Center"
+                                   TextAlignment="Center" Margin="0,10,0,0" />
+                        <TextBlock Text="Alle bereits vorgenommenen Änderungen wurden – soweit möglich – zurückgesetzt. Offene Einträge werden beim nächsten Start automatisch wiederhergestellt."
+                                   Style="{StaticResource T.Dim}" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,8,0,0" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,24,0,0">
+                            <Button Style="{StaticResource Btn.Ghost}" Content="Log-Ordner öffnen" Padding="18,10"
+                                    Command="{Binding OpenLogFolderCommand}" />
+                            <Button Style="{StaticResource Btn.Primary}" Content="ZURÜCK" Margin="12,0,0,0" MinWidth="140"
+                                    Command="{Binding DismissErrorCommand}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+
+                <!-- ======================= toast (update installed / failed) -->
+                <Border x:Name="Toast" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,4,8" Width="380"
+                        Style="{StaticResource Card.Modal}" CornerRadius="14" Panel.ZIndex="10"
+                        Visibility="{Binding IsToastVisible, Converter={StaticResource BoolToVis}}">
+                    <Border.RenderTransform>
+                        <TranslateTransform />
+                    </Border.RenderTransform>
+                    <Grid Margin="0,0,6,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="4" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border CornerRadius="14,0,0,14">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{StaticResource B.Ok}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsToastError}" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource B.RedHot}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="14,12,8,13">
+                            <TextBlock Text="{Binding ToastTitle}" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ToastMessage}" Style="{StaticResource T.Dim}" Margin="0,3,0,0" />
+                        </StackPanel>
+                        <Button Grid.Column="2" Style="{StaticResource Btn.IconGhost}" Command="{Binding DismissToastCommand}"
+                                VerticalAlignment="Top" Margin="0,6,0,0" ToolTip="Schließen">
+                            <Path Data="M 0,0 L 8,8 M 8,0 L 0,8" StrokeThickness="1.3"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                        </Button>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- ====== footer -->
+            <Grid Grid.Row="2" Margin="22,0,20,0" CacheMode="{StaticResource ContentCache}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{StaticResource B.TextMute}" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" ToolTip="{Binding StatusText}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource Btn.Link}" Content="Log-Ordner" Command="{Binding OpenLogFolderCommand}" Margin="18,0,0,0" />
+                    <TextBlock Text="·" Foreground="{StaticResource B.TextMute}" Margin="10,0" VerticalAlignment="Center" />
+                    <Button Style="{StaticResource Btn.Link}" Content="Sitzungsdaten (CSV)" Command="{Binding OpenSessionFolderCommand}" />
+                    <TextBlock Text="·" Foreground="{StaticResource B.TextMute}" Margin="10,0" VerticalAlignment="Center" />
+                    <!-- current version (DataContext = UpdateViewModel); click opens the update panel -->
+                    <Button x:Name="FooterVersion" Style="{StaticResource Btn.Link}" DataContext="{Binding Update}"
+                            Command="{Binding OpenOverlayCommand}" ToolTip="Version und Updates">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding CurrentVersion}" FontFamily="{StaticResource F.Number}" FontSize="11.5" VerticalAlignment="Center" />
+                            <Border CornerRadius="6" Background="#26E10600" BorderBrush="#66E10600" BorderThickness="1" Padding="5,0,5,1"
+                                    Margin="7,0,0,0" VerticalAlignment="Center"
+                                    Visibility="{Binding IsUpdateAvailable, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="UPDATE" FontFamily="{StaticResource F.Number}" FontSize="9.5" Foreground="{StaticResource B.RedHot}" />
+                            </Border>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- ====== update overlay (in-window modal; title bar stays usable) -->
+            <Grid x:Name="UpdateOverlay" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed">
+                <Border x:Name="UpdateBackdrop" Background="{StaticResource B.Backdrop}" />
+                <Border x:Name="UpdateCard" DataContext="{Binding Update}" Style="{StaticResource Card.Modal}" Width="600"
+                        HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" RenderTransformOrigin="0.5,0.5"
+                        KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Contained">
+                    <Border.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform ScaleX="1" ScaleY="1" />
+                            <TranslateTransform />
+                        </TransformGroup>
+                    </Border.RenderTransform>
+                    <Grid Margin="26,22,26,22">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- header -->
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Width="44" Height="44" VerticalAlignment="Top">
+                                <Ellipse Fill="#1FE10600" Stroke="#66E10600" StrokeThickness="1" />
+                                <Path Width="16" Height="16" StrokeThickness="1.6" Stroke="{StaticResource B.RedHot}"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Data="M 13.17,6.12 A 5.5,5.5 0 0 0 2.83,6.12 M 1.81,3.30 L 2.83,6.12 L 5.41,4.62 M 2.83,9.88 A 5.5,5.5 0 0 0 13.17,9.88 M 14.19,12.70 L 13.17,9.88 L 10.59,11.38"
+                                      RenderTransformOrigin="0.5,0.5">
+                                    <Path.RenderTransform>
+                                        <ScaleTransform ScaleX="1.25" ScaleY="1.25" />
+                                    </Path.RenderTransform>
+                                </Path>
+                            </Grid>
+                            <StackPanel Grid.Column="1" Margin="16,1,12,0">
+                                <TextBlock Text="UPDATE" Style="{StaticResource T.Label}" Foreground="{StaticResource B.RedHot}" />
+                                <TextBlock FontFamily="{StaticResource F.Display}" FontSize="20" FontWeight="SemiBold" Margin="0,1,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Text" Value="47 ZENKAI BOOSTER aktualisieren" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsUpdateAvailable}" Value="True">
+                                                    <Setter Property="Text" Value="Neue Version verfügbar" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Text="{Binding StatusText}" Style="{StaticResource T.Dim}" Margin="0,3,0,0" />
+                            </StackPanel>
+                            <Button x:Name="UpdateCloseX" Grid.Column="2" Style="{StaticResource Btn.IconGhost}" VerticalAlignment="Top"
+                                    Command="{Binding CloseOverlayCommand}" ToolTip="Schließen (Esc)">
+                                <Path Data="M 0,0 L 10,10 M 10,0 L 0,10" StrokeThickness="1.4"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                            </Button>
+                        </Grid>
+
+                        <!-- version row -->
+                        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="60,14,0,0">
+                            <Border Style="{StaticResource Chip}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Installiert " FontSize="11" Foreground="{StaticResource B.TextMute}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding CurrentVersion}" FontFamily="{StaticResource F.Number}" FontSize="12" />
+                                </StackPanel>
+                            </Border>
+                            <StackPanel Orientation="Horizontal" Visibility="{Binding AvailableVersion, Converter={StaticResource NullToCollapsed}}">
+                                <Path Data="M 0,4 L 14,4 M 10,0 L 14,4 L 10,8" Stroke="{StaticResource B.TextMute}" StrokeThickness="1.4"
+                                      VerticalAlignment="Center" Margin="10,0" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                <Border Style="{StaticResource Chip}" Background="#26E10600" BorderBrush="#80E10600">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Neu " FontSize="11" Foreground="{StaticResource B.TextDim}" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding AvailableVersion, Converter={StaticResource VersionLabel}}" FontFamily="{StaticResource F.Number}"
+                                                   FontSize="12" Foreground="{StaticResource B.Text}" />
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Style="{StaticResource T.Caption}" VerticalAlignment="Center" Margin="10,0,0,0"
+                                           Visibility="{Binding PublishedAt, Converter={StaticResource NullToCollapsed}}"
+                                           Text="{Binding PublishedAt, StringFormat='veröffentlicht am {0:dd.MM.yyyy}'}" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- an active boost is ended first -->
+                        <StackPanel Grid.Row="2">
+                        <Border Margin="0,16,0,0" CornerRadius="10" Padding="12,9" Background="{StaticResource B.WarnSoft}"
+                                BorderBrush="#4DFFB020" BorderThickness="1">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding DataContext.IsBoosting, ElementName=RootGrid}" Value="True" />
+                                                <Condition Binding="{Binding IsUpdateAvailable}" Value="True" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Style="{StaticResource T.Body}" FontSize="12" Foreground="{StaticResource B.Warn}"
+                                       Text="Ein Boost ist aktiv: Vor der Installation wird er beendet und alle Systemänderungen werden zurückgesetzt." />
+                        </Border>
+                        <!-- update must be installed manually (portable copy / too old for a direct update) -->
+                        <Border Margin="0,16,0,0" CornerRadius="10" Padding="12,9" Background="{StaticResource B.WarnSoft}"
+                                BorderBrush="#4DFFB020" BorderThickness="1"
+                                Visibility="{Binding ManualInstallHint, Converter={StaticResource NullToCollapsed}}">
+                            <TextBlock Style="{StaticResource T.Body}" FontSize="12" Foreground="{StaticResource B.Warn}" Text="{Binding ManualInstallHint}" />
+                        </Border>
+                        </StackPanel>
+
+                        <!-- changelog -->
+                        <StackPanel Grid.Row="3" Margin="0,16,0,0" Visibility="{Binding Changelog, Converter={StaticResource NullToCollapsed}}">
+                            <TextBlock Text="WAS IST NEU" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
+                            <Border Style="{StaticResource Tile.Inner}" Padding="14,12,6,12" BorderBrush="#12FFFFFF" BorderThickness="1">
+                                <ScrollViewer Style="{StaticResource SV.Slim}" MaxHeight="230">
+                                    <ui:MarkdownView Markdown="{Binding Changelog}" Margin="0,0,8,0" />
+                                </ScrollViewer>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- progress -->
+                        <StackPanel Grid.Row="4" Margin="0,18,0,0">
+                            <!-- download/install steps; hidden after a failed CHECK (nothing was downloaded or installed) -->
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding State, Converter={StaticResource EnumIs}, ConverterParameter='Downloading,Verifying,ReadyToInstall,Installing,Failed'}"
+                                                     Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding State, Converter={StaticResource EnumIs}, ConverterParameter='Failed'}" Value="True" />
+                                                <Condition Binding="{Binding DataContext.IsUpdateCheckFailure, ElementName=RootGrid}" Value="True" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <!-- steps -->
+                            <Grid>
+                                <Grid Margin="0,12,0,0" VerticalAlignment="Top">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Rectangle Grid.Column="1" Height="1.5" Fill="#26FFFFFF" />
+                                </Grid>
+                                <ItemsControl x:Name="UpdateStepsList" ItemsSource="{Binding DataContext.UpdateSteps.Items, ElementName=RootGrid}"
+                                              ItemTemplate="{StaticResource UpdateStepTemplate}" Focusable="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Rows="1" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                            </Grid>
+
+                            <!-- bar -->
+                            <Grid Margin="0,18,0,0"
+                                  Visibility="{Binding State, Converter={StaticResource EnumToVis}, ConverterParameter='Downloading,Verifying,ReadyToInstall,Installing'}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid Height="6" VerticalAlignment="Center">
+                                    <Border CornerRadius="3" Background="{StaticResource B.Track}" />
+                                    <Border CornerRadius="3" Background="{StaticResource B.Accent}" RenderTransformOrigin="0,0.5">
+                                        <Border.RenderTransform>
+                                            <ScaleTransform ScaleX="{Binding ProgressPercent, Converter={StaticResource PercentToScale}}" />
+                                        </Border.RenderTransform>
+                                    </Border>
+                                </Grid>
+                                <TextBlock Grid.Column="1" FontFamily="{StaticResource F.Number}" FontSize="13" Margin="12,0,0,0" MinWidth="44"
+                                           TextAlignment="Right" Text="{Binding ProgressPercent, StringFormat={}{0:0} %}" />
+                            </Grid>
+                            <Grid Margin="0,8,0,0"
+                                  Visibility="{Binding State, Converter={StaticResource EnumToVis}, ConverterParameter='Downloading,Verifying,ReadyToInstall,Installing'}">
+                                <TextBlock Text="{Binding ProgressText}" Style="{StaticResource T.Caption}" FontFamily="{StaticResource F.Number}"
+                                           HorizontalAlignment="Left" />
+                                <TextBlock Text="{Binding SpeedText}" Style="{StaticResource T.Caption}" FontFamily="{StaticResource F.Number}"
+                                           HorizontalAlignment="Center" />
+                                <TextBlock Text="{Binding EtaText}" Style="{StaticResource T.Caption}" FontFamily="{StaticResource F.Number}"
+                                           HorizontalAlignment="Right" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- error -->
+                        <Border Grid.Row="5" Margin="0,16,0,0" CornerRadius="10" Padding="12,10" Background="#1AFF2A2A"
+                                BorderBrush="#59FF2A2A" BorderThickness="1"
+                                Visibility="{Binding ErrorText, Converter={StaticResource NullToCollapsed}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Path Data="M 0,0 L 8,8 M 8,0 L 0,8" Stroke="{StaticResource B.RedHot}" StrokeThickness="1.8" Margin="0,4,10,0"
+                                      VerticalAlignment="Top" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                <TextBlock Grid.Column="1" Text="{Binding ErrorText}" Style="{StaticResource T.Body}" FontSize="12" />
+                            </Grid>
+                        </Border>
+
+                        <!-- actions -->
+                        <Grid Grid.Row="6" Margin="0,22,0,0">
+                            <Button Style="{StaticResource Btn.Link}" Command="{Binding OpenReleasePageCommand}" HorizontalAlignment="Left"
+                                    VerticalAlignment="Center" Content="Release auf GitHub ansehen"
+                                    Visibility="{Binding AvailableVersion, Converter={StaticResource NullToCollapsed}}" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <!-- idle / up to date / checking -->
+                                <Button Style="{StaticResource Btn.Ghost}" Content="Nach Updates suchen" Padding="16,9" Margin="10,0,0,0"
+                                        Command="{Binding CheckCommand}">
+                                    <Button.Visibility>
+                                        <Binding Path="State" Converter="{StaticResource EnumToVis}"
+                                                 ConverterParameter="Idle,Checking,UpToDate" />
+                                    </Button.Visibility>
+                                </Button>
+                                <!-- download running -->
+                                <Button Style="{StaticResource Btn.Ghost}" Content="Abbrechen" Padding="16,9" Margin="10,0,0,0" MinWidth="110"
+                                        Command="{Binding CancelCommand}"
+                                        Visibility="{Binding State, Converter={StaticResource EnumToVis}, ConverterParameter='Downloading'}" />
+                                <!-- later / close -->
+                                <Button x:Name="UpdateLaterButton" Padding="16,9" Margin="10,0,0,0" MinWidth="110"
+                                        Command="{Binding CloseOverlayCommand}">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource Btn.Ghost}">
+                                            <Setter Property="Content" Value="Schließen" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsUpdateAvailable}" Value="True">
+                                                    <Setter Property="Content" Value="Später" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding State, Converter={StaticResource EnumIs}, ConverterParameter='Downloading,Verifying,ReadyToInstall,Installing'}"
+                                                             Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <!-- check failed while a verified update is still known: installing it stays possible, but only
+                                     under its own explicit label (the primary button then re-checks) -->
+                                <Button x:Name="UpdateInstallKnownButton" Padding="16,9" Margin="10,0,0,0"
+                                        Content="{Binding AvailableVersion}" ContentStringFormat="{}{0} installieren"
+                                        Command="{Binding DownloadAndInstallCommand}">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource Btn.Ghost}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding State, Converter={StaticResource EnumIs}, ConverterParameter='Failed'}" Value="True" />
+                                                        <Condition Binding="{Binding DataContext.IsUpdateCheckFailure, ElementName=RootGrid}" Value="True" />
+                                                        <Condition Binding="{Binding IsUpdateAvailable}" Value="True" />
+                                                        <Condition Binding="{Binding CanAutoInstall}" Value="True" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <!-- install (explicit consent) / retry of what failed -->
+                                <Button x:Name="UpdateInstallButton" Padding="20,10" Margin="10,0,0,0" MinWidth="170">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource Btn.Primary}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Setter Property="Content" Value="Jetzt installieren" />
+                                            <Setter Property="Command" Value="{Binding DownloadAndInstallCommand}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsUpdateAvailable}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding State, Converter={StaticResource EnumIs}, ConverterParameter='Checking,Downloading,Verifying,ReadyToInstall,Installing'}"
+                                                             Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                                <!-- download/installation failed: repeat exactly that (explicit label) -->
+                                                <DataTrigger Binding="{Binding State, Converter={StaticResource EnumIs}, ConverterParameter='Failed'}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                    <Setter Property="Content" Value="Installation wiederholen" />
+                                                </DataTrigger>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding State, Converter={StaticResource EnumIs}, ConverterParameter='Failed'}" Value="True" />
+                                                        <Condition Binding="{Binding IsUpdateAvailable}" Value="False" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Content" Value="Erneut prüfen" />
+                                                    <Setter Property="Command" Value="{Binding CheckCommand}" />
+                                                </MultiDataTrigger>
+                                                <!-- no automatic installation possible: the primary action leads to the release page -->
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding IsUpdateAvailable}" Value="True" />
+                                                        <Condition Binding="{Binding CanAutoInstall}" Value="False" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Content" Value="Zur Download-Seite" />
+                                                    <Setter Property="Command" Value="{Binding OpenReleasePageCommand}" />
+                                                </MultiDataTrigger>
+                                                <!-- the CHECK failed: retrying means checking again, never installing the previously known
+                                                     release (declared last so it wins over the triggers above) -->
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding State, Converter={StaticResource EnumIs}, ConverterParameter='Failed'}" Value="True" />
+                                                        <Condition Binding="{Binding DataContext.IsUpdateCheckFailure, ElementName=RootGrid}" Value="True" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Content" Value="Erneut prüfen" />
+                                                    <Setter Property="Command" Value="{Binding CheckCommand}" />
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- ====================================================== shown while closing restores synchronously -->
+        <Grid x:Name="ClosingOverlay" Visibility="Collapsed" Background="#F207070A">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                <TextBlock Text="WIEDERHERSTELLUNG" FontFamily="{StaticResource F.Number}" FontSize="25" Foreground="{StaticResource B.Text}"
+                           HorizontalAlignment="Center" />
+                <TextBlock Text="Alle Änderungen werden zurückgesetzt – das Fenster schließt sich danach automatisch."
+                           Style="{StaticResource T.Dim}" FontSize="14" HorizontalAlignment="Center" Margin="0,8,0,0" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

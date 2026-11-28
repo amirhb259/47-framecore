@@ -1,0 +1,316 @@
+# Versioned release: tag v<SemVer> (or manual dispatch) → test → self-contained publish → optional Authenticode →
+# Inno Setup installer → portable zip → SHA256SUMS → signed update manifest (self-verified against the app's
+# trust anchor) → GitHub release with stable asset names.
+#
+# Secrets:
+#   UPDATE_SIGNING_KEY   required – PEM (or base64 PKCS#8) ECDSA P-256 private key, see SECURITY.md
+#   CODESIGN_PFX_BASE64  optional – base64 of the Authenticode .pfx
+#   CODESIGN_PASSWORD    optional – password of that .pfx
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version ohne "v" (z. B. 2.0.1 oder 2.1.0-beta.1). Der Tag v<version> wird auf dem gewählten Commit erstellt.'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  NUGET_XMLDOC_MODE: skip
+  SETUP_NAME: 47ZenkaiBooster-Setup-x64.exe
+  PORTABLE_NAME: 47ZenkaiBooster-Portable-x64.zip
+
+jobs:
+  build:
+    name: Build, sign & package
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+      prerelease: ${{ steps.ver.outputs.prerelease }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine version
+        id: ver
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $raw = if ($env:EVENT_NAME -eq 'workflow_dispatch') { $env:INPUT_VERSION } else { $env:REF_NAME }
+          $v = "$raw".Trim()
+          if ($v -match '^[vV]') { $v = $v.Substring(1) }
+          if ($v -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$') {
+            throw "Ungültige Version '$raw' – erwartet SemVer wie 2.0.1 oder 2.1.0-beta.1."
+          }
+          $tag = "v$v"
+          if ($env:EVENT_NAME -eq 'workflow_dispatch') {
+            # Exit code 2 ("not found") is the expected case – it must not turn into a terminating error.
+            $PSNativeCommandUseErrorActionPreference = $false
+            git ls-remote --exit-code --tags origin "refs/tags/$tag" | Out-Null
+            if ($LASTEXITCODE -eq 0) { throw "Tag $tag existiert bereits – Releases werden nie überschrieben." }
+            if ($LASTEXITCODE -ne 2) { throw "git ls-remote fehlgeschlagen (Exit-Code $LASTEXITCODE) – Tag-Prüfung nicht möglich." }
+            # ls-remote exits 2 for "tag not found" (the expected case); the Actions pwsh wrapper would otherwise
+            # fail the step with that last native exit code.
+            $global:LASTEXITCODE = 0
+          }
+          $propsVersion = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if ($propsVersion -ne $v) {
+            Write-Output "::warning title=Version::Directory.Build.props enthält $propsVersion, das Release wird als $v gebaut. Bitte Directory.Build.props anpassen."
+          }
+          $pre = if ($v.Contains('-')) { 'true' } else { 'false' }
+          "version=$v"    | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag"      | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "prerelease=$pre" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "VERSION=$v"    | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TAG=$tag"      | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CHANNEL=$(if ($pre -eq 'true') { 'beta' } else { 'stable' })" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "Release $tag (Prerelease: $pre)"
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore ZenkaiBooster.sln
+
+      - name: Build
+        run: dotnet build ZenkaiBooster.sln -c Release --no-restore "-p:Version=$env:VERSION"
+
+      # Also a release gate: the tests fail when CHANGELOG.md has no section for this version.
+      - name: Test
+        run: dotnet test ZenkaiBooster.sln -c Release --no-build --logger "trx;LogFileName=tests.trx" --results-directory TestResults
+
+      - name: Publish (self-contained win-x64)
+        run: |
+          dotnet publish src/ZenkaiBooster/ZenkaiBooster.csproj -c Release -r win-x64 --self-contained true "-p:Version=$env:VERSION" -o artifacts/publish
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish exit $LASTEXITCODE" }
+          $fv = (Get-Item artifacts/publish/47ZenkaiBooster.exe).VersionInfo.ProductVersion
+          if (-not $fv.StartsWith($env:VERSION)) { throw "Publizierte EXE hat Version '$fv', erwartet $env:VERSION." }
+          New-Item -ItemType Directory -Force artifacts/release | Out-Null
+
+      - name: Prepare Authenticode certificate (optional)
+        id: codesign
+        env:
+          CODESIGN_PFX_BASE64: ${{ secrets.CODESIGN_PFX_BASE64 }}
+          CODESIGN_PASSWORD: ${{ secrets.CODESIGN_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CODESIGN_PFX_BASE64) -or [string]::IsNullOrEmpty($env:CODESIGN_PASSWORD)) {
+            Write-Output '::notice title=Code-Signing::Keine Authenticode-Secrets hinterlegt – EXE und Setup bleiben unsigniert (Update-Manifest wird trotzdem signiert).'
+            'enabled=false' | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CODESIGN_PFX_BASE64))
+          "CODESIGN_PFX_PATH=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          'enabled=true' | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Sign application executable
+        if: steps.codesign.outputs.enabled == 'true'
+        env:
+          CODESIGN_PASSWORD: ${{ secrets.CODESIGN_PASSWORD }}
+        run: ./installer/sign.ps1 artifacts/publish/47ZenkaiBooster.exe
+
+      - name: Ensure Inno Setup 6
+        run: |
+          # Preinstalled on some runner images; choco may install per-machine to either Program Files folder.
+          $candidates = @(
+            (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+            (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'),
+            (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'))
+          $iscc = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup konnte nicht installiert werden (choco exit $LASTEXITCODE)." }
+            $iscc = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC.exe nicht gefunden (gesucht: $($candidates -join ', '))." }
+          "ISCC: $iscc"
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build installer
+        env:
+          CODESIGN_ENABLED: ${{ steps.codesign.outputs.enabled }}
+          CODESIGN_PASSWORD: ${{ secrets.CODESIGN_PASSWORD }}
+        run: |
+          $isccArgs = @('/Q', "/DAppVersion=$env:VERSION", "/DSourceDir=$PWD\artifacts\publish", "/O$PWD\artifacts\installer")
+          if ($env:CODESIGN_ENABLED -eq 'true') {
+            # ISCC signs Setup and the uninstaller through this hook; sign.ps1 reads the secrets from the environment.
+            $script = Join-Path $PWD 'installer\sign.ps1'
+            if ($script -match '[\s"]') { throw "Pfad mit Leerzeichen/Anführungszeichen wird für den SignTool-Aufruf nicht unterstützt: $script" }
+            $isccArgs += '/DUseSignTool'
+            $isccArgs += "/Szenkaisign=powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script `$f"
+          }
+          & $env:ISCC @isccArgs installer\ZenkaiBooster.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC exit $LASTEXITCODE" }
+          Copy-Item "artifacts/installer/$env:SETUP_NAME" "artifacts/release/$env:SETUP_NAME"
+
+      - name: Remove certificate
+        if: always() && steps.codesign.outputs.enabled == 'true'
+        run: Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $env:RUNNER_TEMP 'codesign.pfx')
+
+      - name: Installer smoke test (per-user install + uninstall)
+        run: |
+          $setup = Resolve-Path "artifacts/release/$env:SETUP_NAME"
+          $dir = Join-Path $env:RUNNER_TEMP 'zb-install'
+          $p = Start-Process $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=`"$dir`"", "/LOG=`"$env:RUNNER_TEMP\install.log`"") -PassThru
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'Setup hat sich nicht beendet.' }
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\install.log" -Tail 40; throw "Setup exit $($p.ExitCode)" }
+          $installed = (Get-Item "$dir\47ZenkaiBooster.exe").VersionInfo.ProductVersion
+          if (-not $installed.StartsWith($env:VERSION)) { throw "Installierte Version '$installed' ≠ $env:VERSION" }
+          $u = Start-Process "$dir\unins000.exe" -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$env:RUNNER_TEMP\uninstall.log`"") -PassThru
+          if (-not $u.WaitForExit(300000)) { $u.Kill(); throw 'Deinstallation (inkl. --restore-all) hat sich nicht beendet.' }
+          $deadline = (Get-Date).AddMinutes(3)
+          while ((Test-Path "$dir\47ZenkaiBooster.exe") -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+          if (Test-Path "$dir\47ZenkaiBooster.exe") { Get-Content "$env:RUNNER_TEMP\uninstall.log" -Tail 40 -ErrorAction SilentlyContinue; throw 'Deinstallation hat die Dateien nicht entfernt.' }
+          'Installer-Smoke-Test OK'
+
+      - name: Portable zip
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = Join-Path $PWD "artifacts/release/$env:PORTABLE_NAME"
+          [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path artifacts/publish), $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
+
+      - name: SHA256SUMS.txt
+        run: |
+          Push-Location artifacts/release
+          $lines = foreach ($f in @($env:SETUP_NAME, $env:PORTABLE_NAME)) {
+            '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 $f).Hash.ToLowerInvariant(), $f
+          }
+          # sha256sum format, LF line endings, no BOM – verifiable with `sha256sum -c SHA256SUMS.txt`
+          [IO.File]::WriteAllText((Join-Path $PWD 'SHA256SUMS.txt'), (($lines -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
+          Get-Content SHA256SUMS.txt
+          Pop-Location
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          dotnet tools/ManifestSigner/bin/Release/net8.0/ManifestSigner.dll changelog --file CHANGELOG.md --version $env:VERSION --out artifacts/release-notes.md
+          if ($LASTEXITCODE -ne 0) { throw 'CHANGELOG.md enthält keinen Abschnitt für diese Version.' }
+
+      - name: Create update manifest
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          $url = "https://github.com/$env:REPOSITORY/releases/download/$env:TAG/$env:SETUP_NAME"
+          dotnet tools/ManifestSigner/bin/Release/net8.0/ManifestSigner.dll make --version $env:VERSION --channel $env:CHANNEL `
+            --installer "artifacts/release/$env:SETUP_NAME" --url $url --changelog artifacts/release-notes.md `
+            --out artifacts/release/update-manifest.json
+          if ($LASTEXITCODE -ne 0) { throw "ManifestSigner make exit $LASTEXITCODE" }
+
+      - name: Sign update manifest
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:UPDATE_SIGNING_KEY)) {
+            throw 'Secret UPDATE_SIGNING_KEY fehlt – ohne signiertes Manifest kann der Auto-Updater das Release nicht annehmen (siehe SECURITY.md).'
+          }
+          dotnet tools/ManifestSigner/bin/Release/net8.0/ManifestSigner.dll sign --manifest artifacts/release/update-manifest.json --out artifacts/release/update-manifest.json.sig
+          if ($LASTEXITCODE -ne 0) { throw "ManifestSigner sign exit $LASTEXITCODE" }
+
+      # The app trusts exactly the key compiled into ManifestVerifier.cs – refuse to publish anything it would reject.
+      - name: Self-verify against the app's trust anchor
+        run: |
+          $src = Get-Content -Raw src/ZenkaiBooster/Update/ManifestVerifier.cs
+          $m = [regex]::Match($src, 'PublicKeySpki\s*=\s*"([A-Za-z0-9+/=]+)"')
+          if (-not $m.Success) { throw 'PublicKeySpki nicht in ManifestVerifier.cs gefunden.' }
+          dotnet tools/ManifestSigner/bin/Release/net8.0/ManifestSigner.dll verify --manifest artifacts/release/update-manifest.json `
+            --sig artifacts/release/update-manifest.json.sig --pub $m.Groups[1].Value --installer "artifacts/release/$env:SETUP_NAME"
+          if ($LASTEXITCODE -ne 0) { throw 'UPDATE_SIGNING_KEY passt nicht zum öffentlichen Schlüssel in ManifestVerifier.cs – Release abgebrochen.' }
+          Copy-Item artifacts/release-notes.md artifacts/release/release-notes.md
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ steps.ver.outputs.version }}
+          path: artifacts/release/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-test-results
+          path: TestResults/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  publish:
+    name: Publish GitHub release
+    runs-on: ubuntu-latest
+    needs: build
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+      TAG: ${{ needs.build.outputs.tag }}
+      PRERELEASE: ${{ needs.build.outputs.prerelease }}
+      EVENT_NAME: ${{ github.event_name }}
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-${{ needs.build.outputs.version }}
+          path: dist
+
+      - name: Create release (draft → upload → publish)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG existiert bereits – Releases werden nie überschrieben."
+            exit 1
+          fi
+          sha256sum -c SHA256SUMS.txt
+
+          args=(--repo "$GITHUB_REPOSITORY" --title "47 ZENKAI BOOSTER $TAG" --notes-file release-notes.md --draft)
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then args+=(--target "$GITHUB_SHA"); else args+=(--verify-tag); fi
+          if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
+
+          # Draft first: clients (auto-updater, /releases/latest links) never see a release with missing assets.
+          gh release create "$TAG" "${args[@]}" \
+            "$SETUP_NAME" "$PORTABLE_NAME" update-manifest.json update-manifest.json.sig SHA256SUMS.txt
+
+          count=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')
+          if [ "$count" -ne 5 ]; then echo "::error::Erwartet 5 Assets, gefunden $count."; exit 1; fi
+
+          if [ "$PRERELEASE" = "true" ]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          else
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          fi
+          echo "Veröffentlicht: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+          {
+            echo "### 47 ZENKAI BOOSTER $TAG"
+            echo ""
+            echo "- Installer: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$SETUP_NAME"
+            echo "- Portable: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$PORTABLE_NAME"
+            echo "- Immer aktuell: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/$SETUP_NAME"
+          } >> "$GITHUB_STEP_SUMMARY"

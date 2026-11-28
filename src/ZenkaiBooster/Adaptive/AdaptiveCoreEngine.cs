@@ -1,0 +1,913 @@
+using System.Diagnostics;
+using System.Globalization;
+using ZenkaiBooster.Core;
+using ZenkaiBooster.Optimization;
+
+namespace ZenkaiBooster.Adaptive;
+
+/// <summary>
+/// Adaptive Core Engine: finds real CPU bottlenecks and competing background load (kernel ETW via
+/// <see cref="KernelSchedulerMonitor"/>) and applies CPU-scheduling changes (power plan, game priority, game High-QoS,
+/// EcoQoS / CPU sets for measured contenders) <b>only if they measurably help</b>.
+/// <para>Every candidate runs an A/B/A experiment: baseline 15 s → apply → settle 3 s → trial 15 s → (if better) revert →
+/// settle 3 s → control 10 s → keep (re-apply) only if the control fell back towards the baseline
+/// (<see cref="ExperimentDecision"/>). Every change goes through the existing managers (write-ahead journal); a revert
+/// restores exactly the entries the change created (<see cref="RestoreCoordinator.RestoreEntries"/>). Kept changes are
+/// re-validated every 10 min and stay journaled, so session end / watchdog restore them like everything else.</para>
+/// <para>Self-load: kernel captures are never taken during frame-based measurement windows (they would bias the
+/// result), and otherwise only every 30–60 s for 3 s. Status events ≤ 1 Hz.</para>
+/// Never touches clocks, voltages, power limits, drivers or the kernel; never Realtime; never the game's CPU affinity.
+/// </summary>
+public sealed class AdaptiveCoreEngine : IDisposable
+{
+    private const string Src = "AdaptiveCore";
+
+    // ---------------------------------------------------------------- protocol
+    public const int BaselineSeconds = 15;
+    public const int SettleSeconds = 3;
+    public const int TrialSeconds = 15;
+    public const int ControlSeconds = 10;
+    public const int MaxAttemptsPerCandidate = 2;
+    private static readonly TimeSpan PauseBetweenExperiments = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan RevalidateInterval = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan RevalidateRetry = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan ObserveInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan IdleInterval = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan ThreadRefreshInterval = TimeSpan.FromSeconds(5);
+    private const double ContenderMinSharePercent = 5;
+    private const int MaxHistory = 40;
+    private const long PublishIntervalMs = 1000;
+
+    // Candidate ids (stable, used in logs and for the attempt bookkeeping).
+    public const string PowerPlanId = "power-plan";
+    public const string GamePriorityId = "game-priority";
+    public const string GameQosId = "game-qos";
+    public const string ContenderEcoQosId = "contender-ecoqos";
+    public const string ContenderCpuSetsId = "contender-cpusets";
+
+    private static readonly CultureInfo De = CultureInfo.GetCultureInfo("de-DE");
+
+    private readonly BoosterConfig _cfg;
+    private readonly IChangeJournal _journal;
+    private readonly CpuOptimizer _cpu;
+    private readonly BackgroundManager _bg;
+    private readonly PowerManager _power;
+    private readonly KernelSchedulerMonitor _kernel;
+    private readonly Func<TimeSpan, FrameStats?> _frameStats;
+    private readonly IReadOnlyList<IRestoreHandler> _handlers;
+
+    private readonly CancellationTokenSource _stopCts = new();
+    private volatile bool _stopping;
+    private volatile bool _disposed;
+    private int _running;
+
+    // state (guarded by _state)
+    private readonly object _state = new();
+    private string _phase = "Bereit";
+    private SchedulerStats? _lastStats;
+    private readonly List<ExperimentRecord> _experiments = new();
+    private readonly List<KeptChange> _kept = new();
+    private readonly Dictionary<string, int> _attempts = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _notApplicable = new(StringComparer.Ordinal);
+
+    // status throttle (guarded by _publishLock)
+    private readonly object _publishLock = new();
+    private readonly Timer _publishTimer;
+    private long _lastPublishMs = long.MinValue / 2;
+    private bool _publishScheduled;
+
+    private long _lastThreadRefreshMs;
+
+    private enum CandidateKind { PowerPlan, GamePriority, GameQos, ContenderEcoQos, ContenderCpuSets }
+
+    /// <param name="Targets">Contender processes (pid + creation time, so a recycled pid is never changed); empty otherwise.</param>
+    private sealed record Candidate(string Id, CandidateKind Kind, string Name, string Description, double Score,
+        IReadOnlyList<(int Pid, long StartTime)> Targets);
+
+    private static readonly IReadOnlyList<(int Pid, long StartTime)> NoTargets = Array.Empty<(int, long)>();
+
+    private sealed class KeptChange
+    {
+        public required Candidate Candidate { get; init; }
+        public required List<string> EntryIds { get; set; }
+        public required double? DeltaPercent { get; set; }
+        public required long ValidatedMs { get; set; }
+    }
+
+    /// <summary>Result of one experiment run.</summary>
+    private enum RunResult { NotStarted, Kept, NotKept }
+
+    public AdaptiveCoreEngine(BoosterConfig cfg, IChangeJournal journal, CpuOptimizer cpu, BackgroundManager bg, PowerManager power,
+        KernelSchedulerMonitor kernel, Func<TimeSpan, FrameStats?> frameStats)
+    {
+        _cfg = cfg ?? throw new ArgumentNullException(nameof(cfg));
+        _journal = journal ?? throw new ArgumentNullException(nameof(journal));
+        _cpu = cpu ?? throw new ArgumentNullException(nameof(cpu));
+        _bg = bg ?? throw new ArgumentNullException(nameof(bg));
+        _power = power ?? throw new ArgumentNullException(nameof(power));
+        _kernel = kernel ?? throw new ArgumentNullException(nameof(kernel));
+        _frameStats = frameStats ?? throw new ArgumentNullException(nameof(frameStats));
+
+        // Exactly the kinds the candidates can create – reverting an experiment never needs anything else.
+        var handlers = new List<IRestoreHandler>();
+        handlers.AddRange(_power.CreateRestoreHandlers());
+        handlers.AddRange(_cpu.CreateRestoreHandlers());
+        handlers.AddRange(_bg.CreateRestoreHandlers());
+        _handlers = handlers;
+
+        _publishTimer = new Timer(_ => PublishScheduled(), null, Timeout.Infinite, Timeout.Infinite);
+    }
+
+    /// <summary>Raised on the thread pool, at most once per second, with the latest state.</summary>
+    public event Action<AdaptiveCoreStatus>? StatusChanged;
+
+    public bool IsStopping => _stopping;
+
+    /// <summary>No new experiments or changes after this call; a running wait/capture is aborted. Never blocks.</summary>
+    public void BeginStop()
+    {
+        _stopping = true;
+        try { _stopCts.Cancel(); }
+        catch (ObjectDisposedException) { /* disposed */ }
+        catch (AggregateException ex) { Log.Warn(Src, "Abbruch meldete Fehler", ex); }
+    }
+
+    /// <summary>Snapshot of the current state (thread-safe).</summary>
+    public AdaptiveCoreStatus GetStatus()
+    {
+        lock (_state)
+        {
+            return new AdaptiveCoreStatus(
+                _phase,
+                _lastStats,
+                _experiments.ToArray(),
+                _kept.Select(DescribeKept).ToArray());
+        }
+    }
+
+    // =====================================================================================================
+    // main loop
+    // =====================================================================================================
+    /// <summary>Long-running loop owned by the boost session. Ends on cancellation, BeginStop or game exit. Never throws.</summary>
+    public async Task RunAsync(GameProcessInfo game, CancellationToken ct)
+    {
+        if (game is null) return;
+        if (Interlocked.Exchange(ref _running, 1) == 1)
+        {
+            Log.Warn(Src, "RunAsync läuft bereits – zweiter Aufruf ignoriert.");
+            return;
+        }
+
+        CancellationTokenSource? linked = null;
+        try
+        {
+            linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _stopCts.Token);
+            var token = linked.Token;
+
+            SetPhase("Kernel-Analyse wird vorbereitet …");
+            bool kernelOk = !_stopping && await Task.Run(() => _kernel.Start(game.Pid), token).ConfigureAwait(false);
+            if (!kernelOk)
+            {
+                string why = _kernel.LastError ?? "unbekannter Grund";
+                Log.Info(Src, $"Kernel-Analyse nicht verfügbar ({why}) – Experimente nur mit Frame-Daten.");
+                lock (_state) _lastStats = KernelSchedulerMonitor.Unavailable(why);
+            }
+
+            if (!_cfg.EnableAdaptive)
+            {
+                await ObserveOnlyAsync(game, kernelOk, token).ConfigureAwait(false);
+                return;
+            }
+
+            while (!token.IsCancellationRequested && !_stopping)
+            {
+                if (!IsAlive(game))
+                {
+                    SetPhase("nanos world wurde beendet – Adaptive Core Engine angehalten.");
+                    break;
+                }
+                if (!await WaitForGameReadyAsync(game, kernelOk, token).ConfigureAwait(false)) break;
+
+                // 1) re-validate kept changes that are due
+                KeptChange? due = NextDueKept();
+                if (due != null)
+                {
+                    await RevalidateAsync(due, game, kernelOk, token).ConfigureAwait(false);
+                    await PauseAsync(game, PauseBetweenExperiments, "Pause nach der Überprüfung", token).ConfigureAwait(false);
+                    continue;
+                }
+
+                // 2) scheduler analysis (3 s kernel window)
+                SchedulerStats? stats = kernelOk ? await AnalyzeAsync("Analysiere Scheduler (Kernel-ETW, 3 s) …", token).ConfigureAwait(false) : null;
+
+                // 3) best remaining candidate
+                Candidate? candidate = PickCandidate(game, stats);
+                if (candidate == null)
+                {
+                    await IdleAsync(game, token).ConfigureAwait(false);
+                    continue;
+                }
+
+                await RunExperimentAsync(candidate, game, kernelOk, revalidation: null, token).ConfigureAwait(false);
+                await PauseAsync(game, PauseBetweenExperiments, "Pause zwischen Experimenten", token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // normal stop
+        }
+        catch (Exception ex)
+        {
+            Log.Error(Src, "Adaptive Core Engine unerwartet beendet", ex);
+            SetPhase("Adaptive Core Engine angehalten (Fehler – Details im Log).");
+        }
+        finally
+        {
+            try { _kernel.Stop(); } catch (Exception ex) { Log.Warn(Src, "Kernel-Analyse konnte nicht beendet werden", ex); }
+            if (_stopping) SetPhase("Beendet – alle Änderungen werden zurückgesetzt.");
+            linked?.Dispose();
+            Interlocked.Exchange(ref _running, 0);
+        }
+    }
+
+    /// <summary>EnableAdaptive = false: analysis only, no changes.</summary>
+    private async Task ObserveOnlyAsync(GameProcessInfo game, bool kernelOk, CancellationToken token)
+    {
+        Log.Info(Src, "Experimente in der Konfiguration deaktiviert – nur Analyse.");
+        while (!token.IsCancellationRequested && !_stopping && IsAlive(game))
+        {
+            if (kernelOk && IsForeground(game))
+                await AnalyzeAsync("Analysiere Scheduler (nur Beobachtung) …", token).ConfigureAwait(false);
+            for (int s = (int)ObserveInterval.TotalSeconds; s > 0 && !token.IsCancellationRequested; s--)
+            {
+                SetPhase(kernelOk
+                    ? $"Nur Beobachtung (Experimente deaktiviert) – nächste Analyse in {s} s"
+                    : "Nur Beobachtung (Experimente deaktiviert) – Kernel-Analyse nicht verfügbar");
+                await Task.Delay(1000, token).ConfigureAwait(false);
+            }
+        }
+    }
+
+    // =====================================================================================================
+    // experiment
+    // =====================================================================================================
+    private async Task<RunResult> RunExperimentAsync(Candidate candidate, GameProcessInfo game, bool kernelOk,
+        KeptChange? revalidation, CancellationToken token)
+    {
+        bool frameMode = HasFrameData();
+        bool kernelMode = !frameMode && kernelOk;
+        if (!frameMode && !kernelMode) return RunResult.NotStarted;
+        string prefix = revalidation != null ? $"Überprüfung „{candidate.Name}“" : $"Experiment „{candidate.Name}“";
+
+        // ---- A: baseline (without the change)
+        MeasurementWindow baseline = await MeasureAsync(BaselineSeconds, $"{prefix}: Basislinie", kernelMode, game, token).ConfigureAwait(false);
+        string? invalid = ExperimentDecision.Validate(baseline);
+        if (invalid != null)
+        {
+            Log.Info(Src, $"{prefix}: Basislinie verworfen – {invalid}");
+            SetPhase($"{prefix}: Basislinie verworfen – {invalid}");
+            return RunResult.NotStarted;
+        }
+        if (_stopping || token.IsCancellationRequested) return RunResult.NotStarted;
+
+        // ---- apply
+        string recordId = Guid.NewGuid().ToString("N")[..12];
+        AddRecord(new ExperimentRecord(recordId, candidate.Name, candidate.Description, DateTime.UtcNow, ExperimentOutcome.Running,
+            baseline.MeanFps, null, baseline.Low1Fps, null, null, revalidation != null ? "Erneute Überprüfung läuft …" : "Läuft …"));
+
+        var (applied, ids) = Apply(candidate, game);
+        if (ids.Count == 0)
+        {
+            if (candidate.Kind is CandidateKind.ContenderEcoQos or CandidateKind.ContenderCpuSets)
+            {
+                // The measured processes ended, are protected or already throttled – the contender set changes over time,
+                // so this counts as an attempt instead of excluding the candidate for the whole session.
+                if (revalidation == null) CountAttempt(candidate.Id);
+                UpdateRecord(recordId, ExperimentOutcome.Skipped, null, null,
+                    "Keiner der gemessenen Prozesse konnte geändert werden (beendet, geschützt oder bereits gedrosselt).");
+            }
+            else if (applied)
+            {
+                lock (_state) _notApplicable.Add(candidate.Id);
+                UpdateRecord(recordId, ExperimentOutcome.Skipped, null, null, "Keine Änderung nötig – Einstellung ist bereits aktiv.");
+            }
+            else
+            {
+                if (revalidation == null) CountAttempt(candidate.Id);
+                UpdateRecord(recordId, ExperimentOutcome.Failed, null, null, "Änderung konnte nicht angewendet werden (Details im Log).");
+            }
+            return RunResult.NotKept;
+        }
+        if (revalidation == null) CountAttempt(candidate.Id);
+        Log.Info(Src, $"{prefix}: angewendet ({ids.Count} Journal-Eintrag/-Einträge).");
+
+        try
+        {
+            // ---- B: trial (with the change)
+            await SettleAsync($"{prefix}: Einschwingen", game, token).ConfigureAwait(false);
+            MeasurementWindow trial = await MeasureAsync(TrialSeconds, $"{prefix}: Testphase (mit Änderung)", kernelMode, game, token).ConfigureAwait(false);
+            var stage1 = ExperimentDecision.Evaluate(baseline, trial);
+
+            bool reverted = Revert(candidate, ids);
+            ids = Array.Empty<string>();
+            if (stage1.Outcome != ExperimentOutcome.Running)
+            {
+                FinishRecord(recordId, stage1.Outcome, baseline, trial, stage1.DeltaPercent,
+                    stage1.Verdict + (reverted ? " Änderung zurückgenommen." : RevertFailedText));
+                Log.Info(Src, $"{prefix}: {stage1.Outcome} – {stage1.Verdict}");
+                return RunResult.NotKept;
+            }
+            if (!reverted)
+            {
+                // The control window must run WITHOUT the change – with a (partly) failed revert it would measure the change
+                // again and the A/B/A confirmation would be meaningless. The entries stay journaled (restored at session end).
+                FinishRecord(recordId, ExperimentOutcome.Inconclusive, baseline, trial, stage1.DeltaPercent,
+                    stage1.Verdict + " Kontrollmessung nicht möglich, weil die Zurücknahme fehlschlug – Änderung verworfen." + RevertFailedText);
+                Log.Warn(Src, $"{prefix}: Zurücknahme vor der Kontrollmessung fehlgeschlagen – Ergebnis nicht bestätigbar.");
+                return RunResult.NotKept;
+            }
+
+            // ---- A': control (change reverted)
+            await SettleAsync($"{prefix}: Rücknahme, Einschwingen", game, token).ConfigureAwait(false);
+            MeasurementWindow control = await MeasureAsync(ControlSeconds, $"{prefix}: Kontrollmessung (ohne Änderung)", kernelMode, game, token).ConfigureAwait(false);
+            var stage2 = ExperimentDecision.Evaluate(baseline, trial, control);
+            Log.Info(Src, $"{prefix}: {stage2.Outcome} – {stage2.Verdict}");
+
+            if (stage2.Outcome != ExperimentOutcome.Kept)
+            {
+                FinishRecord(recordId, stage2.Outcome, baseline, trial, stage2.DeltaPercent, stage2.Verdict);
+                return RunResult.NotKept;
+            }
+            if (_stopping || token.IsCancellationRequested)
+            {
+                FinishRecord(recordId, ExperimentOutcome.Inconclusive, baseline, trial, stage2.DeltaPercent, "Abgebrochen – der Boost wird beendet.");
+                return RunResult.NotKept;
+            }
+
+            // ---- keep: re-apply
+            var (reapplied, keptIds) = Apply(candidate, game);
+            if (keptIds.Count == 0)
+            {
+                FinishRecord(recordId, ExperimentOutcome.Failed, baseline, trial, stage2.DeltaPercent,
+                    stage2.Verdict + (reapplied ? " Erneutes Anwenden war nicht mehr nötig." : " Erneutes Anwenden fehlgeschlagen."));
+                return RunResult.NotKept;
+            }
+            lock (_state)
+            {
+                _kept.Add(new KeptChange
+                {
+                    Candidate = candidate,
+                    EntryIds = keptIds.ToList(),
+                    DeltaPercent = stage2.DeltaPercent,
+                    ValidatedMs = Environment.TickCount64
+                });
+            }
+            FinishRecord(recordId, ExperimentOutcome.Kept, baseline, trial, stage2.DeltaPercent, stage2.Verdict);
+            return RunResult.Kept;
+        }
+        catch (OperationCanceledException)
+        {
+            // Changes still applied stay journaled – the session restore right after this reverts them.
+            FinishRecord(recordId, ExperimentOutcome.Inconclusive, baseline, null, null,
+                "Abgebrochen – der Boost wird beendet, alle Änderungen werden zurückgesetzt.");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Log.Error(Src, $"{prefix} fehlgeschlagen", ex);
+            if (ids.Count > 0) Revert(candidate, ids);
+            FinishRecord(recordId, ExperimentOutcome.Failed, baseline, null, null, "Experiment fehlgeschlagen: " + ex.Message);
+            return RunResult.NotKept;
+        }
+    }
+
+    private const string RevertFailedText = " Zurücknahme fehlgeschlagen – wird beim Beenden des Boosts erneut versucht.";
+
+    private async Task RevalidateAsync(KeptChange kept, GameProcessInfo game, bool kernelOk, CancellationToken token)
+    {
+        Candidate c = kept.Candidate;
+        Log.Info(Src, $"Überprüfe aktive Optimierung „{c.Name}“ (alle {RevalidateInterval.TotalMinutes:0} min).");
+        SetPhase($"Überprüfung „{c.Name}“: Änderung wird vorübergehend zurückgenommen …");
+
+        lock (_state) _kept.Remove(kept);
+        if (!Revert(c, kept.EntryIds))
+        {
+            // Entries are still journaled (restored at session end). Keep tracking them and try again later.
+            lock (_state)
+            {
+                kept.ValidatedMs = Environment.TickCount64 - (long)(RevalidateInterval - RevalidateRetry).TotalMilliseconds;
+                _kept.Add(kept);
+            }
+            return;
+        }
+
+        await SettleAsync($"Überprüfung „{c.Name}“: Einschwingen", game, token).ConfigureAwait(false);
+        RunResult result = await RunExperimentAsync(c, game, kernelOk, kept, token).ConfigureAwait(false);
+        if (result != RunResult.NotStarted) return; // Kept → re-added with fresh entries; NotKept → stays reverted
+
+        // The baseline could not be measured (alt-tab, loading …): put the change back and try again in 2 minutes.
+        if (_stopping || token.IsCancellationRequested) return;
+        var (_, ids) = Apply(c, game);
+        if (ids.Count == 0)
+        {
+            Log.Warn(Src, $"„{c.Name}“ konnte nach abgebrochener Überprüfung nicht erneut angewendet werden.");
+            return;
+        }
+        lock (_state)
+        {
+            _kept.Add(new KeptChange
+            {
+                Candidate = c,
+                EntryIds = ids.ToList(),
+                DeltaPercent = kept.DeltaPercent,
+                ValidatedMs = Environment.TickCount64 - (long)(RevalidateInterval - RevalidateRetry).TotalMilliseconds
+            });
+        }
+        Publish();
+    }
+
+    private KeptChange? NextDueKept()
+    {
+        long now = Environment.TickCount64;
+        lock (_state)
+            return _kept.FirstOrDefault(k => now - k.ValidatedMs >= (long)RevalidateInterval.TotalMilliseconds);
+    }
+
+    // =====================================================================================================
+    // candidates
+    // =====================================================================================================
+    private Candidate? PickCandidate(GameProcessInfo game, SchedulerStats? stats)
+    {
+        var list = new List<Candidate>();
+        try
+        {
+            if (Allowed(PowerPlanId) && (_cfg.SwitchToHighPerformancePlan || _cfg.ForceMinProcessorState100)
+                && PowerManager.IsActivePlanHighPerformance() == false
+                && _power.PlannedActions() is { Any: true } plan)
+            {
+                // Name and text follow what PowerManager.Apply will actually do – e.g. no "Höchstleistung" on systems that
+                // only ship "Balanced" (then only the processor states of the active plan change).
+                string what = plan.SwitchScheme
+                    ? _cfg.ForceMinProcessorState100
+                        ? "Wechsel auf „Höchstleistung“, minimaler/maximaler Prozessorzustand 100 % (nur Netzbetrieb)."
+                        : "Wechsel auf den Energiesparplan „Höchstleistung“."
+                    : "Minimaler/maximaler Prozessorzustand des aktiven Energiesparplans auf 100 % (nur Netzbetrieb).";
+                list.Add(new Candidate(PowerPlanId, CandidateKind.PowerPlan,
+                    plan.SwitchScheme ? "Energiesparplan Höchstleistung" : "Prozessorzustand 100 %",
+                    what, 5, NoTargets));
+            }
+
+            if (Allowed(GamePriorityId) && _cpu.NeedsGamePriority(game))
+            {
+                double score = 3;
+                if (stats is { Available: true })
+                {
+                    score += Math.Min(3, stats.GameInvoluntaryPreemptionsPerSec / 100.0);
+                    if (stats.ReadyLatencyP99Us > 500) score += 1;
+                }
+                list.Add(new Candidate(GamePriorityId, CandidateKind.GamePriority, "Spielpriorität",
+                    $"Prozesspriorität von {game.Name} auf „{PriorityText(_cfg.GamePriority)}“.", score, NoTargets));
+            }
+
+            if (Allowed(GameQosId) && _cpu.NeedsGameQos(game, out bool ecoQos))
+            {
+                list.Add(new Candidate(GameQosId, CandidateKind.GameQos, "Hohe QoS für das Spiel",
+                    "Energiedrosselung (EcoQoS) für den Spielprozess und alle Spiel-Threads abgeschaltet.", ecoQos ? 6 : 2, NoTargets));
+            }
+
+            // Contender actions are gated by the configuration: DeprioritizeBackgroundProcesses → EcoQoS + lower priority,
+            // UseCpuSetsForBackground → CPU-set confinement. A disabled action is never tried.
+            bool ecoQosEnabled = _cfg.DeprioritizeBackgroundProcesses && Allowed(ContenderEcoQosId);
+            bool cpuSetsEnabled = _cfg.UseCpuSetsForBackground && Allowed(ContenderCpuSetsId);
+            if (ecoQosEnabled || cpuSetsEnabled)
+            {
+                // Source: the kernel scheduler window (CPU time actually taken from the game's hot threads). Without one
+                // (kernel ETW unavailable), the CPU load of the configured background processes (BackgroundProcessesToDeprioritize)
+                // – the A/B/A frame measurement then decides whether throttling them helps.
+                bool fromKernel = stats is { Available: true };
+                IReadOnlyList<ContentionSample> samples = fromKernel ? stats!.TopContenders : _bg.SampleConfiguredBackgroundLoad(game);
+
+                var eligible = new List<(ContentionSample Sample, string Name, long Start)>();
+                foreach (var s in samples)
+                {
+                    if (!_bg.IsEligibleContender(s.Pid, game, out string name)) continue;
+                    long start = ProcessIdentity.GetStartTime(s.Pid);
+                    if (start != 0) eligible.Add((s, name, start));
+                }
+                double share = eligible.Sum(e => e.Sample.SharePercent);
+                // Contender actions only pay off when other processes really take CPU time from the game's hot threads
+                // and interrupts/DPCs (which no process setting can move) are not the larger cause.
+                bool dpcDominant = fromKernel && stats!.DpcIsrPercentMaxCpu > share;
+                if (eligible.Count > 0 && share >= ContenderMinSharePercent && !dpcDominant)
+                {
+                    var targets = eligible.Select(e => (e.Sample.Pid, e.Start)).ToArray();
+                    string unit = fromKernel ? "ms/s" : "ms/s CPU";
+                    string who = string.Join(", ", eligible.Take(4).Select(e =>
+                        $"{e.Name} ({e.Sample.StolenMsPerSec.ToString("0.#", De)} {unit})"));
+                    if (!fromKernel) who = "konfigurierte Hintergrundprozesse mit CPU-Last – " + who;
+                    if (ecoQosEnabled)
+                    {
+                        list.Add(new Candidate(ContenderEcoQosId, CandidateKind.ContenderEcoQos, "Konkurrenten drosseln",
+                            BackgroundManager.EcoQosSupported
+                                ? $"EcoQoS und niedrigere Priorität für: {who}."
+                                : $"Niedrigere Priorität für: {who} (EcoQoS ist auf diesem Windows nicht verfügbar).",
+                            2 + share / 2, targets));
+                    }
+                    int lp = _bg.ConfinementProcessorCount;
+                    if (cpuSetsEnabled && lp > 0 && _cpu.Topology.LogicalProcessors >= 4)
+                    {
+                        list.Add(new Candidate(ContenderCpuSetsId, CandidateKind.ContenderCpuSets, "Konkurrenten auslagern",
+                            $"Auf die letzten {lp} logischen Prozessoren begrenzt: {who}.", 1 + share / 3, targets));
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn(Src, "Kandidatenauswahl fehlgeschlagen", ex);
+        }
+        return list.OrderByDescending(c => c.Score).FirstOrDefault();
+    }
+
+    private bool Allowed(string id)
+    {
+        lock (_state)
+        {
+            if (_notApplicable.Contains(id)) return false;
+            if (_attempts.TryGetValue(id, out int n) && n >= MaxAttemptsPerCandidate) return false;
+            return !_kept.Any(k => k.Candidate.Id == id);
+        }
+    }
+
+    private void CountAttempt(string id)
+    {
+        lock (_state) _attempts[id] = (_attempts.TryGetValue(id, out int n) ? n : 0) + 1;
+    }
+
+    private (bool Ok, IReadOnlyList<string> EntryIds) Apply(Candidate c, GameProcessInfo game)
+    {
+        if (_stopping) return (false, Array.Empty<string>());
+        try
+        {
+            IReadOnlyList<string> ids;
+            bool ok;
+            switch (c.Kind)
+            {
+                case CandidateKind.PowerPlan:
+                    ok = _power.Apply(_journal, out ids);
+                    break;
+                case CandidateKind.GamePriority:
+                    ok = _cpu.ApplyGamePriority(game, _journal, out ids);
+                    break;
+                case CandidateKind.GameQos:
+                    ok = _cpu.ApplyGameQos(game, _journal, out ids);
+                    break;
+                case CandidateKind.ContenderEcoQos:
+                    // BackgroundManager itself refuses when DeprioritizeBackgroundProcesses is off (and PickCandidate never offers it).
+                    ok = _bg.ApplyEcoQos(LiveTargets(c), game, _journal, out ids) > 0;
+                    break;
+                case CandidateKind.ContenderCpuSets:
+                    // BackgroundManager itself refuses when UseCpuSetsForBackground is off (and PickCandidate never offers it).
+                    ok = _bg.ConfineProcesses(LiveTargets(c), game, _journal, out ids) > 0;
+                    break;
+                default:
+                    return (false, Array.Empty<string>());
+            }
+            // Contender actions: "nothing changed" means the processes are gone/protected → not applicable, not an error.
+            if (ids.Count == 0 && c.Kind is CandidateKind.ContenderEcoQos or CandidateKind.ContenderCpuSets) ok = true;
+            return (ok, ids);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(Src, $"„{c.Name}“ konnte nicht angewendet werden", ex);
+            return (false, Array.Empty<string>());
+        }
+    }
+
+    /// <summary>Pids of the candidate's contender processes that are still the measured instances (pid not recycled).</summary>
+    private static int[] LiveTargets(Candidate c) =>
+        c.Targets.Where(t => ProcessIdentity.IsSameProcess(t.Pid, t.StartTime)).Select(t => t.Pid).ToArray();
+
+    /// <summary>Restores exactly the given entries. True when everything was reverted.</summary>
+    private bool Revert(Candidate c, IReadOnlyCollection<string> entryIds)
+    {
+        try
+        {
+            var ids = new List<string>(entryIds);
+            if (c.Kind == CandidateKind.GameQos)
+            {
+                // Threads tagged later by RefreshGameThreads share one journal entry – include it and stop tagging first.
+                string? threadEntry = _cpu.StopGameThreadTagging();
+                if (threadEntry != null && !ids.Contains(threadEntry)) ids.Add(threadEntry);
+            }
+            if (ids.Count == 0) return true;
+            RestoreReport report = RestoreCoordinator.RestoreEntries(_journal, _handlers, ids);
+            if (report.Failed > 0)
+            {
+                Log.Warn(Src, $"„{c.Name}“: {report.Failed} Änderung(en) konnten nicht sofort zurückgenommen werden (bleiben im Journal).");
+                return false;
+            }
+            Log.Info(Src, $"„{c.Name}“ zurückgenommen ({report.Restored} Änderung(en)).");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error(Src, $"„{c.Name}“ konnte nicht zurückgenommen werden", ex);
+            return false;
+        }
+    }
+
+    // =====================================================================================================
+    // measurement & waiting
+    // =====================================================================================================
+    private async Task<MeasurementWindow> MeasureAsync(int seconds, string label, bool kernelMode, GameProcessInfo game, CancellationToken token)
+    {
+        bool foreground = true;
+        var captures = new List<Task<SchedulerStats>>(2);
+        for (int i = 1; i <= seconds; i++)
+        {
+            // Fallback objective only: two 3-s kernel windows inside a long phase, one inside a short phase.
+            if (kernelMode && (i == 2 || (seconds >= 12 && i == seconds - 5)))
+                captures.Add(_kernel.CaptureAsync(KernelSchedulerMonitor.DefaultWindow, token));
+            SetPhase($"{label} ({i}/{seconds} s)");
+            await Task.Delay(1000, token).ConfigureAwait(false);
+            if (!IsForeground(game)) foreground = false;
+            Housekeeping(game);
+        }
+
+        FrameStats? f = kernelMode ? null : SafeFrameStats(TimeSpan.FromSeconds(seconds));
+        double? coverage = null;
+        if (f != null && f.SampleCount > 0 && f.AvgFrameTimeMs > 0)
+        {
+            coverage = Math.Min(1.0, f.AvgFrameTimeMs * f.SampleCount / (seconds * 1000.0));
+        }
+
+        double? p99 = null, pre = null;
+        if (captures.Count > 0)
+        {
+            SchedulerStats[] results = await Task.WhenAll(captures).ConfigureAwait(false);
+            var ok = results.Where(r => r.Available && r.GameContextSwitchesPerSec > 0 && r.ReadyLatencyP99Us > 0).ToList();
+            if (ok.Count > 0)
+            {
+                p99 = ok.Average(r => r.ReadyLatencyP99Us);
+                pre = ok.Average(r => r.GameInvoluntaryPreemptionsPerSec);
+                lock (_state) _lastStats = ok[^1];
+            }
+        }
+
+        return new MeasurementWindow(seconds, foreground, f?.SampleCount ?? 0, f?.Fps, f?.OnePercentLowFps,
+            f?.MaxFrameTimeMs, coverage, p99, pre);
+    }
+
+    private async Task<SchedulerStats?> AnalyzeAsync(string phase, CancellationToken token)
+    {
+        SetPhase(phase);
+        SchedulerStats stats = await _kernel.CaptureAsync(KernelSchedulerMonitor.DefaultWindow, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        lock (_state) _lastStats = stats;
+        Publish();
+        if (!stats.Available) Log.Debug(Src, "Kernel-Fenster nicht verfügbar: " + stats.Error);
+        return stats.Available ? stats : null;
+    }
+
+    private async Task SettleAsync(string label, GameProcessInfo game, CancellationToken token)
+    {
+        for (int i = 1; i <= SettleSeconds; i++)
+        {
+            SetPhase($"{label} ({i}/{SettleSeconds} s)");
+            await Task.Delay(1000, token).ConfigureAwait(false);
+            Housekeeping(game);
+        }
+    }
+
+    private async Task PauseAsync(GameProcessInfo game, TimeSpan pause, string label, CancellationToken token)
+    {
+        int total = (int)pause.TotalSeconds;
+        for (int i = 1; i <= total && !token.IsCancellationRequested && !_stopping; i++)
+        {
+            SetPhase($"{label} ({i}/{total} s)");
+            await Task.Delay(1000, token).ConfigureAwait(false);
+            Housekeeping(game);
+        }
+    }
+
+    private async Task IdleAsync(GameProcessInfo game, CancellationToken token)
+    {
+        int total = (int)IdleInterval.TotalSeconds;
+        for (int s = total; s > 0 && !token.IsCancellationRequested && !_stopping; s--)
+        {
+            int kept;
+            lock (_state) kept = _kept.Count;
+            SetPhase(kept > 0
+                ? $"Alle Kandidaten geprüft – {kept} Optimierung(en) aktiv, Überwachung (nächste Analyse in {s} s)"
+                : $"Alle Kandidaten geprüft – keine Änderung brachte messbaren Vorteil, Überwachung (nächste Analyse in {s} s)");
+            await Task.Delay(1000, token).ConfigureAwait(false);
+            Housekeeping(game);
+            if (NextDueKept() != null) return;
+        }
+    }
+
+    /// <summary>Waits until the game is in the foreground and a measurement source delivers data. False = stop.</summary>
+    private async Task<bool> WaitForGameReadyAsync(GameProcessInfo game, bool kernelOk, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested && !_stopping)
+        {
+            if (!IsAlive(game)) return false;
+            bool fg = IsForeground(game);
+            bool data = HasFrameData() || kernelOk;
+            if (fg && data) return true;
+            SetPhase(!fg
+                ? "Warte, bis nanos world im Vordergrund ist …"
+                : "Warte auf Messdaten (Frame-Messung) …");
+            await Task.Delay(1000, token).ConfigureAwait(false);
+            Housekeeping(game);
+        }
+        return false;
+    }
+
+    /// <summary>Per-second chores while waiting: High-QoS for new game threads (only active while game-qos is applied).</summary>
+    private void Housekeeping(GameProcessInfo game)
+    {
+        long now = Environment.TickCount64;
+        if (now - _lastThreadRefreshMs < (long)ThreadRefreshInterval.TotalMilliseconds) return;
+        _lastThreadRefreshMs = now;
+        if (_stopping) return;
+        try
+        {
+            int n = _cpu.RefreshGameThreads(game);
+            if (n > 0) Log.Info(Src, $"{n} neue Spiel-Thread(s) auf hohe QoS gesetzt.");
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(Src, "Aktualisierung der Spiel-Threads fehlgeschlagen: " + ex.Message);
+        }
+    }
+
+    private bool HasFrameData()
+    {
+        FrameStats? f = SafeFrameStats(TimeSpan.FromSeconds(2));
+        return f is { SampleCount: > 1, Fps: > 0 };
+    }
+
+    private FrameStats? SafeFrameStats(TimeSpan window)
+    {
+        try { return _frameStats(window); }
+        catch (Exception ex)
+        {
+            Log.Debug(Src, "Frame-Statistik nicht verfügbar: " + ex.Message);
+            return null;
+        }
+    }
+
+    private static bool IsForeground(GameProcessInfo game) => AdaptiveNative.ForegroundProcessId() == game.Pid;
+
+    private static bool IsAlive(GameProcessInfo game)
+    {
+        if (game.StartTime != 0) return ProcessIdentity.IsSameProcess(game.Pid, game.StartTime);
+        try
+        {
+            using var p = Process.GetProcessById(game.Pid);
+            return !p.HasExited;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // =====================================================================================================
+    // status
+    // =====================================================================================================
+    private void AddRecord(ExperimentRecord r)
+    {
+        lock (_state)
+        {
+            _experiments.Add(r);
+            if (_experiments.Count > MaxHistory) _experiments.RemoveRange(0, _experiments.Count - MaxHistory);
+        }
+        Publish();
+    }
+
+    private void UpdateRecord(string id, ExperimentOutcome outcome, double? trialFps, double? delta, string verdict)
+    {
+        lock (_state)
+        {
+            int i = _experiments.FindIndex(e => e.Id == id);
+            if (i >= 0) _experiments[i] = _experiments[i] with { Outcome = outcome, TrialFps = trialFps ?? _experiments[i].TrialFps, DeltaPercent = delta, Verdict = verdict };
+        }
+        Log.Info(Src, $"Experiment {id}: {outcome} – {verdict}");
+        Publish();
+    }
+
+    private void FinishRecord(string id, ExperimentOutcome outcome, MeasurementWindow baseline, MeasurementWindow? trial, double? delta, string verdict)
+    {
+        lock (_state)
+        {
+            int i = _experiments.FindIndex(e => e.Id == id);
+            if (i >= 0)
+            {
+                _experiments[i] = _experiments[i] with
+                {
+                    Outcome = outcome,
+                    BaselineFps = baseline.MeanFps,
+                    BaselineLow1Fps = baseline.Low1Fps,
+                    TrialFps = trial?.MeanFps,
+                    TrialLow1Fps = trial?.Low1Fps,
+                    DeltaPercent = delta,
+                    Verdict = verdict
+                };
+            }
+        }
+        Publish();
+    }
+
+    private static string DescribeKept(KeptChange k)
+    {
+        string delta = k.DeltaPercent is { } d ? $" ({(d >= 0 ? "+" : "−")}{Math.Abs(d).ToString("0.0", De)} %)" : "";
+        return k.Candidate.Name + delta + ": " + k.Candidate.Description;
+    }
+
+    private void SetPhase(string phase)
+    {
+        lock (_state)
+        {
+            if (_phase == phase) return;
+            _phase = phase;
+        }
+        Publish();
+    }
+
+    /// <summary>
+    /// Raises StatusChanged at most once per second; a change inside the interval is sent at its end (latest state).
+    /// The snapshot is taken and raised under <see cref="_publishLock"/>, so the engine thread and the timer callback can
+    /// never deliver an older snapshot after a newer one (the only subscriber, BoostSession, just enqueues it).
+    /// </summary>
+    private void Publish()
+    {
+        if (StatusChanged == null || _disposed) return;
+        lock (_publishLock)
+        {
+            if (_disposed) return;
+            long now = Environment.TickCount64;
+            long due = _lastPublishMs + PublishIntervalMs;
+            if (now < due)
+            {
+                if (!_publishScheduled)
+                {
+                    _publishScheduled = true;
+                    try { _publishTimer.Change(due - now, Timeout.Infinite); }
+                    catch (ObjectDisposedException) { _publishScheduled = false; }
+                }
+                return;
+            }
+            _lastPublishMs = now;
+            Raise(GetStatus());
+        }
+    }
+
+    private void PublishScheduled()
+    {
+        lock (_publishLock)
+        {
+            _publishScheduled = false;
+            if (_disposed) return;
+            long now = Environment.TickCount64;
+            long due = _lastPublishMs + PublishIntervalMs;
+            if (due - now > 50)
+            {
+                // An immediate publish happened after this timer was armed → keep the ≤ 1 Hz limit, send at the new due time.
+                _publishScheduled = true;
+                try { _publishTimer.Change(due - now, Timeout.Infinite); }
+                catch (ObjectDisposedException) { _publishScheduled = false; }
+                return;
+            }
+            _lastPublishMs = now;
+            Raise(GetStatus());
+        }
+    }
+
+    private void Raise(AdaptiveCoreStatus status)
+    {
+        try { StatusChanged?.Invoke(status); }
+        catch (Exception ex) { Log.Warn(Src, "Status-Handler hat eine Ausnahme ausgelöst", ex); }
+    }
+
+    private static string PriorityText(string p) => p switch
+    {
+        "High" => "Hoch",
+        "AboveNormal" => "Höher als normal",
+        _ => p
+    };
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        BeginStop();
+        _disposed = true;
+        lock (_publishLock)
+        {
+            try { _publishTimer.Dispose(); } catch { /* ignore */ }
+        }
+        try { _stopCts.Dispose(); } catch { /* ignore */ }
+    }
+}

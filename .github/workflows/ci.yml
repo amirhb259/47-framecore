@@ -1,0 +1,114 @@
+# Build + test on every push and pull request. No secrets are used here.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  NUGET_XMLDOC_MODE: skip
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  build-test:
+    name: Build & Test
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore ZenkaiBooster.sln
+
+      - name: Build (Release)
+        run: dotnet build ZenkaiBooster.sln -c Release --no-restore
+
+      - name: Test
+        run: dotnet test ZenkaiBooster.sln -c Release --no-build --logger "trx;LogFileName=tests.trx" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  installer:
+    name: Installer (unsigned smoke build)
+    runs-on: windows-latest
+    needs: build-test
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Publish (self-contained win-x64)
+        run: dotnet publish src/ZenkaiBooster/ZenkaiBooster.csproj -c Release -r win-x64 --self-contained true -o artifacts/publish
+
+      - name: Ensure Inno Setup 6
+        run: |
+          # Preinstalled on some runner images; choco may install per-machine to either Program Files folder.
+          $candidates = @(
+            (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+            (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'),
+            (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'))
+          $iscc = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup konnte nicht installiert werden (choco exit $LASTEXITCODE)." }
+            $iscc = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC.exe nicht gefunden (gesucht: $($candidates -join ', '))." }
+          "ISCC: $iscc"
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build installer
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          & $env:ISCC /Q "/DAppVersion=$version" "/DSourceDir=$PWD\artifacts\publish" "/O$PWD\artifacts\installer" installer\ZenkaiBooster.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC exit $LASTEXITCODE" }
+          Get-ChildItem artifacts\installer | Format-Table Name, Length
+
+      - name: Install / uninstall smoke test (per-user, silent)
+        run: |
+          $setup = Resolve-Path artifacts\installer\47ZenkaiBooster-Setup-x64.exe
+          $dir = Join-Path $env:RUNNER_TEMP 'zb-install'
+          $p = Start-Process $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=`"$dir`"", "/LOG=`"$env:RUNNER_TEMP\install.log`"") -PassThru
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'Setup hat sich nicht beendet.' }
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\install.log" -Tail 40; throw "Setup exit $($p.ExitCode)" }
+          if (-not (Test-Path "$dir\47ZenkaiBooster.exe")) { throw 'Installierte EXE fehlt.' }
+          $u = Start-Process "$dir\unins000.exe" -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$env:RUNNER_TEMP\uninstall.log`"") -PassThru
+          if (-not $u.WaitForExit(300000)) { $u.Kill(); throw 'Deinstallation (inkl. --restore-all) hat sich nicht beendet.' }
+          # The uninstaller hands over to a temporary copy of itself; wait until the folder is gone.
+          $deadline = (Get-Date).AddMinutes(3)
+          while ((Test-Path "$dir\47ZenkaiBooster.exe") -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+          if (Test-Path "$dir\47ZenkaiBooster.exe") { Get-Content "$env:RUNNER_TEMP\uninstall.log" -Tail 40 -ErrorAction SilentlyContinue; throw 'Deinstallation hat die Dateien nicht entfernt.' }
+          'Installer-Smoke-Test OK'

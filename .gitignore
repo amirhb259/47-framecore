@@ -1,0 +1,33 @@
+﻿# build output
+bin/
+obj/
+publish/
+artifacts/
+out/
+*.user
+*.suo
+*.binlog
+.vs/
+.vscode/
+.idea/
+TestResults/
+*.trx
+coverage*.xml
+
+# Inno Setup output
+installer/Output/
+
+# local secrets - never commit signing keys or certificates
+*.pem
+*.pfx
+*.p12
+*.key
+*.snk
+signing-key*
+.env
+.env.*
+
+# OS noise
+Thumbs.db
+Desktop.ini
+.DS_Store
