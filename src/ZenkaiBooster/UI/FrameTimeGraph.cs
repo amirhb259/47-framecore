@@ -29,11 +29,11 @@ public sealed class FrameTimeGraph : FrameworkElement
 
     public static readonly DependencyProperty LineBrushProperty = DependencyProperty.Register(
         nameof(LineBrush), typeof(Brush), typeof(FrameTimeGraph),
-        new FrameworkPropertyMetadata(Palette.RedHotBrush, FrameworkPropertyMetadataOptions.AffectsRender, OnBrushChanged));
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnBrushChanged)); // null = theme accent
 
     public static readonly DependencyProperty SpikeBrushProperty = DependencyProperty.Register(
         nameof(SpikeBrush), typeof(Brush), typeof(FrameTimeGraph),
-        new FrameworkPropertyMetadata(Palette.WarnBrush, FrameworkPropertyMetadataOptions.AffectsRender, OnBrushChanged));
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnBrushChanged)); // null = theme warning
 
     public static readonly DependencyProperty EmptyTextProperty = DependencyProperty.Register(
         nameof(EmptyText), typeof(string), typeof(FrameTimeGraph),
@@ -45,15 +45,16 @@ public sealed class FrameTimeGraph : FrameworkElement
         set => SetValue(FrameTimesProperty, value);
     }
     public int Capacity { get => (int)GetValue(CapacityProperty); set => SetValue(CapacityProperty, value); }
-    public Brush LineBrush { get => (Brush)GetValue(LineBrushProperty); set => SetValue(LineBrushProperty, value); }
-    public Brush SpikeBrush { get => (Brush)GetValue(SpikeBrushProperty); set => SetValue(SpikeBrushProperty, value); }
+    public Brush? LineBrush { get => (Brush?)GetValue(LineBrushProperty); set => SetValue(LineBrushProperty, value); }
+    public Brush? SpikeBrush { get => (Brush?)GetValue(SpikeBrushProperty); set => SetValue(SpikeBrushProperty, value); }
     public string EmptyText { get => (string)GetValue(EmptyTextProperty); set => SetValue(EmptyTextProperty, value); }
 
-    private static readonly Pen GridPen = FrozenPen(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF), 1, dashed: false);
-    private static readonly Pen GuidePen = FrozenPen(Color.FromArgb(0x30, 0xD6, 0xD6, 0xDE), 1, dashed: true);
-    private static readonly Brush LabelBrush = Palette.Frozen(Color.FromArgb(0x90, 0xA1, 0xA1, 0xAA));
-    private static readonly Brush LabelBackdrop = Palette.Frozen(Color.FromArgb(0xD8, 0x11, 0x11, 0x14));
-    private static readonly Brush EmptyBrush = Palette.Frozen(Color.FromArgb(0xB0, 0xA1, 0xA1, 0xAA));
+    // Theme-mapped in BuildPens (originals are the Crimson Black values).
+    private Pen GridPen = null!;
+    private Pen GuidePen = null!;
+    private Brush LabelBrush = null!;
+    private Brush LabelBackdrop = null!;
+    private Brush EmptyBrush = null!;
     private static readonly Typeface LabelFace = new(new FontFamily("Segoe UI Variable Text, Segoe UI"), FontStyles.Normal,
         FontWeights.Normal, FontStretches.Normal);
 
@@ -67,6 +68,7 @@ public sealed class FrameTimeGraph : FrameworkElement
         SnapsToDevicePixels = true;
         ClipToBounds = true;
         BuildPens();
+        ThemeManager.Changed += () => { BuildPens(); InvalidateVisual(); };
     }
 
     private static void OnBrushChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) => ((FrameTimeGraph)d).BuildPens();
@@ -81,6 +83,11 @@ public sealed class FrameTimeGraph : FrameworkElement
 
     private void BuildPens()
     {
+        GridPen = FrozenPen(ThemeManager.Map(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF)), 1, dashed: false);
+        GuidePen = FrozenPen(ThemeManager.Map(Color.FromArgb(0x30, 0xD6, 0xD6, 0xDE)), 1, dashed: true);
+        LabelBrush = Palette.Themed(Color.FromArgb(0x90, 0xA1, 0xA1, 0xAA));
+        LabelBackdrop = Palette.Themed(Color.FromArgb(0xD8, 0x11, 0x11, 0x14));
+        EmptyBrush = Palette.Themed(Color.FromArgb(0xB0, 0xA1, 0xA1, 0xAA));
         var line = LineBrush ?? Palette.RedHotBrush;
         _linePen = new Pen(line, 1.6) { LineJoin = PenLineJoin.Round };
         _linePen.Freeze();

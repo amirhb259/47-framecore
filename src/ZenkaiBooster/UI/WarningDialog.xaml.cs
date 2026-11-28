@@ -3,44 +3,89 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using ZenkaiBooster.Core;
 using ZenkaiBooster.Optimization;
 
 namespace ZenkaiBooster.UI;
 
-/// <summary>Modal consent dialog shown before any system change is made.</summary>
+/// <summary>One line of the compact summary: a short title, one short sentence, positive (check) or not applied (cross).</summary>
+public sealed record DialogLine(string Title, string Detail, bool Positive = true);
+
+/// <summary>
+/// Compact modal confirmation (start consent and ELITE SYSTEM MODE): short summary and a safety line up front, the complete
+/// change list and safety information behind "Details &amp; Sicherheit". Nothing changes until the consent box is ticked and
+/// the primary button pressed.
+/// </summary>
 public partial class WarningDialog : Window
 {
     public WarningDialog(BoosterConfig cfg)
     {
         InitializeComponent();
-        ChangeList.ItemsSource = BuildChangeList(cfg);
+        ChangeList.ItemsSource = BuildChangeList(cfg).Select(s => new DialogLine("", s)).ToList();
+        MainText.Text = "Windows wird für nanos world optimiert, solange der Boost läuft.";
+        SummaryList.ItemsSource = BuildSummary(cfg);
         Header.MouseLeftButtonDown += Header_MouseLeftButtonDown;
-        Loaded += (_, _) => AgreeBox.Focus();
+        Loaded += (_, _) =>
+        {
+            AnimateIn();
+#if DEBUG
+            if (Environment.GetEnvironmentVariable("ZB_UI_DIALOG_DETAILS") == "1") DetailsToggle.IsChecked = true; // design preview
+#endif
+            AgreeBox.Focus();
+        };
+    }
+
+    /// <summary>Subtle entry: fade 0 → 1 and scale 97 % → 100 % (180 ms, ease-out). Respects "Animationen aus" in Windows.</summary>
+    private void AnimateIn()
+    {
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            Card.Opacity = 1;
+            CardScale.ScaleX = CardScale.ScaleY = 1;
+            return;
+        }
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var d = TimeSpan.FromMilliseconds(180);
+        Card.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, d) { EasingFunction = ease });
+        CardScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.97, 1, d) { EasingFunction = ease });
+        CardScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.97, 1, d) { EasingFunction = ease });
+    }
+
+    private void DetailsToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        bool open = DetailsToggle.IsChecked == true;
+        BodyScroll.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        if (open && SystemParameters.ClientAreaAnimation)
+            BodyScroll.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
+    }
+
+    /// <summary>The things a player needs to know before starting – one short line each (the details list has the rest).</summary>
+    internal static IReadOnlyList<DialogLine> BuildSummary(BoosterConfig cfg)
+    {
+        var lines = new List<DialogLine>();
+        lines.Add(cfg.EnableAdaptive
+            ? new DialogLine("Adaptive Optimierung", "Nur Änderungen mit messbarem Vorteil bleiben aktiv.")
+            : new DialogLine("Adaptive Optimierung", "In der Konfiguration ausgeschaltet.", Positive: false));
+        var pauses = new List<string>();
+        if (BackgroundManager.GetEffectiveServicesToPause(cfg).Count > 0) pauses.Add("Update- und Indizierungsdienste");
+        if (cfg.DisableRadeonChill) pauses.Add("Radeon Chill");
+        if (cfg.CloseOneDriveDuringSession) pauses.Add("OneDrive");
+        if (pauses.Count > 0) lines.Add(new DialogLine("Während der Sitzung pausiert", string.Join(", ", pauses) + "."));
+        lines.Add(new DialogLine("Messung", "Frametimes, Scheduler und Sensoren – rein lesend."));
+        return lines;
     }
 
     /// <summary>
-    /// Shows the dialog modally. Returns true only if the user ticked the consent box and pressed
-    /// "ZUSTIMMEN &amp; STARTEN". Never throws.
+    /// Shows the start consent modally. Returns true only if the user ticked the consent box and pressed "Starten".
+    /// Never throws.
     /// </summary>
     public static bool Confirm(Window owner, BoosterConfig cfg)
     {
         try
         {
             var dlg = new WarningDialog(cfg ?? new BoosterConfig());
-            Rect? workArea = null;
-            if (owner is not null && owner.IsLoaded && owner.IsVisible && owner.WindowState != WindowState.Minimized)
-            {
-                dlg.Owner = owner;
-                dlg.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-                workArea = GetWorkArea(owner);
-            }
-            else
-            {
-                dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            }
-            dlg.FitInto(workArea);
-            bool ok = dlg.ShowDialog() == true;
+            bool ok = dlg.ShowCentered(owner);
             Log.Info("UI", ok ? "Warnhinweis bestätigt – Zustimmung erteilt." : "Warnhinweis abgebrochen.");
             return ok;
         }
@@ -50,6 +95,77 @@ public partial class WarningDialog : Window
             return false;
         }
     }
+
+    /// <summary>
+    /// Confirmation for the ELITE SYSTEM MODE: what will be tested on this PC (summary), everything skipped with its reason
+    /// and the full safety information (details). True only after the consent box was ticked and "Aktivieren" pressed.
+    /// Never throws.
+    /// </summary>
+    public static bool ConfirmElite(Window owner, ZenkaiBooster.Elite.EliteReadiness readiness)
+    {
+        try
+        {
+            var dlg = new WarningDialog(new BoosterConfig());
+            dlg.Title = "47 ZENKAI BOOSTER – Elite System Mode";
+            dlg.TitleText.Text = "Elite System Mode aktivieren?";
+            dlg.SubtitleText.Text = "Tiefgreifende Optimierung für nanos world";
+            dlg.MainText.Text = "Jede Maßnahme wird einzeln gemessen und nur behalten, wenn nanos world messbar profitiert.";
+
+            var available = readiness.Measures.Where(m => m.Available).ToList();
+            var skipped = readiness.Measures.Where(m => !m.Available).ToList();
+            var summary = available.Select(m => new DialogLine(m.Name, m.Summary ?? Shorten(m.Description))).ToList();
+            if (skipped.Count > 0)
+                summary.Add(new DialogLine($"{skipped.Count} Maßnahmen nicht angewendet",
+                    "Auf diesem PC nicht nötig oder bewusst ausgeschlossen – Gründe unter „Details & Sicherheit“.", Positive: false));
+            dlg.SummaryList.ItemsSource = summary;
+            dlg.SafetyLine.Text = "Notabschaltung jederzeit mit Strg + Alt + Umschalt + E – alles wird vollständig zurückgesetzt.";
+
+            dlg.ListLabel.Text = "ÄNDERUNGSÜBERSICHT FÜR DIESEN PC";
+            dlg.ChangeList.ItemsSource = available.Select(m => new DialogLine("Wird geprüft: " + m.Name, m.Description))
+                .Concat(skipped.Select(m => new DialogLine("Nicht angewendet: " + m.Name, m.Reason ?? "", Positive: false)))
+                .ToList();
+            dlg.RevertText.Text =
+                "Jede Änderung wird vorher mit ihrem Originalwert im Änderungsjournal gespeichert und vollständig zurückgesetzt: " +
+                "per Notabschaltung, beim Ausschalten des Elite-Modus, beim Beenden des Boosts, beim Schließen oder Absturz des " +
+                "Spiels oder des Tools (Wächterprozess) und nach einem Neustart. Audio-, Eingabe-, Netzwerk-, Anzeige- und " +
+                "Sicherheitsprozesse werden nie eingeschränkt. Kein Kernel-Treiber, keine Kernel-Patches, keine " +
+                "Sicherheitsabschaltung, kein Zugriff auf Spielspeicher oder Anti-Cheat, keine Grafikänderungen.";
+            dlg.AgreeText.Text = "Ich aktiviere den Elite-Modus ausdrücklich";
+            dlg.AcceptButton.Content = "Aktivieren";
+
+            bool ok = dlg.ShowCentered(owner);
+            Log.Info("UI", ok ? "ELITE SYSTEM MODE ausdrücklich bestätigt." : "ELITE SYSTEM MODE abgebrochen.");
+            return ok;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("UI", "Elite-Bestätigung konnte nicht angezeigt werden.", ex);
+            return false;
+        }
+    }
+
+    /// <summary>First sentence of a description (summary line); the full text stays in the details.</summary>
+    private static string Shorten(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+        int dot = text.IndexOf(". ", StringComparison.Ordinal);
+        return dot > 0 ? text[..(dot + 1)] : text;
+    }
+
+    private bool ShowCentered(Window owner)
+    {
+        Rect? workArea = null;
+        if (owner is not null && owner.IsLoaded && owner.IsVisible && owner.WindowState != WindowState.Minimized)
+        {
+            Owner = owner;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            workArea = GetWorkArea(owner);
+        }
+        else WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        FitInto(workArea);
+        return ShowDialog() == true;
+    }
+
 
     /// <summary>
     /// Human-readable German list of everything the session may change, derived from the config. In v2 the CPU, power and

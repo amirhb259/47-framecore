@@ -4,18 +4,18 @@ namespace ZenkaiBooster.Tests;
 
 /// <summary>
 /// File-level checks against a real nanos world install on this machine (found through the Steam libraries – no folder
-/// is hard-coded). Does not launch anything. On machines without the game these tests pass without asserting.
+/// is hard-coded). Does not launch anything. On machines without the game these tests are reported as skipped, never as passed.
 /// </summary>
 public class GameDetectionRealInstallTests
 {
     private static string? FindRealRoot() =>
         SteamLibraryLocator.FindKnownInstalls(GameInstallValidator.DefaultExeName).FirstOrDefault();
 
-    [Fact]
+    [SkippableFact]
     public void RealGameExe_PassesLayoutAndMetadata()
     {
         string? root = FindRealRoot();
-        if (root is null) return;
+        Skip.If(root is null, "nanos world ist auf diesem Rechner nicht installiert – Prüfung gegen die echte Installation nicht möglich.");
 
         string exe = Path.Combine(root, "NanosWorld", "Binaries", "Win64", GameInstallValidator.DefaultExeName);
         var layout = GameInstallValidator.ValidateLayout(exe, "NanosWorld-Win64-Shipping");
@@ -28,11 +28,11 @@ public class GameDetectionRealInstallTests
         Assert.True(verdict == GameMetadataVerdict.Confirmed, note + " – " + md!.Describe());
     }
 
-    [Fact]
+    [SkippableFact]
     public void RealLookAlikes_AreRejected()
     {
         string? root = FindRealRoot();
-        if (root is null) return;
+        Skip.If(root is null, "nanos world ist auf diesem Rechner nicht installiert – Prüfung gegen die echte Installation nicht möglich.");
 
         string win64 = Path.Combine(root, "NanosWorld", "Binaries", "Win64");
         var candidates = new[]

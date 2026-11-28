@@ -80,6 +80,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
     private readonly Func<TimeSpan, FrameStats?> _frameStats;
     private readonly Func<BottleneckReport?> _bottleneck;
     private readonly IContenderActions _contenders;
+    private readonly ZenkaiBooster.Elite.IEliteActions? _elite;
     private readonly IReadOnlyList<IRestoreHandler> _handlers;
 
     private readonly CancellationTokenSource _stopCts = new();
@@ -133,10 +134,11 @@ public sealed class AdaptiveCoreEngine : IDisposable
     /// <param name="contenders">Contender actions for the RAM / storage experiments (adapter over the background manager).</param>
     public AdaptiveCoreEngine(BoosterConfig cfg, IChangeJournal journal, CpuOptimizer cpu, BackgroundManager bg, PowerManager power,
         KernelSchedulerMonitor kernel, Func<TimeSpan, FrameStats?> frameStats, Func<BottleneckReport?> bottleneck,
-        IContenderActions contenders)
+        IContenderActions contenders, ZenkaiBooster.Elite.IEliteActions? elite = null)
     {
         _bottleneck = bottleneck ?? throw new ArgumentNullException(nameof(bottleneck));
         _contenders = contenders ?? throw new ArgumentNullException(nameof(contenders));
+        _elite = elite;
         _cfg = cfg ?? throw new ArgumentNullException(nameof(cfg));
         _journal = journal ?? throw new ArgumentNullException(nameof(journal));
         _cpu = cpu ?? throw new ArgumentNullException(nameof(cpu));
@@ -150,6 +152,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
         handlers.AddRange(_power.CreateRestoreHandlers());
         handlers.AddRange(_cpu.CreateRestoreHandlers());
         handlers.AddRange(_bg.CreateRestoreHandlers());
+        if (_elite != null) handlers.AddRange(_elite.CreateRestoreHandlers());
         _handlers = handlers;
 
         _publishTimer = new Timer(_ => PublishScheduled(), null, Timeout.Infinite, Timeout.Infinite);
@@ -545,7 +548,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
     /// <summary>Builds the plan for the current report, publishes it and logs/records it once per change.</summary>
     private ActionPlan UpdatePlan()
     {
-        ActionPlan plan = BottleneckActionPolicy.Plan(CurrentReport());
+        ActionPlan plan = _elite is { Active: true } ? BottleneckActionPolicy.PlanElite(CurrentReport()) : BottleneckActionPolicy.Plan(CurrentReport());
         string key = plan.Focus + "|" + string.Join(",", plan.Allowed.OrderBy(a => a)) + "|" + string.Join("|", plan.Notes);
         bool changed;
         lock (_state)
@@ -817,11 +820,81 @@ public sealed class AdaptiveCoreEngine : IDisposable
                     }
                 }
             }
+
+            AddEliteCandidates(list, game, stats, plan, onBattery);
         }
         catch (Exception ex)
         {
             Log.Warn(Src, "Kandidatenauswahl fehlgeschlagen", ex);
         }
+    }
+
+    // =====================================================================================================
+    // ELITE SYSTEM MODE candidates (only while the user activated the mode; each one A/B/A-tested like all others)
+    // =====================================================================================================
+    public const string EliteGpuPriorityId = ZenkaiBooster.Elite.EliteSystemMode.GpuPriorityId;
+    public const string EliteCorePartitionId = ZenkaiBooster.Elite.EliteSystemMode.CorePartitionId;
+    public const string EliteCpuPowerId = ZenkaiBooster.Elite.EliteSystemMode.CpuPowerId;
+
+    private static bool IsEliteKind(CandidateKind k) =>
+        k is CandidateKind.EliteGpuPriority or CandidateKind.EliteCorePartition or CandidateKind.EliteCpuPower;
+
+    private void AddEliteCandidates(List<Candidate> list, GameProcessInfo game, SchedulerStats? stats, ActionPlan plan, bool onBattery)
+    {
+        if (_elite is not { Active: true }) return;
+
+        if (plan.Allowed.Contains(CandidateKind.EliteGpuPriority) && Allowed(EliteGpuPriorityId) && _elite.NeedsGpuPriority(game))
+        {
+            list.Add(new Candidate(EliteGpuPriorityId, CandidateKind.EliteGpuPriority, "ELITE: GPU-Scheduling-Priorität",
+                $"GPU-Scheduling-Prioritätsklasse von {game.Name} auf „Hoch“ (D3DKMT).", plan.Focus == LimitKind.Gpu ? 5 : 3, NoTargets));
+        }
+
+        if (plan.Allowed.Contains(CandidateKind.EliteCorePartition) && Allowed(EliteCorePartitionId) && _elite.CorePlan is { } core)
+        {
+            double score = 3;
+            if (stats is { Available: true })
+            {
+                score += Math.Min(3, stats.GameInvoluntaryPreemptionsPerSec / 100.0);
+                if (stats.DpcIsrPercentMaxCpu > 5) score += 1;
+            }
+            list.Add(new Candidate(EliteCorePartitionId, CandidateKind.EliteCorePartition, "ELITE: Kern-Aufteilung",
+                core.Description + ".", score, NoTargets));
+        }
+
+        if (plan.Allowed.Contains(CandidateKind.EliteCpuPower) && Allowed(EliteCpuPowerId) && !onBattery)
+        {
+            var changes = _elite.PlannedPowerChanges();
+            if (changes.Count > 0)
+                list.Add(new Candidate(EliteCpuPowerId, CandidateKind.EliteCpuPower, "ELITE: Prozessor-Energieverwaltung",
+                    string.Join("; ", changes.Select(c => $"{c.Name}: {c.Why}")) + " (nur Netzbetrieb).", 4, NoTargets));
+            else
+                lock (_state) _notApplicable.Add(EliteCpuPowerId);
+        }
+    }
+
+    /// <summary>
+    /// Takes back every kept Elite change (Elite mode switched off by the user or by the emergency stop). Entries that
+    /// cannot be restored right now stay journaled and are restored at session end at the latest. Returns the number of
+    /// changes reverted.
+    /// </summary>
+    public int RevertElite(string why)
+    {
+        List<KeptChange> elite;
+        lock (_state)
+        {
+            elite = _kept.Where(k => IsEliteKind(k.Candidate.Kind)).ToList();
+            foreach (var k in elite) _kept.Remove(k);
+        }
+        int n = 0;
+        foreach (var kept in elite)
+        {
+            if (Revert(kept.Candidate, kept.EntryIds)) n++;
+            AddRecord(new ExperimentRecord(Guid.NewGuid().ToString("N")[..12], kept.Candidate.Name, kept.Candidate.Description,
+                DateTime.UtcNow, ExperimentOutcome.Reverted, null, null, null, null, kept.DeltaPercent, why));
+        }
+        // Elite entries of a running experiment are reverted by that experiment (Apply refuses while inactive).
+        Publish();
+        return n;
     }
 
     private bool Allowed(string id)
@@ -884,7 +957,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
     private void RevertPowerPlanOnBattery()
     {
         KeptChange? kept;
-        lock (_state) kept = _kept.FirstOrDefault(k => k.Candidate.Kind == CandidateKind.PowerPlan);
+        lock (_state) kept = _kept.FirstOrDefault(k => k.Candidate.Kind is CandidateKind.PowerPlan or CandidateKind.EliteCpuPower);
         if (kept == null || CurrentPowerSource() != PowerSource.Battery) return;
 
         lock (_state) _kept.Remove(kept);
@@ -927,6 +1000,16 @@ public sealed class AdaptiveCoreEngine : IDisposable
                     break;
                 case CandidateKind.ContenderMemoryPriority:
                     ok = _contenders.LowerMemoryPriority(LiveTargets(c), game, _journal, out ids) > 0;
+                    break;
+                // ELITE: refused as soon as the mode is off (the implementations check Active themselves as well).
+                case CandidateKind.EliteGpuPriority when _elite is { Active: true }:
+                    ok = _elite.ApplyGpuPriority(game, _journal, out ids);
+                    break;
+                case CandidateKind.EliteCorePartition when _elite is { Active: true }:
+                    ok = _elite.ApplyCorePartition(game, _journal, out ids);
+                    break;
+                case CandidateKind.EliteCpuPower when _elite is { Active: true }:
+                    ok = _elite.ApplyCpuPower(_journal, out ids);
                     break;
                 case CandidateKind.DiskContenderThrottle:
                 {
@@ -995,7 +1078,13 @@ public sealed class AdaptiveCoreEngine : IDisposable
     // =====================================================================================================
     private async Task<MeasurementWindow> MeasureAsync(int seconds, string label, bool kernelMode, GameProcessInfo game, CancellationToken token)
     {
+        // Alt-Tab right before the window: wait for the game to return, then let it settle again (the first frames after
+        // regaining focus are often slower or faster – menus, re-created swap chain) instead of measuring them.
+        await RefocusAsync(game, label, token).ConfigureAwait(false);
+
         bool foreground = true;
+        int half = seconds / 2;
+        FrameStats? firstHalf = null;
         var captures = new List<Task<SchedulerStats>>(2);
         for (int i = 1; i <= seconds; i++)
         {
@@ -1003,12 +1092,19 @@ public sealed class AdaptiveCoreEngine : IDisposable
             if (kernelMode && (i == 2 || (seconds >= 12 && i == seconds - 5)))
                 captures.Add(_kernel.CaptureAsync(KernelSchedulerMonitor.DefaultWindow, token));
             SetPhase($"{label} ({i}/{seconds} s)");
-            await Task.Delay(1000, token).ConfigureAwait(false);
-            if (!IsForeground(game)) foreground = false;
+            // Focus is checked four times per second so even a short Alt-Tab invalidates the window.
+            for (int q = 0; q < 4; q++)
+            {
+                await Task.Delay(250, token).ConfigureAwait(false);
+                if (!IsForeground(game)) foreground = false;
+            }
             Housekeeping(game);
+            if (!kernelMode && i == half) firstHalf = SafeFrameStats(TimeSpan.FromSeconds(half));
         }
 
         FrameStats? f = kernelMode ? null : SafeFrameStats(TimeSpan.FromSeconds(seconds));
+        FrameStats? secondHalf = kernelMode || half <= 0 ? null : SafeFrameStats(TimeSpan.FromSeconds(seconds - half));
+        bool capped = f != null && ExperimentDecision.LooksFrameCapped(f.RecentFrameTimesMs);
         double? coverage = null;
         if (f != null && f.SampleCount > 0 && f.AvgFrameTimeMs > 0)
         {
@@ -1029,7 +1125,30 @@ public sealed class AdaptiveCoreEngine : IDisposable
         }
 
         return new MeasurementWindow(seconds, foreground, f?.SampleCount ?? 0, f?.Fps, f?.OnePercentLowFps,
-            f?.MaxFrameTimeMs, coverage, p99, pre);
+            f?.MaxFrameTimeMs, coverage, p99, pre, firstHalf?.Fps, secondHalf?.Fps, capped);
+    }
+
+    /// <summary>Max. wait for the game to come back to the foreground before a measurement window.</summary>
+    private const int RefocusMaxSeconds = 60;
+
+    /// <summary>
+    /// When the game is not in the foreground, waits (up to <see cref="RefocusMaxSeconds"/>) until it is, then settles for
+    /// <see cref="SettleSeconds"/>. If it does not return, the following window is marked as not in the foreground (invalid).
+    /// </summary>
+    private async Task RefocusAsync(GameProcessInfo game, string label, CancellationToken token)
+    {
+        if (IsForeground(game)) return;
+        for (int s = 1; s <= RefocusMaxSeconds && !token.IsCancellationRequested && !_stopping; s++)
+        {
+            SetPhase($"{label}: pausiert – nanos world ist nicht im Vordergrund ({s}/{RefocusMaxSeconds} s)");
+            await Task.Delay(1000, token).ConfigureAwait(false);
+            Housekeeping(game);
+            if (IsForeground(game))
+            {
+                await SettleAsync($"{label}: Spiel wieder im Vordergrund, Einschwingen", game, token).ConfigureAwait(false);
+                return;
+            }
+        }
     }
 
     private async Task<SchedulerStats?> AnalyzeAsync(string phase, CancellationToken token)

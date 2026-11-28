@@ -184,8 +184,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             _detector.GameStarted += OnGameStarted;
             _detector.GameStageChanged += OnGameStageChanged;
             _detector.GameExited += OnGameExited;
-            _detector.Start();
-            StatusText = SearchingStatus;
+            if (_cfg.Settings.AutoDetectGame)
+            {
+                _detector.Start();
+                StatusText = SearchingStatus;
+            }
+            else StatusText = DetectionOffStatus;
             var current = _detector.Current;
             if (current is not null) HandleGameStarted(current);
         }
@@ -194,6 +198,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             Log.Error(Src, "Spielerkennung konnte nicht gestartet werden.", ex);
             ShowError("Die Spielerkennung konnte nicht gestartet werden: " + ex.Message);
         }
+        InitializeSettings();
     }
 
     // ================================================================== commands
@@ -631,6 +636,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     // ================================================================== toast
     private void ShowToast(string title, string message, bool isError)
     {
+        // Einstellungen → Benachrichtigungen: info toasts can be switched off; errors are always shown.
+        if (!isError && !_cfg.Settings.Notifications) { Log.Info(Src, $"Hinweis (Benachrichtigungen aus): {title} – {message}"); return; }
+        ShowToastCore(title, message, isError);
+    }
+
+    private void ShowToastCore(string title, string message, bool isError)
+    {
         _toastTimer.Stop();
         ToastTitle = title;
         ToastMessage = message;
@@ -767,7 +779,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
                     _gameExitedDuringStart = true;   // the start flow checks this once StartAsync returns
                     return;
                 }
-                _ = StopBoostAsync(gameExited: true);
+                _ = HandleBoostGameExitAsync(crash);
                 break;
             case AppState.Ready:
             case AppState.Searching:
@@ -777,6 +789,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
                 AddLog(exitText);
                 StatusText = SearchingStatus;
                 State = AppState.Searching;
+                ExitAfterGameEndIfEnabled();
                 break;
             case AppState.Restoring:
                 // GoToIdleState() after the restore decides between Ready and Searching.
@@ -1094,6 +1107,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             session.MetricsUpdated += OnMetricsUpdated;
             session.ActionLogged += OnActionLogged;
             session.AdaptiveStatusUpdated += OnAdaptiveStatusUpdated;
+            session.EliteChanged += OnEliteChanged;
             _session = session;
             return session;
         }
@@ -1183,6 +1197,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         session.MetricsUpdated -= OnMetricsUpdated;
         session.ActionLogged -= OnActionLogged;
         session.AdaptiveStatusUpdated -= OnAdaptiveStatusUpdated;
+        session.EliteChanged -= OnEliteChanged;
+        OnEliteChanged(false);
     }
 
     private void ReportRestore(RestoreReport? report)
@@ -1617,9 +1633,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         StartCommand?.RaiseCanExecuteChanged();
         StopCommand?.RaiseCanExecuteChanged();
+        _eliteCommand?.RaiseCanExecuteChanged();
         FixCommand?.RaiseCanExecuteChanged();
         RecheckCommand?.RaiseCanExecuteChanged();
         DismissErrorCommand?.RaiseCanExecuteChanged();
+        // Einstellungen → automatischer Boost: deferred so it never runs inside a state transition.
+        if (_cfg.Settings.AutoBoostOnGameStart && State == AppState.Ready) Post(TryAutoBoost);
     }
 
     private static string Num(double v, string format) =>
@@ -1642,6 +1661,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         try { _uiTimer.Stop(); } catch (Exception ex) { Log.Warn(Src, "UI-Timer konnte nicht gestoppt werden.", ex); }
         try { _toastTimer.Stop(); } catch (Exception ex) { Log.Warn(Src, "Hinweis-Timer konnte nicht gestoppt werden.", ex); }
         try { Overlay.Dispose(); } catch (Exception ex) { Log.Warn(Src, "Overlay konnte nicht beendet werden.", ex); }
+        DisposeEliteHotkey();
 
         try
         {

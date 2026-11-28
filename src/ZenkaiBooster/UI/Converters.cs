@@ -6,28 +6,56 @@ using ZenkaiBooster.Core;
 
 namespace ZenkaiBooster.UI;
 
-/// <summary>Shared frozen brushes used by converters and code-behind (mirrors the colors in Theme.xaml).</summary>
+/// <summary>
+/// Shared frozen brushes used by converters and code-behind. The fields are the original (Crimson Black) colors; every
+/// property returns them mapped into the current theme (<see cref="ThemeManager.Map"/>), cached until the theme changes.
+/// </summary>
 internal static class Palette
 {
-    public static readonly Color Bg = Color.FromRgb(0x09, 0x09, 0x0B);
-    public static readonly Color Red = Color.FromRgb(0xFF, 0x20, 0x38);
-    public static readonly Color RedHot = Color.FromRgb(0xFF, 0x4D, 0x61);
-    public static readonly Color Crimson = Color.FromRgb(0x8C, 0x0E, 0x1E);
-    public static readonly Color Ok = Color.FromRgb(0x2B, 0xD6, 0x7B);
-    public static readonly Color Warn = Color.FromRgb(0xFF, 0xB0, 0x20);
-    public static readonly Color Neutral = Color.FromRgb(0xD6, 0xD6, 0xDE);
-    public static readonly Color Text = Color.FromRgb(0xF4, 0xF4, 0xF5);
-    public static readonly Color TextDim = Color.FromRgb(0xA1, 0xA1, 0xAA);
-    public static readonly Color Mute = Color.FromRgb(0x83, 0x83, 0x8D);
+    private static readonly Color OBg = Color.FromRgb(0x09, 0x09, 0x0B);
+    private static readonly Color ORed = Color.FromRgb(0xFF, 0x20, 0x38);
+    private static readonly Color ORedHot = Color.FromRgb(0xFF, 0x4D, 0x61);
+    private static readonly Color OCrimson = Color.FromRgb(0x8C, 0x0E, 0x1E);
+    private static readonly Color OOk = Color.FromRgb(0x2B, 0xD6, 0x7B);
+    private static readonly Color OWarn = Color.FromRgb(0xFF, 0xB0, 0x20);
+    private static readonly Color ONeutral = Color.FromRgb(0xD6, 0xD6, 0xDE);
+    private static readonly Color OText = Color.FromRgb(0xF4, 0xF4, 0xF5);
+    private static readonly Color OTextDim = Color.FromRgb(0xA1, 0xA1, 0xAA);
+    private static readonly Color OMute = Color.FromRgb(0x83, 0x83, 0x8D);
 
-    public static readonly SolidColorBrush RedBrush = Frozen(Red);
-    public static readonly SolidColorBrush RedHotBrush = Frozen(RedHot);
-    public static readonly SolidColorBrush OkBrush = Frozen(Ok);
-    public static readonly SolidColorBrush WarnBrush = Frozen(Warn);
-    public static readonly SolidColorBrush NeutralBrush = Frozen(Neutral);
-    public static readonly SolidColorBrush TextBrush = Frozen(Text);
-    public static readonly SolidColorBrush TextDimBrush = Frozen(TextDim);
-    public static readonly SolidColorBrush MuteBrush = Frozen(Mute);
+    private static readonly Dictionary<Color, SolidColorBrush> Cache = new();
+
+    static Palette() => ThemeManager.Changed += () => { lock (Cache) Cache.Clear(); };
+
+    public static Color Bg => ThemeManager.Map(OBg);
+    public static Color Red => ThemeManager.Map(ORed);
+    public static Color RedHot => ThemeManager.Map(ORedHot);
+    public static Color Crimson => ThemeManager.Map(OCrimson);
+    public static Color Ok => ThemeManager.Map(OOk);
+    public static Color Warn => ThemeManager.Map(OWarn);
+    public static Color Neutral => ThemeManager.Map(ONeutral);
+    public static Color Text => ThemeManager.Map(OText);
+    public static Color TextDim => ThemeManager.Map(OTextDim);
+    public static Color Mute => ThemeManager.Map(OMute);
+
+    public static SolidColorBrush RedBrush => Themed(ORed);
+    public static SolidColorBrush RedHotBrush => Themed(ORedHot);
+    public static SolidColorBrush OkBrush => Themed(OOk);
+    public static SolidColorBrush WarnBrush => Themed(OWarn);
+    public static SolidColorBrush NeutralBrush => Themed(ONeutral);
+    public static SolidColorBrush TextBrush => Themed(OText);
+    public static SolidColorBrush TextDimBrush => Themed(OTextDim);
+    public static SolidColorBrush MuteBrush => Themed(OMute);
+
+    /// <summary>Frozen brush of an original color mapped into the current theme (cached per theme).</summary>
+    public static SolidColorBrush Themed(Color original)
+    {
+        lock (Cache)
+        {
+            if (!Cache.TryGetValue(original, out var b)) Cache[original] = b = Frozen(ThemeManager.Map(original));
+            return b;
+        }
+    }
 
     public static SolidColorBrush Frozen(Color c)
     {

@@ -25,23 +25,34 @@
 
 ## Funktionen
 
+- **ELITE SYSTEM MODE** – tiefgreifende Systemoptimierung auf Scheduler-, GPU-Scheduler- und Energieverwaltungsebene:
+  GPU-Scheduling-Priorität für nanos world, Kern-Aufteilung zwischen Spiel und System abhängig von P-/E-Kernen,
+  3D-V-Cache-CCD und gemessener Interrupt-/DPC-Last, EPP/Boost/Kernparken. Nur nach ausdrücklicher Bestätigung, jede
+  Maßnahme A/B/A-gemessen, Notabschaltung und vollständige Rücknahme. [Details](docs/ELITE.md)
 - **Engpassgesteuerte Adaptive Core Engine** – erkennt, ob CPU, Game-Thread, GPU, RAM, VRAM, Datenträger, Hintergrundlast
   oder eine Taktbegrenzung bremst, testet nur dazu passende Maßnahmen im A/B/A-Verfahren und behält nur, was messbar hilft.
+  Szenenwechsel, Ladebildschirme, FPS-Limits und Alt+Tab machen eine Messung ungültig statt sie zu verfälschen.
 - **Zuverlässige Spielerkennung** – Pfad, Unreal-Struktur, Dateimetadaten, Prozessidentität und Spielfenster; Launcher, Server
   und gleichnamige Prozesse werden nie als Spiel erkannt. Abstürze werden erkannt und sofort zurückgesetzt.
 - **Universelle Hardware-Erkennung** – AMD und Intel (inkl. P-/E-Kerne, X3D- und Multi-CCD-Prozessoren), Grafikkarten
   von AMD, NVIDIA und Intel, Desktop-PCs und Gaming-Laptops. Die Strategie passt sich dem System an.
 - **Echtzeit-Analyse** – FPS, 1 % / 0,1 % Lows, Frametimes, CPU-/GPU-Last, Temperaturen und eine verständliche
-  Engpass-Analyse.
+  Engpass-Analyse. GPU-Telemetrie über AMD ADLX (inkl. Hotspot, Leistung, Lüfter, Spannung), NVIDIA NVML und Intel IGCL;
+  vom Treiber gemeldete Drosselgründe werden von abgeleiteten Indikatoren klar unterschieden.
+- **Themes & Einstellungen** – sieben Themes (Crimson Black, Midnight Blue, Obsidian, Royal Purple, Elite Gold, Arctic
+  White, eigene Akzentfarbe), live umschaltbar; Start mit Windows, Tray-Modus, automatische Spielerkennung, optionaler
+  Auto-Boost, Update- und Benachrichtigungsoptionen.
 - **In-Game-Overlay mit Editor** – frei positionierbar, Monitorwahl, Farben, Layout, einzeln wählbare Messwerte,
   globale Tastenkürzel, klick-durchlässig im Spiel.
 - **Sicher und umkehrbar** – jede Änderung wird vorab protokolliert und beim Beenden, nach einem Absturz oder bei der
-  Deinstallation zurückgesetzt. Kein Eingriff in Anti-Cheat, Sicherheitsfunktionen oder den Spielprozess.
+  Deinstallation zurückgesetzt. Kein Kernel-Treiber, kein Eingriff in Anti-Cheat, Sicherheitsfunktionen oder den
+  Spielprozess.
 - **Signierte Auto-Updates** – Prüfung über GitHub, Installation erst nach Zustimmung, automatischer Rollback.
 
 <p align="center">
-  <img src="docs/screenshots/overlay-editor.png" alt="Overlay-Editor mit Live-Vorschau" width="49%">
-  <img src="docs/screenshots/ready.png" alt="Vorab-Diagnose und Start" width="49%">
+  <img src="docs/screenshots/overlay-editor.png" alt="Overlay-Editor mit Live-Vorschau" width="32%">
+  <img src="docs/screenshots/settings.png" alt="Einstellungen mit Theme-Auswahl" width="32%">
+  <img src="docs/screenshots/ready.png" alt="Vorab-Diagnose und Start" width="32%">
 </p>
 <p align="center"><sub>Screenshots der Anwendung mit Demo-Messwerten.</sub></p>
 
@@ -71,5 +82,5 @@ Systemänderungen werden dabei zurückgesetzt.
 
 ## Mehr erfahren
 
-[Changelog](CHANGELOG.md) · [Sicherheit](SECURITY.md) · [Funktionsweise](docs/FUNKTIONSWEISE.md) ·
+[Changelog](CHANGELOG.md) · [Sicherheit](SECURITY.md) · [Funktionsweise](docs/FUNKTIONSWEISE.md) · [Elite-Modus](docs/ELITE.md) ·
 [Overlay](docs/OVERLAY.md) · [Download-Schnittstelle](docs/DOWNLOADS.md) · [Entwicklung](docs/ENTWICKLUNG.md)

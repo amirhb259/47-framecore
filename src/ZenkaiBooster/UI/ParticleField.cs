@@ -65,6 +65,17 @@ public sealed class ParticleField : FrameworkElement
 
     public ParticleField()
     {
+        // Particle colors follow the theme accent (originals: #FF2038 / #FFD6D0) – now and on every change.
+        if (ThemeManager.Current.Id != ThemeManager.DefaultId)
+        {
+            ParticleColor = ThemeManager.Map(Color.FromRgb(0xFF, 0x20, 0x38));
+            AccentColor = ThemeManager.Map(Color.FromRgb(0xFF, 0xD6, 0xD0));
+        }
+        ThemeManager.Changed += () =>
+        {
+            ParticleColor = ThemeManager.Map(Color.FromRgb(0xFF, 0x20, 0x38));
+            AccentColor = ThemeManager.Map(Color.FromRgb(0xFF, 0xD6, 0xD0));
+        };
         _children = new VisualCollection(this);
         _tick = OnTick;
         IsHitTestVisible = false;

@@ -164,6 +164,25 @@ public sealed class ChangeJournal : IChangeJournal
         }
     }
 
+    /// <summary>
+    /// Rewrites the current journal state through the same guarded, atomic path as <see cref="Record"/>. A boost must not
+    /// start when this fails: every change would be refused (fail closed) and the session would run without any record –
+    /// e.g. when the data folder is redirected (app started inside another app's package virtualization) or not writable.
+    /// </summary>
+    public bool ProbeWritable(out string? error)
+    {
+        lock (_sync)
+        {
+            try
+            {
+                if (Persist(new List<JournalEntry>(_entries))) { error = null; return true; }
+                error = "Änderungsjournal konnte nicht geschrieben werden";
+            }
+            catch (Exception ex) { error = ex.Message; }
+            return false;
+        }
+    }
+
     public void Remove(string entryId)
     {
         if (string.IsNullOrEmpty(entryId)) return;

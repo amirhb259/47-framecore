@@ -34,9 +34,9 @@ public sealed class MarkdownView : StackPanel
     private static readonly FontFamily UiFont = new("Segoe UI Variable Text, Segoe UI");
     private static readonly FontFamily DisplayFont = new("Segoe UI Variable Display, Segoe UI");
     private static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas");
-    private static readonly Brush CodeBackground = Palette.Frozen(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush RuleBrush = Palette.Frozen(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush QuoteBar = Palette.Frozen(Color.FromArgb(0x80, 0xFF, 0x20, 0x38));
+    private static Brush CodeBackground => Palette.Themed(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
+    private static Brush RuleBrush => Palette.Themed(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+    private static Brush QuoteBar => Palette.Themed(Color.FromArgb(0x80, 0xFF, 0x20, 0x38));
 
     private void Rebuild()
     {

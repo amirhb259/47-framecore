@@ -292,6 +292,22 @@ public sealed class BackgroundManager
     /// process owning the current foreground window (the program the user is interacting with is never deprioritised).
     /// Returns the process name.
     /// </summary>
+    /// <summary>True when <paramref name="imagePath"/> lies in the game's install root (or next to the game executable).</summary>
+    internal static bool IsInsideGameInstall(string? imagePath, GameProcessInfo? game)
+    {
+        if (string.IsNullOrEmpty(imagePath) || game is null) return false;
+        string? root = game.InstallRoot;
+        if (string.IsNullOrEmpty(root) && !string.IsNullOrEmpty(game.ImagePath)) root = Path.GetDirectoryName(game.ImagePath);
+        if (string.IsNullOrEmpty(root)) return false;
+        try
+        {
+            string full = Path.GetFullPath(imagePath);
+            string dir = Path.GetFullPath(root).TrimEnd('\\') + "\\";
+            return full.StartsWith(dir, StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
     public bool IsEligibleContender(int pid, GameProcessInfo game, out string name)
     {
         name = "";
@@ -304,6 +320,9 @@ public sealed class BackgroundManager
             name = BoosterConfig.StripExe(Path.GetFileName(path));
             // The compiled never-touch list applies even when config.json was edited (config can only add names).
             if (name.Length == 0 || _cfg.IsNeverTouch(name) || RestoreGuards.IsBuiltInNeverTouch(name)) return false;
+            // Anything shipped with the game (web UI, crash/voice helpers, local server, whatever a future build adds) is part
+            // of the game's input/render/network path – never a contender.
+            if (IsInsideGameInstall(path, game)) return false;
             uint? mySession = CurrentSessionId;
             return mySession is not null && GetSessionId(pid) == mySession;
         }

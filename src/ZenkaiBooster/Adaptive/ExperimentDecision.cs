@@ -19,6 +19,12 @@ namespace ZenkaiBooster.Adaptive;
 /// </param>
 /// <param name="ReadyLatencyP99Us">Game threads ready → running p99 (kernel ETW), null when not measured.</param>
 /// <param name="PreemptionsPerSec">Involuntary preemptions of game threads by other processes, null when not measured.</param>
+/// <param name="FirstHalfFps">Mean FPS of the first half of the window (scene-change check), null when unknown.</param>
+/// <param name="SecondHalfFps">Mean FPS of the second half of the window, null when unknown.</param>
+/// <param name="FrameCapped">
+/// Frames are paced uniformly (FPS limit, VSync, driver frame-rate target or a GPU-bound steady scene): mean FPS cannot rise
+/// through a CPU-side change, so only the 1 % low may decide.
+/// </param>
 public sealed record MeasurementWindow(
     double Seconds,
     bool GameInForeground,
@@ -28,7 +34,10 @@ public sealed record MeasurementWindow(
     double? MaxFrameTimeMs,
     double? CoveredFraction,
     double? ReadyLatencyP99Us,
-    double? PreemptionsPerSec);
+    double? PreemptionsPerSec,
+    double? FirstHalfFps = null,
+    double? SecondHalfFps = null,
+    bool FrameCapped = false);
 
 /// <summary>
 /// Pure keep/revert decision of the A/B/A experiment protocol (no I/O, deterministic – unit-testable).
@@ -58,6 +67,33 @@ public static class ExperimentDecision
     public const double MaxSchedulerRegressionPercent = 5;
     /// <summary>The control window may retain at most this fraction of the trial's gain.</summary>
     public const double ControlFallbackFraction = 0.5;
+    /// <summary>Max. difference (deciding metric and mean FPS) between baseline A and control A' – larger = scene changed.</summary>
+    public const double MaxBaselineDriftPercent = 5;
+    /// <summary>Same for the scheduler fallback (ETW metrics are noisier).</summary>
+    public const double MaxSchedulerDriftPercent = 15;
+    /// <summary>The confirmed effect must be at least this multiple of the A↔A' drift.</summary>
+    public const double EffectToDriftRatio = 2;
+    /// <summary>Max. difference between the halves of one window – larger = the scene changed during the window.</summary>
+    public const double MaxIntraWindowDriftPercent = 10;
+    /// <summary>Share of frames within ±<see cref="CapPacingTolerance"/> of the median that marks uniform (limited) pacing.</summary>
+    public const double CapPacingShare = 0.9;
+    public const double CapPacingTolerance = 0.04;
+    /// <summary>Minimum frames for the pacing analysis.</summary>
+    public const int CapMinFrames = 60;
+
+    /// <summary>
+    /// True when the frame times are paced uniformly – the typical signature of an FPS limit, VSync, a driver frame-rate
+    /// target (FRTC / Chill / NVCP) or a steady GPU-bound scene. Pure; unit-tested.
+    /// </summary>
+    public static bool LooksFrameCapped(IReadOnlyList<double>? frameTimesMs)
+    {
+        if (frameTimesMs is null || frameTimesMs.Count < CapMinFrames) return false;
+        var sorted = frameTimesMs.Where(v => v > 0 && double.IsFinite(v)).OrderBy(v => v).ToArray();
+        if (sorted.Length < CapMinFrames) return false;
+        double median = sorted[sorted.Length / 2];
+        int near = sorted.Count(v => Math.Abs(v - median) <= median * CapPacingTolerance);
+        return near >= sorted.Length * CapPacingShare;
+    }
 
     /// <summary>Tolerance for the percentage thresholds (e.g. 62.4 vs 60 FPS is exactly +4 % but computes to 3.9999…).</summary>
     private const double Eps = 1e-9;
@@ -83,15 +119,24 @@ public static class ExperimentDecision
         double delta;
         if (frameMode)
         {
+            // FPS limit / VSync: a limit that holds in only one of the windows (scene got lighter/heavier, menu opened)
+            // makes the windows incomparable; one that holds in both leaves only the 1 % low as a meaningful metric.
+            if (baseline.FrameCapped != trial.FrameCapped)
+                return (ExperimentOutcome.Inconclusive, 0,
+                    "FPS-Limit/VSync griff nur in einer der Messungen – Messungen nicht vergleichbar.");
+            bool capped = baseline.FrameCapped && trial.FrameCapped;
+
             double dFps = GainPercent(baseline.MeanFps!.Value, trial.MeanFps!.Value, higherIsBetter: true);
             double dLow = GainPercent(baseline.Low1Fps!.Value, trial.Low1Fps!.Value, higherIsBetter: true);
-            bool rule1 = dFps >= KeepFpsGainPercent - Eps && dLow >= -MaxRegressionPercent - Eps;
+            bool rule1 = !capped && dFps >= KeepFpsGainPercent - Eps && dLow >= -MaxRegressionPercent - Eps;
             bool rule2 = dLow >= KeepLowGainPercent - Eps && dFps >= -MaxRegressionPercent - Eps;
             if (!rule1 && !rule2)
             {
-                return (ExperimentOutcome.Reverted, Round(dFps),
-                    $"Kein messbarer Vorteil: Ø FPS {Signed(dFps)} %, 1 % Low {Signed(dLow)} % " +
-                    $"(nötig: Ø FPS ≥ +{Fmt(KeepFpsGainPercent)} % oder 1 % Low ≥ +{Fmt(KeepLowGainPercent)} %).");
+                return (ExperimentOutcome.Reverted, Round(dFps), capped
+                    ? $"Kein messbarer Vorteil bei aktivem FPS-Limit: 1 % Low {Signed(dLow)} % (nötig: ≥ +{Fmt(KeepLowGainPercent)} %; " +
+                      "Ø FPS zählt nicht, solange das Limit greift)."
+                    : $"Kein messbarer Vorteil: Ø FPS {Signed(dFps)} %, 1 % Low {Signed(dLow)} % " +
+                      $"(nötig: Ø FPS ≥ +{Fmt(KeepFpsGainPercent)} % oder 1 % Low ≥ +{Fmt(KeepLowGainPercent)} %).");
             }
             // Both rules hold → the relatively stronger effect decides (and is checked in the control window).
             if (rule1 && (!rule2 || dFps / KeepFpsGainPercent >= dLow / KeepLowGainPercent)) { deciding = Metric.Fps; delta = dFps; }
@@ -125,11 +170,28 @@ public static class ExperimentDecision
         string? invalidControl = Invalid(control, frameMode, "Kontrollmessung");
         if (invalidControl != null) return (ExperimentOutcome.Inconclusive, Round(delta), invalidControl);
 
-        double b = Value(baseline, deciding), t = Value(trial, deciding), c = Value(control, deciding);
+        if (frameMode && control!.FrameCapped != baseline.FrameCapped)
+            return (ExperimentOutcome.Inconclusive, Round(delta),
+                "FPS-Limit/VSync griff in der Kontrollmessung anders als in der Basislinie – Ergebnis nicht bestätigbar, Änderung verworfen.");
+
+        double b = Value(baseline, deciding), t = Value(trial, deciding), c = Value(control!, deciding);
         bool higherBetter = deciding is Metric.Fps or Metric.Low1;
         double trialGain = higherBetter ? t - b : b - t;      // > 0 (stage 1 passed)
         double controlGain = higherBetter ? c - b : b - c;
         string name = MetricName(deciding);
+
+        // Both windows without the change (A and A') must describe the same scene. If they drift apart (map change, loading,
+        // other players, menu), the trial difference may be the scene, not the change.
+        double drift = Math.Abs(GainPercent(b, c, higherBetter));
+        double fpsDrift = frameMode ? Math.Abs(GainPercent(baseline.MeanFps!.Value, control!.MeanFps!.Value, true)) : 0;
+        double maxDrift = frameMode ? MaxBaselineDriftPercent : MaxSchedulerDriftPercent;
+        if (drift > maxDrift + Eps || fpsDrift > maxDrift + Eps)
+        {
+            return (ExperimentOutcome.Inconclusive, Round(delta),
+                $"Szene veränderte sich zwischen den Messungen ohne Änderung ({name} {Signed(GainPercent(b, c, higherBetter))} %" +
+                (frameMode ? $", Ø FPS {Signed(GainPercent(baseline.MeanFps!.Value, control!.MeanFps!.Value, true))} %" : "") +
+                $"; erlaubt ±{Fmt(maxDrift)} %) – Ergebnis nicht belastbar, Änderung verworfen.");
+        }
 
         if (controlGain > ControlFallbackFraction * trialGain)
         {
@@ -141,6 +203,12 @@ public static class ExperimentDecision
         // A/B/A effect estimate: trial vs. the mean of the two windows without the change (cancels linear drift).
         double reference = (b + c) / 2;
         double effect = GainPercent(reference, t, higherBetter);
+        // The confirmed effect must clearly exceed the scene noise seen between A and A'.
+        if (effect < EffectToDriftRatio * drift - Eps)
+        {
+            return (ExperimentOutcome.Inconclusive, Round(effect),
+                $"Effekt ({Signed(effect)} %) nicht deutlich größer als die Schwankung ohne Änderung (±{drift.ToString("0.0", De)} %) – Änderung verworfen.");
+        }
         return (ExperimentOutcome.Kept, Round(effect),
             $"Bestätigt (A/B/A): {name} {Signed(effect)} % ggü. den Messungen ohne Änderung – Änderung bleibt aktiv.");
     }
@@ -171,6 +239,13 @@ public static class ExperimentDecision
             return $"{label} ungültig: Ruckler von {w.MaxFrameTimeMs.Value.ToString("0", CultureInfo.GetCultureInfo("de-DE"))} ms (> {StallFrameTimeMs:0} ms).";
         if (w.CoveredFraction is { } cov && cov < MinCoveredFraction)
             return $"{label} ungültig: Bildausgabe pausierte (Ladebildschirm/Hänger).";
+        if (w.FirstHalfFps is > 0 && w.SecondHalfFps is > 0)
+        {
+            double h1 = w.FirstHalfFps.Value, h2 = w.SecondHalfFps.Value;
+            double diff = Math.Abs(h2 - h1) / ((h1 + h2) / 2) * 100;
+            if (diff > MaxIntraWindowDriftPercent + Eps)
+                return $"{label} ungültig: Szene wechselte während der Messung (Ø FPS {h1.ToString("0", De)} → {h2.ToString("0", De)}).";
+        }
         return null;
     }
 

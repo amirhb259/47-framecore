@@ -283,7 +283,7 @@ public sealed class BottleneckClassifier
             {
                 var th = s.Gpu?.Throttle;
                 if (th == null) return SignalLevel.Unavailable;
-                return th.PowerCap ? SignalLevel.Above : SignalLevel.Below;
+                return th.PowerCap || th.CurrentLimit ? SignalLevel.Above : SignalLevel.Below;
             }
 
             case LimitKind.CpuClockLimit:
@@ -427,7 +427,9 @@ public sealed class BottleneckClassifier
                        $"{F1(s.Frames?.SpikesPerMinute)} Ruckler/min; Spiel liest {F1(p?.GameReadMbPerSec)} MB/s.";
             case LimitKind.ThermalThrottling:
                 return g?.Throttle is { Thermal: true }
-                    ? $"GPU senkt den Takt wegen Temperatur ({Deg(g.TemperatureC)}, Quelle {g.Throttle.Source})."
+                    ? g.Throttle.Derived
+                        ? $"GPU-Temperatur am gemeldeten Maximum ({Deg(g.TemperatureC)}, Hotspot {Deg(g.HotspotC)}) – Drosselung abgeleitet, Quelle {g.Throttle.Source}."
+                        : $"GPU senkt den Takt wegen Temperatur ({Deg(g.TemperatureC)}, vom Treiber gemeldet, Quelle {g.Throttle.Source})."
                     : $"GPU meldet Hardware-Drosselung (Temperatur oder Stromversorgung, {Deg(g?.TemperatureC)}).";
             case LimitKind.PowerLimit:
                 return $"GPU erreicht ihr Power-Limit ({F0(g?.PowerW)} W) und senkt den Takt.";
@@ -510,12 +512,16 @@ public sealed class BottleneckClassifier
 
     private static string ThrottleText(GpuThrottleInfo th)
     {
-        var parts = new List<string>(3);
+        var parts = new List<string>(5);
         if (th.Thermal) parts.Add("Temperatur");
         if (th.PowerCap) parts.Add("Power-Limit");
+        if (th.CurrentLimit) parts.Add("Strom-Limit");
+        if (th.VoltageLimit) parts.Add("Spannungs-Limit");
         if (th.HardwareSlowdown) parts.Add("Hardware-Drosselung");
-        if (parts.Count == 0) return th.Idle ? "keine (GPU im Leerlauf)" : "keine";
-        return string.Join(", ", parts);
+        string text = parts.Count == 0 ? (th.Idle ? "keine (GPU im Leerlauf)" : "keine") : string.Join(", ", parts);
+        return th.Derived
+            ? text + " – abgeleitet aus Sensorwerten, kein vom Treiber gemeldeter Grund" + (th.Detail is { Length: > 0 } d ? $" ({d})" : "")
+            : text + " – vom Treiber gemeldet";
     }
 
     private static string F0(double? v) => v is { } d ? d.ToString("0", De) : "?";

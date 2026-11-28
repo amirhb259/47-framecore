@@ -40,11 +40,18 @@ public partial class MainWindow : Window
     private bool _allowClose;
     private bool _closed;
 
+    /// <summary>Below this window height (DIP) the right column drops the Adaptive Core summary card.</summary>
+    private const double CompactHeight = 700;
+
     public MainWindow(MainViewModel vm)
     {
         _vm = vm ?? throw new ArgumentNullException(nameof(vm));
         InitializeComponent();
         DataContext = vm;
+        // Low windows (minimum size, 1080p at 150 % scaling): the Adaptive Core summary card duplicates the Adaptive Core tab –
+        // it gives its height to the action log instead of squeezing the log to a single cut-off line.
+        SizeChanged += (_, e) =>
+            AdaptiveSummaryCard.Visibility = e.NewSize.Height < CompactHeight ? Visibility.Collapsed : Visibility.Visible;
         _searchSb = (Storyboard)FindResource("SearchStoryboard");
         _startSb = (Storyboard)FindResource("StartStoryboard");
         _spinSb = (Storyboard)FindResource("SpinStoryboard");
@@ -63,6 +70,7 @@ public partial class MainWindow : Window
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
         StateChanged += OnWindowStateChanged;
+        Loaded += (_, _) => { InitializeTray(); InitializeSettingsUi(); };
         IsVisibleChanged += (_, _) => UpdateAnimations();
         Activated += (_, _) => UpdateAnimations();
         Deactivated += (_, _) => UpdateAnimations();

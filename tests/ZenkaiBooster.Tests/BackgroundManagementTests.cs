@@ -219,7 +219,7 @@ public class BackgroundManagementTests
 
     // ------------------------------------------------------------------ live (real process, documented APIs)
 
-    [Fact]
+    [SkippableFact]
     public void Live_contender_actions_are_journaled_applied_and_reverted_exactly()
     {
         using var dir = new TempDir();
@@ -241,7 +241,7 @@ public class BackgroundManagementTests
             Assert.Equal(NORMAL_PRIORITY_CLASS, prioBefore);
             // Some environments (e.g. GitHub runners started as a service) launch children with reduced memory priority;
             // the restore guard then correctly refuses to act, so the live part cannot run there.
-            if (memBefore != MEMORY_PRIORITY_NORMAL) return;
+            Skip.If(memBefore != MEMORY_PRIORITY_NORMAL, $"Testprozess startet mit Speicherpriorität {memBefore} statt NORMAL (z. B. CI-Runner als Dienst) – Live-Teil hier nicht prüfbar.");
             Assert.Equal(MEMORY_PRIORITY_NORMAL, memBefore);
 
             Assert.Equal(1, bg.DeprioritizeDiskHeavy(new[] { pid }, game, journal, "test-disk"));

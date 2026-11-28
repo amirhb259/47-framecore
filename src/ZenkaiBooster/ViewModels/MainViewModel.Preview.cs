@@ -117,8 +117,14 @@ public sealed partial class MainViewModel
             "Die Grafikkarte ist voll ausgelastet – das ist das optimale Ziel. Mehr FPS nur über Grafikeinstellungen.");
     }
 
-    private AdaptiveCoreStatus PreviewAdaptive()
+    /// <summary>Design preview: fixed Adaptive Core state instead of the demo experiments (layout review of edge cases).</summary>
+    internal AdaptiveCoreStatus? PreviewAdaptiveOverride { get; set; }
+
+    private AdaptiveCoreStatus PreviewAdaptive() => PreviewAdaptiveOverride ?? PreviewAdaptiveDemo();
+
+    private AdaptiveCoreStatus PreviewAdaptiveDemo()
     {
+        if (PreviewAdaptiveOverride is { } fixedStatus) return fixedStatus;
         var now = DateTime.UtcNow;
         var scheduler = new SchedulerStats(now, 3, true, null,
             6120 + _previewRng.Next(0, 300), 84 + _previewRng.Next(0, 12), 11 + _previewRng.NextDouble() * 3, 162 + _previewRng.Next(0, 40),

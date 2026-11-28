@@ -18,7 +18,18 @@ internal sealed record AdlxGpuInfo(
 
 internal sealed record AdlxGpuMetrics(
     double? UsagePercent, double? ClockMhz, double? VramClockMhz, double? TemperatureC,
-    double? HotspotC, double? PowerW, double? VramUsedMb);
+    double? HotspotC, double? PowerW, double? VramUsedMb)
+{
+    public double? FanRpm { get; init; }
+    public double? VoltageMv { get; init; }
+    /// <summary>Upper end of the ranges ADLX reports for this GPU (GetGPU…Range); null when not supported/implausible.</summary>
+    public double? ClockMaxMhz { get; init; }
+    public double? TemperatureMaxC { get; init; }
+    public double? HotspotMaxC { get; init; }
+    public double? PowerMaxW { get; init; }
+    /// <summary>True when <see cref="AdlxGpuMetrics.PowerW"/> is total board power (else ASIC power).</summary>
+    public bool PowerIsBoard { get; init; }
+}
 
 internal readonly record struct AdlxFeatureState(bool Supported, bool Enabled, int? Fps);
 
@@ -58,7 +69,14 @@ internal static class AdlxVtbl
     public const int Sup_IsSupportedGPUHotspotTemperature = 7;
     public const int Sup_IsSupportedGPUPower = 8;
     public const int Sup_IsSupportedGPUTotalBoardPower = 9;
+    public const int Sup_IsSupportedGPUFanSpeed = 10;
     public const int Sup_IsSupportedGPUVRAM = 11;
+    public const int Sup_IsSupportedGPUVoltage = 12;
+    public const int Sup_GetGPUClockSpeedRange = 14;         // (int* min, int* max)
+    public const int Sup_GetGPUTemperatureRange = 16;
+    public const int Sup_GetGPUHotspotTemperatureRange = 17;
+    public const int Sup_GetGPUPowerRange = 18;
+    public const int Sup_GetGPUTotalBoardPowerRange = 22;
 
     // IADLXGPUMetrics
     public const int Met_GPUUsage = 4;              // double
@@ -68,7 +86,9 @@ internal static class AdlxVtbl
     public const int Met_GPUHotspotTemperature = 8; // double
     public const int Met_GPUPower = 9;              // double
     public const int Met_GPUTotalBoardPower = 10;   // double
+    public const int Met_GPUFanSpeed = 11;          // int (RPM)
     public const int Met_GPUVRAM = 12;              // int (MB)
+    public const int Met_GPUVoltage = 13;           // int (mV)
 
     // IADLX3DSettingsServices (I3DSettings.h)
     public const int S3D_GetChill = 4;
@@ -104,7 +124,16 @@ internal static unsafe class AdlxRuntime
 
     private sealed class MetricsSupport
     {
-        public bool Usage, Clock, VramClock, Temp, Hotspot, Power, BoardPower, Vram;
+        public bool Usage, Clock, VramClock, Temp, Hotspot, Power, BoardPower, Vram, Fan, Voltage;
+        public double? ClockMax, TempMax, HotspotMax, PowerMax, BoardPowerMax;
+    }
+
+    /// <summary>Upper end of a GetGPU…Range call; null when the call fails or the value lies outside [lo, hi].</summary>
+    private static double? RangeMax(void* sup, int index, double lo, double hi)
+    {
+        int min = 0, max = 0;
+        int r = ((delegate* unmanaged[Stdcall]<void*, int*, int*, int>)Fn(sup, index))(sup, &min, &max);
+        return Succeeded(r) && max >= lo && max <= hi ? max : null;
     }
 
     private static readonly object Gate = new();
@@ -368,7 +397,19 @@ internal static unsafe class AdlxRuntime
                 Power = GetBool(sup, AdlxVtbl.Sup_IsSupportedGPUPower) == true,
                 BoardPower = GetBool(sup, AdlxVtbl.Sup_IsSupportedGPUTotalBoardPower) == true,
                 Vram = GetBool(sup, AdlxVtbl.Sup_IsSupportedGPUVRAM) == true,
+                Fan = GetBool(sup, AdlxVtbl.Sup_IsSupportedGPUFanSpeed) == true,
+                Voltage = GetBool(sup, AdlxVtbl.Sup_IsSupportedGPUVoltage) == true,
             };
+            // Ranges are the limits ADLX reports for the metric; they are the reference for the derived thermal / power
+            // indicators (GpuLimitInference). Implausible values (e.g. 0 or 255 °C placeholders) are dropped.
+            if (s.Clock) s.ClockMax = RangeMax(sup, AdlxVtbl.Sup_GetGPUClockSpeedRange, 200, 6000);
+            if (s.Temp) s.TempMax = RangeMax(sup, AdlxVtbl.Sup_GetGPUTemperatureRange, 50, 150);
+            if (s.Hotspot) s.HotspotMax = RangeMax(sup, AdlxVtbl.Sup_GetGPUHotspotTemperatureRange, 50, 150);
+            if (s.Power) s.PowerMax = RangeMax(sup, AdlxVtbl.Sup_GetGPUPowerRange, 5, 2000);
+            if (s.BoardPower) s.BoardPowerMax = RangeMax(sup, AdlxVtbl.Sup_GetGPUTotalBoardPowerRange, 5, 2000);
+            Log.Info(Src, $"GPU[{index}] Messbereiche: Takt max {s.ClockMax?.ToString() ?? "–"} MHz, Temp max {s.TempMax?.ToString() ?? "–"} °C, " +
+                          $"Hotspot max {s.HotspotMax?.ToString() ?? "–"} °C, ASIC max {s.PowerMax?.ToString() ?? "–"} W, " +
+                          $"Board max {s.BoardPowerMax?.ToString() ?? "–"} W, Lüfter {(s.Fan ? "ja" : "nein")}, Spannung {(s.Voltage ? "ja" : "nein")}");
             _support[index] = s;
             return s;
         }
@@ -398,8 +439,11 @@ internal static unsafe class AdlxRuntime
                     double? hot = sup.Hotspot ? GetDouble(m, AdlxVtbl.Met_GPUHotspotTemperature) : null;
                     // Total board power matches what Radeon Software shows; ASIC power as fallback
                     double? power = sup.BoardPower ? GetDouble(m, AdlxVtbl.Met_GPUTotalBoardPower) : null;
-                    if ((power is null || power <= 0) && sup.Power) power = GetDouble(m, AdlxVtbl.Met_GPUPower);
+                    bool board = power is > 0;
+                    if (!board && sup.Power) power = GetDouble(m, AdlxVtbl.Met_GPUPower);
                     double? vram = sup.Vram ? GetInt(m, AdlxVtbl.Met_GPUVRAM) : null;
+                    double? fan = sup.Fan ? GetInt(m, AdlxVtbl.Met_GPUFanSpeed) : null;
+                    double? volt = sup.Voltage ? GetInt(m, AdlxVtbl.Met_GPUVoltage) : null;
                     return new AdlxGpuMetrics(
                         usage is { } u ? Math.Clamp(u, 0, 100) : null,
                         clock is > 0 ? clock : null,
@@ -407,7 +451,16 @@ internal static unsafe class AdlxRuntime
                         temp is > 0 and < 200 ? temp : null,
                         hot is > 0 and < 200 ? hot : null,
                         power is > 0 and < 2000 ? power : null,
-                        vram is >= 0 ? vram : null);
+                        vram is >= 0 ? vram : null)
+                    {
+                        FanRpm = fan is >= 0 and < 20000 ? fan : null,
+                        VoltageMv = volt is > 0 and < 3000 ? volt : null,
+                        ClockMaxMhz = sup.ClockMax,
+                        TemperatureMaxC = sup.TempMax,
+                        HotspotMaxC = sup.HotspotMax,
+                        PowerMaxW = board ? sup.BoardPowerMax : sup.PowerMax,
+                        PowerIsBoard = board,
+                    };
                 }
                 finally { ReleaseIface(m); }
             }

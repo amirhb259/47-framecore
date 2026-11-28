@@ -44,6 +44,7 @@ public sealed class BoostSession : IDisposable
     private SystemPressureSampler _pressure;
     private BottleneckClassifier _classifier;
     private ReportHolder _report;
+    private ZenkaiBooster.Elite.EliteSystemMode _elite;
     private CsvSessionLogger? _csv;
     private bool _componentsUsed;
     private bool _framesRunning;
@@ -95,6 +96,55 @@ public sealed class BoostSession : IDisposable
     }
     public GameProcessInfo? Game => _game;
     public GpuAdapter? GameAdapter => _gameAdapter;
+
+    // ------------------------------------------------------------------ ELITE SYSTEM MODE
+
+    /// <summary>True while the user-confirmed Elite mode is on.</summary>
+    public bool EliteActive => _elite.Active;
+
+    /// <summary>Raised (UI thread via the event channel) when the Elite mode is switched on or off.</summary>
+    public event Action<bool>? EliteChanged;
+
+    /// <summary>
+    /// What the Elite mode would do now (blocks ~2 s: DPC/ISR and process sampling). Only a running session with the
+    /// validated nanos world process can be elevated to Elite. Never throws.
+    /// </summary>
+    public ZenkaiBooster.Elite.EliteReadiness ProbeElite()
+    {
+        var game = _game;
+        if (!_active || game is null)
+            return new ZenkaiBooster.Elite.EliteReadiness("Der Boost läuft nicht – zuerst START drücken, während nanos world läuft.",
+                Array.Empty<ZenkaiBooster.Elite.EliteMeasure>());
+        // The session only ever starts for a process that passed the multi-stage validation (GameDetector/GameValidation).
+        return _elite.Probe(game, gameValidated: true);
+    }
+
+    /// <summary>Switches the Elite mode on (after the confirmation dialog). False when the session is not active.</summary>
+    public bool ActivateElite()
+    {
+        if (!_active || _game is null || _disposed) return false;
+        _elite.Activate();
+        Raise(() => EliteChanged?.Invoke(true));
+        return true;
+    }
+
+    /// <summary>
+    /// Switches the Elite mode off and reverts every kept Elite change at once (user or emergency stop). The rest of the
+    /// boost keeps running. Never throws.
+    /// </summary>
+    public int DeactivateElite(string why)
+    {
+        int n = 0;
+        try
+        {
+            _elite.Deactivate();
+            n = _core.RevertElite(why);
+            Log.Info(Src, $"ELITE SYSTEM MODE aus ({why}) – {n} Elite-Änderung(en) zurückgenommen.");
+        }
+        catch (Exception ex) { Log.Error(Src, "Elite-Abschaltung fehlgeschlagen – Rücknahme beim Sitzungsende", ex); }
+        Raise(() => EliteChanged?.Invoke(false));
+        return n;
+    }
 
     public event Action<MetricsSnapshot>? MetricsUpdated;
     public event Action<string>? ActionLogged;
@@ -217,6 +267,17 @@ public sealed class BoostSession : IDisposable
     /// <summary>Applies all optimizations in the documented order. Returns false when cancelled.</summary>
     private bool ApplySteps(GameProcessInfo game, IProgress<string>? progress, CancellationToken token)
     {
+        // 0) Fail closed: without a writable journal no change can be recorded (and none would be applied) – a session in that
+        //    state only produces an unmonitorable, unrestorable half-boost. Abort visibly instead.
+        if (_journal is ChangeJournal cj && !cj.ProbeWritable(out string? journalError))
+        {
+            string msg = "Start abgebrochen: Das Änderungsjournal ist nicht beschreibbar (" + journalError + "). " +
+                         "Ohne Journal werden keine Systemänderungen vorgenommen. Bitte 47 ZENKAI BOOSTER direkt (Startmenü/Explorer) starten.";
+            Log.Error(Src, msg);
+            Emit(progress, msg);
+            return false;
+        }
+
         // 1) Watchdog first, so a crash in any later step is still restored.
         if (token.IsCancellationRequested) return false;
         RunStep(progress, "Watchdog wird gestartet …", () =>
@@ -459,6 +520,13 @@ public sealed class BoostSession : IDisposable
 
     private async Task<RestoreReport> StopAndRestoreCoreAsync()
     {
+        // Elite measures are journaled like everything else and restored below; the mode itself ends with the session.
+        if (_elite.Active)
+        {
+            _elite.Deactivate();
+            Raise(() => EliteChanged?.Invoke(false));
+        }
+
         // Abort a start that is still applying changes; it rolls back itself and releases the gate.
         try { Volatile.Read(ref _startAbortCts)?.Cancel(); }
         catch (ObjectDisposedException) { /* start already finished */ }
@@ -693,7 +761,7 @@ public sealed class BoostSession : IDisposable
     // Helpers
     // =====================================================================================================
     [MemberNotNull(nameof(_power), nameof(_cpu), nameof(_bg), nameof(_kernel), nameof(_core), nameof(_frames), nameof(_system),
-        nameof(_pressure), nameof(_classifier), nameof(_report))]
+        nameof(_pressure), nameof(_classifier), nameof(_report), nameof(_elite))]
     private void CreateComponents()
     {
         _power = new PowerManager(_cfg);
@@ -705,13 +773,14 @@ public sealed class BoostSession : IDisposable
         _classifier = new BottleneckClassifier();
         _report = new ReportHolder();
         _kernel = new KernelSchedulerMonitor(_cfg);
+        _elite = new ZenkaiBooster.Elite.EliteSystemMode(_cfg, _bg);
 
         var frames = _frames; // this session's monitor, also after a later RecreateComponents
         var report = _report;
         _core = new AdaptiveCoreEngine(_cfg, _journal, _cpu, _bg, _power, _kernel,
             window => frames.IsRunning ? frames.GetStats(window) : null,
             () => report.Value,
-            new BackgroundContenderActions(_bg));
+            new BackgroundContenderActions(_bg), _elite);
         _core.StatusChanged += status => Raise(() => AdaptiveStatusUpdated?.Invoke(status));
     }
 

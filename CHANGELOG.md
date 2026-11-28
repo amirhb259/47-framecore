@@ -4,6 +4,59 @@ Alle nennenswerten Änderungen an 47 ZENKAI BOOSTER. Format nach [Keep a Changel
 Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 Der Abschnitt einer Version wird beim Release automatisch in das signierte Update-Manifest und in die Release-Notizen übernommen.
 
+## [2.3.0] – 2026-11-28
+
+### Neu
+- **ELITE SYSTEM MODE:** zusätzlicher Profi-Modus mit deutlich tieferen Eingriffen – GPU-Scheduling-Priorität „Hoch“ für
+  nanos world (dxgkrnl, herstellerunabhängig), Kern-Aufteilung zwischen Spiel und aktiven Hintergrundprozessen (P-/E-Kerne,
+  3D-V-Cache-CCD oder der Kern mit der meisten gemessenen Interrupt-/DPC-Last als Reserve) und Prozessor-Energieverwaltung
+  (EPP, Boost-Modus, Kernparken; nur Netzbetrieb). Nur bei eindeutig erkanntem Spiel, mit Administratorfreigabe und nach
+  einem Bestätigungsdialog mit vollständiger Änderungsübersicht für den jeweiligen PC. Jede Maßnahme wird A/B/A-gemessen und
+  nur bei messbarem Vorteil behalten. Notabschaltung `Strg+Alt+Umschalt+E`; Rücknahme bei Ausschalten, Spielende, Absturz,
+  Neustart und Deinstallation. Audio-, Eingabe-, Netzwerk-, Anzeige- und Sicherheitsprozesse werden nie eingeschränkt.
+  Geprüfte, aber bewusst nicht umgesetzte Ideen (Interrupt-Affinität, HAGS, Timer-Auflösung, RAM-Bereinigung,
+  eigener Kernel-Treiber) werden im Dialog und in `docs/ELITE.md` begründet.
+- **AMD-GPU-Telemetrie erweitert (ADLX):** Lüfterdrehzahl, Spannung und die vom Treiber gemeldeten Messbereiche
+  (Temperatur, Hotspot, Leistung). Thermal- und Power-Limit werden daraus **abgeleitet** und ausdrücklich als abgeleitet
+  gekennzeichnet – ADLX meldet keine Drosselgründe.
+- **Intel-GPU-Telemetrie (IGCL):** Takt, Temperatur, Leistung, Auslastung und die vom Treiber **direkt gemeldeten**
+  Drosselgründe (Leistung, Temperatur, Strom, Spannung).
+- **Einstellungen** (Zahnrad oben rechts): Start mit Windows, minimierter Start im Infobereich (Tray-Symbol), automatische
+  nanos-world-Erkennung, optionaler automatischer Boost bei Spielstart (einmalige Zustimmung, Administratorabfrage bleibt;
+  der Elite-Modus startet nie automatisch), Wiederherstellung bei Spielende, automatisches Beenden nach Spielende,
+  Update-Prüfung, Update-Hinweise und automatische Installation signierter Updates (nie während eines Boosts),
+  Benachrichtigungen, Overlay und Tastenkürzel, Zurücksetzen. Alles wird sofort gespeichert und angewendet.
+- **Themes:** Crimson Black, Midnight Blue, Obsidian, Royal Purple, Elite Gold, Arctic White und Custom (eigene
+  Akzentfarbe) – mit Vorschau, sofort und ohne Neustart umschaltbar. Jedes Theme färbt die gesamte Oberfläche einheitlich:
+  Dialoge, Buttons, Schalter, Diagramme, Statusanzeigen, Hintergrund und Animationen. Glow-Effekte wurden reduziert.
+
+### Geändert
+- **Robustere A/B/A-Messung:** Die beiden Messungen ohne Änderung müssen dieselbe Szene zeigen (max. ±5 %), der Effekt muss
+  mindestens doppelt so groß sein wie diese Schwankung, eine Messung mit Szenenwechsel zwischen erster und zweiter Hälfte ist
+  ungültig, FPS-Limits/VSync werden erkannt (dann zählen nur die 1 % Lows; ein Limit in nur einer Messung macht sie
+  unvergleichbar). Alt+Tab wird viermal pro Sekunde geprüft; nach der Rückkehr ins Spiel wird erst eingeschwungen.
+- Engpassbericht: Drosselgründe zeigen jetzt, ob sie vom Treiber gemeldet oder aus Sensorwerten abgeleitet sind.
+- **Bestätigungsdialoge neu gestaltet:** deutlich kompakter, kurze Zusammenfassung statt Textblock, vollständige
+  Änderungsliste und Sicherheitsinformationen unter „Details & Sicherheit“, dezente Einblend-Animation, einheitliche Buttons.
+- Elite-Modus im Dashboard als kompakte Zeile mit Statuspunkt; Details im Tooltip. Der Startbildschirm und die
+  Einstellungen weisen darauf hin, dass der Elite-Modus nach dem Boost-Start im Dashboard verfügbar ist.
+
+### Behoben
+- Unter „Aktive Optimierungen“ lagen der Hinweis „Keine …“ und die Plan-Hinweise übereinander, sobald keine Änderung
+  aktiv war, aber Hinweise vorlagen (z. B. GPU-Limit).
+- Bei kleinen Fenstern bzw. hoher Windows-Skalierung schrumpfte das Aktionsprotokoll auf eine abgeschnittene Zeile und
+  die VRAM-Einheit wurde abgeschnitten.
+- ELITE: Die GPU-Scheduling-Priorität wurde nie angeboten, weil die Abfrage mit zu geringen Prozessrechten erfolgte
+  (dxgkrnl verweigert sie ohne PROCESS_SET_INFORMATION) – behoben und mit einem Live-Test abgesichert.
+- Ein Boost startet nicht mehr, wenn das Änderungsjournal nicht beschreibbar ist (z. B. bei umgeleitetem Datenordner) –
+  statt einer stillen Sitzung ohne Protokoll erscheint eine klare Meldung.
+- Alle Programme aus dem Spielordner von nanos world sowie ein lokal gehosteter Server, das Steam-Overlay und der
+  Steam-Dienst werden nie als Hintergrundlast behandelt. Die Elite-Kern-Reserve umfasst mindestens 2 Kerne und verschiebt nur
+  Prozesse mit nennenswerter Last.
+- Tests, die eine echte nanos-world-Installation oder besondere Prozessrechte brauchen, endeten bisher ohne Prüfung als
+  „bestanden“. Sie werden jetzt als **übersprungen** gemeldet; CI und Release listen übersprungene Tests mit Grund in der
+  Zusammenfassung und als Warnung.
+
 ## [2.2.0] – 2026-11-28
 
 ### Neu

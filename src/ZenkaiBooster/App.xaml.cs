@@ -165,7 +165,14 @@ public partial class App : Application
         bool updateFailed = TryGetArgValue(args, ArgUpdateFailed, out string? failReason);
         // Started by the update helper right after the previous instance exited – it may still release the mutex.
         bool relaunched = HasArg(args, ArgElevatedStart) || HasArg(args, ArgRecover) || postUpdate || updateFailed;
-        bool acquired = AcquireSingleInstance(relaunched ? RelaunchInstanceWait : TimeSpan.Zero);
+#if DEBUG
+        // Layout review (ZB_UI_SNAPSHOT): a render-only instance next to a running one – no lock, no recovery, no journal
+        // writes, never the primary instance (so no restore on exit). Not compiled into Release builds.
+        bool uiSnapshot = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ZB_UI_SNAPSHOT"));
+#else
+        const bool uiSnapshot = false;
+#endif
+        bool acquired = uiSnapshot || AcquireSingleInstance(relaunched ? RelaunchInstanceWait : TimeSpan.Zero);
         if (!acquired && IsRestoreAllRunning())
         {
             // The reboot-recovery run (RunOnce at logon) or the uninstaller holds the instance mutex while it restores –
@@ -183,10 +190,10 @@ public partial class App : Application
             Shutdown(0);
             return;
         }
-        _isPrimaryInstance = true;
+        _isPrimaryInstance = !uiSnapshot;
         // Journal ↔ RunOnce in line from the start: entries left over (declined recovery, failed restore) keep the reboot
         // recovery registered; a stale value from an earlier run is removed. Transitions are kept in sync by the journal.
-        RebootRecovery.Default.Sync(Journal.HasPendingEntries);
+        if (!uiSnapshot) RebootRecovery.Default.Sync(Journal.HasPendingEntries);
 
         // 4. crash recovery --------------------------------------------------------------
         // After an update the helper waits (time-boxed) for the health marker, which is written once the main window
@@ -194,7 +201,7 @@ public partial class App : Application
         // the marker would make the helper roll back a good update. So it runs right after the marker instead.
         bool explicitRecover = HasArg(args, ArgRecover);
         bool deferRecovery = postUpdate;
-        if (!deferRecovery && !RecoverPreviousSession(explicitRecover))
+        if (!uiSnapshot && !deferRecovery && !RecoverPreviousSession(explicitRecover))
             return; // relaunching elevated – this instance shuts down
 
         // 5./6. main window ---------------------------------------------------------------
@@ -202,6 +209,9 @@ public partial class App : Application
         try
         {
             _viewModel = new MainViewModel(Config, Journal, autoStart);
+            // Theme before the first window: snapshot the original palette, then apply the saved theme.
+            UI.ThemeManager.Initialize(Resources);
+            UI.ThemeManager.Apply(Config.Settings.Theme, Config.Settings.CustomAccent);
             var window = new UI.MainWindow(_viewModel);
             MainWindow = window;
             var vm = _viewModel;
@@ -214,6 +224,8 @@ public partial class App : Application
                 OnMainWindowRendered(vm, postUpdate, postUpdateFrom, updateFailure, deferRecovery, explicitRecover);
             };
             window.ContentRendered += onRendered;
+            // Tray start: autostart with --tray, or "Minimierter Start" for an ordinary start (never for elevated/update relaunches).
+            window.StartHiddenInTray = !relaunched && (HasArg(args, UI.WindowsAutoStart.TrayArgument) || Config.Settings.StartMinimizedToTray);
             window.Show();
             Log.Info(Src, autoStart ? "Hauptfenster geöffnet (Auto-Start nach Rechteerhöhung)" : "Hauptfenster geöffnet");
         }

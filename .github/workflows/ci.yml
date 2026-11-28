@@ -50,6 +50,25 @@ jobs:
       - name: Test
         run: dotnet test ZenkaiBooster.sln -c Release --no-build --logger "trx;LogFileName=tests.trx" --results-directory TestResults
 
+      # Tests that need hardware or a game install the runner lacks are reported as SKIPPED (never as passed). List them
+      # explicitly in the job summary and as warnings, so a green run never hides what was not verified.
+      - name: Report skipped tests
+        if: always()
+        run: |
+          $trx = Get-ChildItem TestResults -Filter *.trx -Recurse | Select-Object -First 1
+          if (-not $trx) { 'Keine TRX-Datei gefunden.'; exit 0 }
+          [xml]$x = Get-Content $trx.FullName
+          $ns = @{ t = 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010' }
+          $skipped = Select-Xml -Xml $x -XPath '//t:UnitTestResult[@outcome="NotExecuted"]' -Namespace $ns | ForEach-Object { $_.Node }
+          $c = $x.TestRun.ResultSummary.Counters
+          $lines = @("### Tests: $($c.passed) bestanden, $($c.failed) fehlgeschlagen, $(@($skipped).Count) übersprungen (nicht geprüft)")
+          foreach ($s in $skipped) {
+            $reason = ($s.Output.StdOut, $s.Output.ErrorInfo.Message | Where-Object { $_ }) -join ' '
+            $lines += "- **ÜBERSPRUNGEN** ``$($s.testName)`` – $reason"
+            "::warning title=Test übersprungen::$($s.testName) – $reason"
+          }
+          $lines -join "`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

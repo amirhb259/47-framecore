@@ -141,9 +141,22 @@ public sealed class UpdateViewModel : INotifyPropertyChanged, IDisposable
 
     // =============================================================================================== check
 
+    // ------------------------------------------------------------------ settings (Einstellungen → Updates)
+    /// <summary>Periodic background checks (off: only the manual "Nach Updates suchen").</summary>
+    public bool AutomaticChecks { get; set; } = true;
+    /// <summary>Raise <see cref="UpdateFound"/> for automatically found updates.</summary>
+    public bool NotifyOnUpdate { get; set; } = true;
+    /// <summary>Download and install a signed update found by an automatic check (= standing consent from the settings).</summary>
+    public bool InstallAutomatically { get; set; }
+    /// <summary>Returns true while an automatic installation must not start (e.g. during a boost).</summary>
+    public Func<bool>? AutoInstallBlocked { get; set; }
+    /// <summary>An automatic check found an update (version text). Raised on the UI thread.</summary>
+    public event Action<string>? UpdateFound;
+
     private void OnTimerTick(object? sender, EventArgs e)
     {
         _timer.Interval = CheckInterval;
+        if (!AutomaticChecks) return;
         if (IsBusy || _installing || State is UpdateState.ReadyToInstall) return;
         // Do not change the state under an open overlay; a known update is re-checked only to pick up a newer release.
         if (IsOverlayOpen) return;
@@ -176,6 +189,16 @@ public sealed class UpdateViewModel : INotifyPropertyChanged, IDisposable
             StatusText = CanAutoInstall
                 ? $"Update auf {AvailableVersion} verfügbar"
                 : $"Update auf {AvailableVersion} verfügbar – manuelle Installation nötig";
+            if (!userInitiated)
+            {
+                if (NotifyOnUpdate) UpdateFound?.Invoke(AvailableVersion ?? "");
+                if (InstallAutomatically && CanAutoInstall && AutoInstallBlocked?.Invoke() != true &&
+                    DownloadAndInstallCommand.CanExecute(null))
+                {
+                    Log.Info(Src, $"Automatische Installation von {AvailableVersion} (Einstellung „Updates automatisch installieren“).");
+                    DownloadAndInstallCommand.Execute(null);
+                }
+            }
         }
         catch (OperationCanceledException)
         {

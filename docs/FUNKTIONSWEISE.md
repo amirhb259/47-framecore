@@ -62,7 +62,9 @@ Technische Details zu Ablauf, Adaptive Core Engine, Updates und allen Systemänd
 automatisch wiederhergestellt (jederzeit auch manuell in den Windows-Grafikeinstellungen änderbar).
 
 **Nie:** Echtzeit-Priorität, Übertakten/Undervolting/Power-Limits, Kernel-Treiber oder Kernel-Patches, Änderungen an
-Dienst-Starttypen, Eingriffe in Anti-Cheat, Windows Defender oder System-Kernprozesse, die CPU-Affinität des Spiels.
+Dienst-Starttypen, Eingriffe in Anti-Cheat, Windows Defender oder System-Kernprozesse, die harte CPU-Affinität des
+Spiels. (Nur der bestätigte [ELITE SYSTEM MODE](ELITE.md) setzt dem Spiel weiche Standard-CPU-Sets – A/B/A-geprüft und
+vollständig umkehrbar.)
 
 **Zurücksetzen:** Jede Änderung steht **vor** dem Anwenden in `%LOCALAPPDATA%\47ZenkaiBooster\journal.json`. Beim
 Beenden des Boosts, durch einen Watchdog-Prozess nach einem Absturz, beim nächsten App-Start und bei der Deinstallation

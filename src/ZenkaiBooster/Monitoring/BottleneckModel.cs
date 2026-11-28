@@ -42,14 +42,33 @@ public enum LimitKind
     CpuClockLimit
 }
 
-/// <summary>GPU clock reduction reasons as reported by the vendor library (only NVML reports them).</summary>
-/// <param name="Source">"NVML".</param>
+/// <summary>
+/// GPU clock reduction reasons: reported directly by the driver (NVML, Intel IGCL) or derived from sensor values (AMD ADLX
+/// has no throttle-reason API – see <see cref="Derived"/>).
+/// </summary>
+/// <param name="Source">"NVML", "IGCL" or "ADLX".</param>
 /// <param name="Thermal">SW/HW thermal slowdown.</param>
 /// <param name="PowerCap">SW power cap or HW power-brake slowdown.</param>
 /// <param name="HardwareSlowdown">HW slowdown (thermal or power brake – NVML does not distinguish this bit).</param>
 /// <param name="Idle">GPU idle (clocks reduced because there is nothing to do).</param>
 /// <param name="RawMask">nvmlClocksEventReasons bit mask.</param>
-public sealed record GpuThrottleInfo(string Source, bool Thermal, bool PowerCap, bool HardwareSlowdown, bool Idle, ulong RawMask);
+public sealed record GpuThrottleInfo(string Source, bool Thermal, bool PowerCap, bool HardwareSlowdown, bool Idle, ulong RawMask)
+{
+    /// <summary>
+    /// True when the flags are inferred from sensor values (temperature / board power at the reported maximum), not
+    /// reported by the driver as a throttle reason. Always true for ADLX.
+    /// </summary>
+    public bool Derived { get; init; }
+
+    /// <summary>Current (power-delivery) limit reported by the driver (Intel IGCL).</summary>
+    public bool CurrentLimit { get; init; }
+
+    /// <summary>Voltage limit reached, reported by the driver (Intel IGCL).</summary>
+    public bool VoltageLimit { get; init; }
+
+    /// <summary>German explanation of how derived flags were obtained (null for driver-reported reasons).</summary>
+    public string? Detail { get; init; }
+}
 
 /// <summary>
 /// One sample of the cheap system pressure counters (<see cref="ZenkaiBooster.Monitoring.SystemPressureSampler"/>).

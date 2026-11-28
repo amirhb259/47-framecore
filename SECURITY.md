@@ -155,7 +155,33 @@ Windows SmartScreen zeigt beim ersten Start eine Warnung. Die Integrität ist tr
 - Jede Systemänderung wird **vor** dem Anwenden in ein Journal geschrieben (`%LOCALAPPDATA%\47ZenkaiBooster\journal.json`)
   und beim Beenden, durch den Watchdog-Prozess nach einem Absturz, beim nächsten Start oder bei der Deinstallation
   zurückgesetzt.
-- Nur dokumentierte Windows- und AMD-Schnittstellen. **Keine** Kernel-Treiber, keine Echtzeit-Priorität, kein
-  Übertakten/Undervolting/Power-Limit, keine Änderung von Dienst-Starttypen, keine Eingriffe in Anti-Cheat,
-  Windows Defender oder System-Kernprozesse.
+- Nur dokumentierte Windows-, AMD-, NVIDIA- und Intel-Schnittstellen. **Keine** Kernel-Treiber, keine Kernel-Patches,
+  keine Echtzeit-Priorität (weder CPU noch GPU), kein Übertakten/Undervolting/Power-Limit, keine Änderung von
+  Dienst-Starttypen, keine Eingriffe in Anti-Cheat, Spielspeicher, Windows Defender oder System-Kernprozesse.
 - Kernel-ETW wird nur lesend in kurzen Messfenstern genutzt (eigene Sitzung `47ZenkaiBooster-Kernel`).
+
+### Einstellungen
+
+- **Start mit Windows** schreibt nur einen Wert unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (keine Adminrechte,
+  keine Aufgabenplanung); die Deinstallation entfernt ihn.
+- **Automatischer Boost** braucht eine einmalige Zustimmung im selben Dialog wie START; Windows fragt weiterhin bei jedem
+  Start nach Administratorrechten. Der ELITE SYSTEM MODE wird nie automatisch aktiviert.
+- **Automatische Updates** installieren nur signierte Updates (gleiche Prüfung wie manuell) und nie während eines Boosts.
+- Nach einem **Absturz** des Spiels wird immer wiederhergestellt – auch wenn „Bei Spielende wiederherstellen“ aus ist.
+
+### ELITE SYSTEM MODE
+
+Der Elite-Modus greift tiefer ein als der normale Boost – in den GPU-Scheduler (`D3DKMTSetProcessSchedulingPriorityClass`),
+die Kern-Aufteilung zwischen Spiel und aktiven Hintergrundprozessen (CPU Sets, abhängig von Topologie und gemessener
+Interrupt-/DPC-Last) und die Prozessor-Energieverwaltung des aktiven Plans (EPP, Boost-Modus, Kernparken; nur
+Netzbetrieb). Details und Begründungen: [docs/ELITE.md](docs/ELITE.md).
+
+- Aktivierung nur bei laufendem, eindeutig erkanntem nanos world, nur in einer Boost-Sitzung mit Administratorfreigabe
+  und nur nach einem Bestätigungsdialog mit der vollständigen Änderungsübersicht für diesen PC.
+- Jede Elite-Änderung wird mit Originalwert journalisiert (eigene Arten `EliteGpuPriority`, `EliteCpuSets`,
+  `ElitePowerSetting`) und von denselben Wiederherstellungswegen zurückgesetzt wie alle anderen Änderungen;
+  zusätzlich gibt es eine systemweite Notabschaltung (`Strg+Alt+Umschalt+E`).
+- Journal-Schutz: Wiederhergestellt werden nur Werte, die die App selbst setzen würde (drei bekannte Energieeinstellungen
+  mit gültigem Bereich, GPU-Priorität höchstens „Hoch“, nur existierende CPU-Sets, Prozesse nur mit identischer Startzeit).
+- **Kein eigener Kernel-Treiber:** Die Prüfung ergab, dass alle sinnvollen Hebel über dokumentierte Schnittstellen
+  erreichbar sind; ein Treiber hätte nur zusätzliche Angriffsfläche geschaffen (siehe docs/ELITE.md, „Kernel-Ebene“).

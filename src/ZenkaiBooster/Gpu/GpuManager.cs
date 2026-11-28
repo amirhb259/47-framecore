@@ -20,6 +20,15 @@ public sealed class GpuManager : IDisposable
     private AdlxSession? _adlx;
     private NvmlSession? _nvml;
     private bool _nvmlTried;
+    private IgclSession? _igcl;
+    private bool _igclTried;
+    private double _peakLoadedClockMhz; // highest GPU clock seen at >= 80 % load (reference for the clock-shortfall note)
+
+    private double? TrackPeakClock(double? util, double? clock)
+    {
+        if (util is >= GpuLimitInference.LoadedUtilizationPercent && clock is { } c && c > _peakLoadedClockMhz) _peakLoadedClockMhz = c;
+        return _peakLoadedClockMhz > 0 ? _peakLoadedClockMhz : null;
+    }
     private readonly HashSet<string> _loggedNvmlMatch = new(StringComparer.Ordinal);
     private PdhGpuSampler? _pdh;
     private List<GpuAdapter>? _adapterCache;
@@ -318,7 +327,14 @@ public sealed class GpuManager : IDisposable
                                 vramTotal = dxgi.DedicatedVideoMemoryBytes / MiB;
                         }
                         return new GpuTelemetry(true, "ADLX", info.Name, util, m.ClockMhz, m.VramClockMhz, m.TemperatureC,
-                            m.HotspotC, m.PowerW, vramUsed, vramTotal, ChillFlag(chill), FrtcFlag(frtc), frtc?.Fps);
+                            m.HotspotC, m.PowerW, vramUsed, vramTotal, ChillFlag(chill), FrtcFlag(frtc), frtc?.Fps)
+                        {
+                            // ADLX has no throttle-reason API: derived from the sensor values vs. the ranges ADLX reports.
+                            Throttle = GpuLimitInference.FromSensors("ADLX", util, m.ClockMhz, TrackPeakClock(util, m.ClockMhz), m.TemperatureC,
+                                m.TemperatureMaxC, m.HotspotC, m.HotspotMaxC, m.PowerW, m.PowerMaxW),
+                            FanRpm = m.FanRpm,
+                            VoltageMv = m.VoltageMv,
+                        };
                     }
                 }
 
@@ -329,6 +345,13 @@ public sealed class GpuManager : IDisposable
                 {
                     var nv = ReadNvml(target);
                     if (nv != null) return nv;
+                }
+
+                // ---- Intel: IGCL (direct throttle reasons); PDH fills what IGCL leaves open
+                if (target.VendorId == Dxgi.VendorIntel)
+                {
+                    var ig = ReadIgcl(target);
+                    if (ig != null) return ig;
                 }
 
                 // ---- PDH fallback (Intel/other GPU, vendor library missing or its metrics failed)
@@ -374,6 +397,33 @@ public sealed class GpuManager : IDisposable
             // One extra NVML call per sample (no allocation besides the record); null on drivers without the export.
             Throttle = _nvml.ReadThrottle(n)
         };
+    }
+
+    /// <summary>IGCL telemetry for an Intel adapter (caller holds _lock). Opened lazily once; null = not available.</summary>
+    private GpuTelemetry? ReadIgcl(GpuAdapter target)
+    {
+        if (!_igclTried)
+        {
+            _igclTried = true;
+            if (IgclSession.IsLibraryPresent())
+            {
+                _igcl = IgclSession.Open(out string? error);
+                Log.Info(Src, _igcl != null
+                    ? "IGCL verfügbar: " + string.Join(", ", _igcl.Gpus.Select(g => g.Name))
+                    : $"IGCL nicht verfügbar ({error}) – Intel-Werte über PDH (eingeschränkt)");
+            }
+            else Log.Info(Src, "ControlLib.dll fehlt – Intel-Werte über PDH (eingeschränkt)");
+        }
+        if (_igcl is not { IsOpen: true }) return null;
+        int idx = _igcl.Match(target);
+        if (idx < 0) return null;
+        var m = _igcl.Read(idx);
+        if (m == null) return null;
+        double? util = m.UtilizationPercent, vramUsed = null;
+        if (SamplePdh(target.Luid, out var pUtil, out var pVram)) { util ??= pUtil; vramUsed = pVram; }
+        double? total = target.DedicatedVideoMemoryBytes > 0 ? target.DedicatedVideoMemoryBytes / MiB : null;
+        return new GpuTelemetry(true, "IGCL", target.Name, util, m.ClockMhz, null, m.TemperatureC, null, m.PowerW,
+            vramUsed, total, null, null, null) { Throttle = m.Throttle };
     }
 
     private static bool? ChillFlag(AdlxFeatureState? s) => s == null ? null : s.Value.Supported && s.Value.Enabled;
@@ -520,6 +570,8 @@ public sealed class GpuManager : IDisposable
             _pdh = null;
             try { _nvml?.Dispose(); } catch (Exception ex) { Log.Warn(Src, "NVML konnte nicht freigegeben werden", ex); }
             _nvml = null;
+            try { _igcl?.Dispose(); } catch (Exception ex) { Log.Warn(Src, "IGCL konnte nicht freigegeben werden", ex); }
+            _igcl = null;
             try { _adlx?.Dispose(); } catch (Exception ex) { Log.Warn(Src, "ADLX konnte nicht freigegeben werden", ex); }
             _adlx = null;
         }

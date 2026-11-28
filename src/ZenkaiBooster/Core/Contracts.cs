@@ -86,6 +86,12 @@ public static class ChangeKinds
     public const string AdlxChill = "AdlxChill";
     /// Data: "pid","startTime","originalMemoryPriority" (uint, MEMORY_PRIORITY_* 1..5) – SetProcessInformation(ProcessMemoryPriority)
     public const string ProcessMemoryPriority = "ProcessMemoryPriority";
+    /// <summary>ELITE: GPU scheduling priority class of the game process (D3DKMT).</summary>
+    public const string EliteGpuPriority = "EliteGpuPriority";
+    /// <summary>ELITE: default CPU sets of the game / an active background process (core partition).</summary>
+    public const string EliteCpuSets = "EliteCpuSets";
+    /// <summary>ELITE: AC value of EPP / boost mode / core parking in the active power scheme.</summary>
+    public const string ElitePowerSetting = "ElitePowerSetting";
 }
 
 public sealed class JournalEntry
@@ -245,8 +251,14 @@ public sealed record GpuTelemetry(
 {
     public static GpuTelemetry None { get; } = new(false, "none", null, null, null, null, null, null, null, null, null, null, null, null);
 
-    /// <summary>Clock reduction reasons (NVML only); null when the source cannot report them.</summary>
+    /// <summary>
+    /// Clock reduction reasons: direct from NVML / IGCL, derived from sensors for ADLX (<see cref="GpuThrottleInfo.Derived"/>);
+    /// null when the source has neither.
+    /// </summary>
     public GpuThrottleInfo? Throttle { get; init; }
+
+    public double? FanRpm { get; init; }
+    public double? VoltageMv { get; init; }
 }
 
 // ------------------------------------------------------------------ monitoring
@@ -329,6 +341,8 @@ public sealed partial class BoosterConfig
         "SecurityHealthService", "SecurityHealthSystray", "MpDefenderCoreService", "smartscreen",
         "EasyAntiCheat", "EasyAntiCheat_EOS", "BEService", "BEDaisy", "vgc", "vgtray", "FACEIT", "faceitservice",
         "NanosWorld", "NanosWorldCrashHelper", "NanosWorldWebUIHelper", "crashpad_handler",
+        // locally hosted game server and the Steam overlay/service (other game helpers: install-folder rule in BackgroundManager)
+        "NanosWorldServer", "steamservice", "GameOverlayUI",
         "steam", "Discord", "47ZenkaiBooster",
         // voice chat (all Discord variants: PTB, Canary, Development …)
         "Discord*",
@@ -418,6 +432,7 @@ public sealed partial class BoosterConfig
         ServicesToPause ??= new();
         BackgroundProcessesToDeprioritize ??= new();
         NeverTouchProcesses ??= new();
+        Settings = (Settings ?? new AppSettings()).Sanitize();
         Overlay = (Overlay ?? new()).Sanitize();
         return this;
     }

@@ -32,7 +32,7 @@
 #endif
 
 #if !FileExists(AddBackslash(SourceDir) + AppExeName)
-  #error Publish-Ausgabe (47ZenkaiBooster.exe) im SourceDir nicht gefunden - zuerst dotnet publish ausfuehren.
+  #error Publish-Ausgabe (47ZenkaiBooster.exe) im SourceDir nicht gefunden - zuerst dotnet publish ausführen.
 #endif
 
 #ifndef AppVersion
@@ -146,6 +146,10 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignorevers
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Comment: "Adaptiver Leistungs-Booster für nanos world"
 Name: "{autodesktop}\{#AppName}";  Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
+[Registry]
+; Settings → "Automatischer Start mit Windows" writes this per-user Run value; the uninstaller removes it (never creates it).
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "47ZenkaiBooster"; Flags: uninsdeletevalue dontcreatekey
+
 [Run]
 ; Interactive installs only – the auto-updater starts the new version itself (with --post-update).
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchAfterInstall}"; Flags: nowait postinstall skipifsilent runasoriginaluser
@@ -209,7 +213,7 @@ begin
     RemoveRebootRecoveryValue;
   if (CurUninstallStep = usUninstall) and not IsAdmin and JournalHasPendingEntries then
   begin
-    Log('Offene Systemaenderungen gefunden - starte "--restore-all" mit Administratorrechten.');
+    Log('Offene Systemänderungen gefunden - starte "--restore-all" mit Administratorrechten.');
     if ShellExec('runas', ExpandConstant('{app}\{#AppExeName}'), '--restore-all', ExpandConstant('{app}'),
                  SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       Log(Format('"--restore-all" (elevated) beendet mit Code %d.', [ResultCode]))

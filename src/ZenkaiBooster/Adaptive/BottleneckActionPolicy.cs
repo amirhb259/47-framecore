@@ -18,7 +18,13 @@ public enum AdaptiveAction
     /// <summary>Lower memory priority (MEMORY_PRIORITY_LOW) for memory-heavy background processes (RAM pressure).</summary>
     ContenderMemoryPriority,
     /// <summary>EcoQoS + lower priority (and memory priority when available) for the processes with the most disk I/O.</summary>
-    DiskContenderThrottle
+    DiskContenderThrottle,
+    /// <summary>ELITE: GPU scheduling priority class "High" for the game (D3DKMT).</summary>
+    EliteGpuPriority,
+    /// <summary>ELITE: topology- and DPC-aware CPU partition between the game and active background processes.</summary>
+    EliteCorePartition,
+    /// <summary>ELITE: EPP 0, aggressive boost, no core parking in the active power scheme (AC only).</summary>
+    EliteCpuPower
 }
 
 /// <summary>Which actions the current bottleneck allows, plus German notes for the status/log.</summary>
@@ -51,6 +57,22 @@ public static class BottleneckActionPolicy
         AdaptiveAction.PowerPlan, AdaptiveAction.GamePriority, AdaptiveAction.GameQos,
         AdaptiveAction.ContenderEcoQos, AdaptiveAction.ContenderCpuSets
     };
+
+    /// <summary>
+    /// The plan while the ELITE SYSTEM MODE is active: the regular plan plus the Elite actions that deepen an allowed regular
+    /// action – power plan → processor power tuning (same thermal/power vetoes); CPU-side contention/QoS actions → core
+    /// partition; GPU-bound or unknown/balanced/CPU-side → GPU scheduling priority (it only matters when other processes use
+    /// the GPU too; never under an FPS limit, VRAM pressure or the wrong GPU – the A/B/A measurement decides the rest).
+    /// </summary>
+    public static ActionPlan PlanElite(BottleneckReport? report)
+    {
+        var plan = Plan(report);
+        var allowed = new HashSet<AdaptiveAction>(plan.Allowed);
+        if (allowed.Contains(AdaptiveAction.PowerPlan)) allowed.Add(AdaptiveAction.EliteCpuPower);
+        if (allowed.Contains(AdaptiveAction.ContenderCpuSets) || allowed.Contains(AdaptiveAction.GameQos)) allowed.Add(AdaptiveAction.EliteCorePartition);
+        if (plan.Focus is not (LimitKind.WrongGpu or LimitKind.FrameCap or LimitKind.VramPressure)) allowed.Add(AdaptiveAction.EliteGpuPriority);
+        return plan with { Allowed = allowed };
+    }
 
     public static ActionPlan Plan(BottleneckReport? report)
     {
@@ -132,7 +154,7 @@ public static class BottleneckActionPolicy
     public static string? CounterproductiveReason(AdaptiveAction action, BottleneckReport? report)
     {
         if (report == null) return null;
-        if (action == AdaptiveAction.PowerPlan)
+        if (action is AdaptiveAction.PowerPlan or AdaptiveAction.EliteCpuPower)
         {
             if (report.Has(LimitKind.CpuClockLimit))
                 return "CPU-Taktbegrenzung durch Temperatur/Power-Limit – ein Höchstleistungsplan bzw. 100 % Prozessorzustand erzeugt nur mehr Wärme und wird nicht verwendet.";

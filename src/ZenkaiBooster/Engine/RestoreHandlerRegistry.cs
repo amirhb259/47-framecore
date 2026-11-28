@@ -19,7 +19,8 @@ public static class RestoreHandlerRegistry
     {
         ChangeKinds.PowerScheme, ChangeKinds.PowerSettingValue, ChangeKinds.ServiceStopped, ChangeKinds.ProcessPriority,
         ChangeKinds.ProcessPowerThrottling, ChangeKinds.ThreadPowerThrottling, ChangeKinds.ProcessDefaultCpuSets,
-        ChangeKinds.ProcessClosed, ChangeKinds.RegistryValue, ChangeKinds.AdlxChill, ChangeKinds.ProcessMemoryPriority
+        ChangeKinds.ProcessClosed, ChangeKinds.RegistryValue, ChangeKinds.AdlxChill, ChangeKinds.ProcessMemoryPriority,
+        ChangeKinds.EliteGpuPriority, ChangeKinds.EliteCpuSets, ChangeKinds.ElitePowerSetting
     };
 
     public static IReadOnlyList<IRestoreHandler> CreateAll(BoosterConfig cfg)
@@ -50,6 +51,9 @@ public static class RestoreHandlerRegistry
         // The instance is intentionally not disposed here because its handlers may hold on to it; an
         // uninitialized GpuManager owns no native resources.
         Collect(collected, "GpuManager", () => new GpuManager(cfg).CreateRestoreHandlers());
+
+        // ELITE SYSTEM MODE: static handlers, no instance state needed (watchdog / recovery / --restore-all).
+        Collect(collected, "EliteSystemMode", () => ZenkaiBooster.Elite.EliteSystemMode.CreateHandlers());
 
         // Exactly one handler per kind – the coordinator dispatches by Kind.
         var result = new List<IRestoreHandler>(collected.Count);

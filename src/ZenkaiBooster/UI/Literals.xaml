@@ -1,0 +1,88 @@
+﻿<!-- Generated: formerly inline colors as themeable resources (original Crimson Black values). -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="L.08FFFFFF" Color="#08FFFFFF" />
+    <SolidColorBrush x:Key="L.0AFFFFFF" Color="#0AFFFFFF" />
+    <SolidColorBrush x:Key="L.0DFFFFFF" Color="#0DFFFFFF" />
+    <SolidColorBrush x:Key="L.0FFFFFFF" Color="#0FFFFFFF" />
+    <SolidColorBrush x:Key="L.12FFFFFF" Color="#12FFFFFF" />
+    <SolidColorBrush x:Key="L.14FFFFFF" Color="#14FFFFFF" />
+    <SolidColorBrush x:Key="L.16FF2038" Color="#16FF2038" />
+    <SolidColorBrush x:Key="L.16FFFFFF" Color="#16FFFFFF" />
+    <SolidColorBrush x:Key="L.18FFFFFF" Color="#18FFFFFF" />
+    <SolidColorBrush x:Key="L.1A2BD67B" Color="#1A2BD67B" />
+    <SolidColorBrush x:Key="L.1AFF4D61" Color="#1AFF4D61" />
+    <SolidColorBrush x:Key="L.1CFFFFFF" Color="#1CFFFFFF" />
+    <SolidColorBrush x:Key="L.1FFF2038" Color="#1FFF2038" />
+    <SolidColorBrush x:Key="L.1FFFFFFF" Color="#1FFFFFFF" />
+    <SolidColorBrush x:Key="L.22FF2038" Color="#22FF2038" />
+    <SolidColorBrush x:Key="L.24FFFFFF" Color="#24FFFFFF" />
+    <SolidColorBrush x:Key="L.26FF2038" Color="#26FF2038" />
+    <SolidColorBrush x:Key="L.26FFFFFF" Color="#26FFFFFF" />
+    <SolidColorBrush x:Key="L.28FFFFFF" Color="#28FFFFFF" />
+    <SolidColorBrush x:Key="L.2AFFFFFF" Color="#2AFFFFFF" />
+    <SolidColorBrush x:Key="L.2CFF2038" Color="#2CFF2038" />
+    <SolidColorBrush x:Key="L.2EFFFFFF" Color="#2EFFFFFF" />
+    <SolidColorBrush x:Key="L.30FFF3C4" Color="#30FFF3C4" />
+    <SolidColorBrush x:Key="L.30FFFFFF" Color="#30FFFFFF" />
+    <SolidColorBrush x:Key="L.332BD67B" Color="#332BD67B" />
+    <SolidColorBrush x:Key="L.33FF2038" Color="#33FF2038" />
+    <SolidColorBrush x:Key="L.33FFFFFF" Color="#33FFFFFF" />
+    <SolidColorBrush x:Key="L.3DFFFFFF" Color="#3DFFFFFF" />
+    <SolidColorBrush x:Key="L.40000000" Color="#40000000" />
+    <SolidColorBrush x:Key="L.402BD67B" Color="#402BD67B" />
+    <SolidColorBrush x:Key="L.40FF2038" Color="#40FF2038" />
+    <SolidColorBrush x:Key="L.40FFFFFF" Color="#40FFFFFF" />
+    <SolidColorBrush x:Key="L.45FFFFFF" Color="#45FFFFFF" />
+    <SolidColorBrush x:Key="L.4DFFB020" Color="#4DFFB020" />
+    <SolidColorBrush x:Key="L.4DFFFFFF" Color="#4DFFFFFF" />
+    <SolidColorBrush x:Key="L.50FFFFFF" Color="#50FFFFFF" />
+    <SolidColorBrush x:Key="L.55FF2038" Color="#55FF2038" />
+    <SolidColorBrush x:Key="L.59FF4D61" Color="#59FF4D61" />
+    <SolidColorBrush x:Key="L.662BD67B" Color="#662BD67B" />
+    <SolidColorBrush x:Key="L.66F5B02E" Color="#66F5B02E" />
+    <SolidColorBrush x:Key="L.66FF2038" Color="#66FF2038" />
+    <SolidColorBrush x:Key="L.70FF2038" Color="#70FF2038" />
+    <SolidColorBrush x:Key="L.80FF2038" Color="#80FF2038" />
+    <SolidColorBrush x:Key="L.80FF4D61" Color="#80FF4D61" />
+    <SolidColorBrush x:Key="L.90FF2038" Color="#90FF2038" />
+    <SolidColorBrush x:Key="L.99FF2038" Color="#99FF2038" />
+    <SolidColorBrush x:Key="L.F209090B" Color="#F209090B" />
+    <SolidColorBrush x:Key="L.FF09090B" Color="#FF09090B" />
+    <SolidColorBrush x:Key="L.FF18181B" Color="#FF18181B" />
+    <SolidColorBrush x:Key="L.FF1C1316" Color="#FF1C1316" />
+    <SolidColorBrush x:Key="L.FF1D1416" Color="#FF1D1416" />
+    <SolidColorBrush x:Key="L.FF1E1B4B" Color="#FF1E1B4B" />
+    <SolidColorBrush x:Key="L.FF22D3EE" Color="#FF22D3EE" />
+    <SolidColorBrush x:Key="L.FF241619" Color="#FF241619" />
+    <SolidColorBrush x:Key="L.FF2A0B0D" Color="#FF2A0B0D" />
+    <SolidColorBrush x:Key="L.FF2A191C" Color="#FF2A191C" />
+    <SolidColorBrush x:Key="L.FF2A1A1D" Color="#FF2A1A1D" />
+    <SolidColorBrush x:Key="L.FF3F0A12" Color="#FF3F0A12" />
+    <SolidColorBrush x:Key="L.FF4A1A20" Color="#FF4A1A20" />
+    <SolidColorBrush x:Key="L.FF4ADE80" Color="#FF4ADE80" />
+    <SolidColorBrush x:Key="L.FF5C0A12" Color="#FF5C0A12" />
+    <SolidColorBrush x:Key="L.FFA1A1AA" Color="#FFA1A1AA" />
+    <SolidColorBrush x:Key="L.FFA78BFA" Color="#FFA78BFA" />
+    <SolidColorBrush x:Key="L.FFB00500" Color="#FFB00500" />
+    <SolidColorBrush x:Key="L.FFF4F4F5" Color="#FFF4F4F5" />
+    <SolidColorBrush x:Key="L.FFF97316" Color="#FFF97316" />
+    <SolidColorBrush x:Key="L.FFFDE047" Color="#FFFDE047" />
+    <SolidColorBrush x:Key="L.FFFF2038" Color="#FFFF2038" />
+    <SolidColorBrush x:Key="L.FFFFFFFF" Color="#FFFFFFFF" />
+    <Color x:Key="LC.FF0B090C">#FF0B090C</Color>
+    <Color x:Key="LC.FF0C0A0D">#FF0C0A0D</Color>
+    <Color x:Key="LC.FF0F0A0C">#FF0F0A0C</Color>
+    <Color x:Key="LC.FF120A0C">#FF120A0C</Color>
+    <Color x:Key="LC.FF160B0E">#FF160B0E</Color>
+    <Color x:Key="LC.FF1D1416">#FF1D1416</Color>
+    <Color x:Key="LC.FF1F2937">#FF1F2937</Color>
+    <Color x:Key="LC.FF2A3340">#FF2A3340</Color>
+    <Color x:Key="LC.FF3A080D">#FF3A080D</Color>
+    <Color x:Key="LC.FF4A070C">#FF4A070C</Color>
+    <Color x:Key="LC.FF4B5563">#FF4B5563</Color>
+    <Color x:Key="LC.FF5A0710">#FF5A0710</Color>
+    <Color x:Key="LC.FF8C0E1E">#FF8C0E1E</Color>
+    <Color x:Key="LC.FFFF2038">#FFFF2038</Color>
+    <Color x:Key="LC.FFFF4D61">#FFFF4D61</Color>
+</ResourceDictionary>

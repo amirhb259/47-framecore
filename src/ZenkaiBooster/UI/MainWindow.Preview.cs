@@ -53,15 +53,15 @@ public partial class MainWindow
                 timer.Stop();
                 try
                 {
-                    var root = (FrameworkElement)Content;
-                    var dpi = VisualTreeHelper.GetDpi(this);
-                    int w = (int)Math.Round(root.ActualWidth * dpi.DpiScaleX), h = (int)Math.Round(root.ActualHeight * dpi.DpiScaleY);
-                    var rtb = new RenderTargetBitmap(w, h, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
-                    rtb.Render(root);
-                    var enc = new PngBitmapEncoder();
-                    enc.Frames.Add(BitmapFrame.Create(rtb));
-                    using var fs = System.IO.File.Create(path);
-                    enc.Save(fs);
+                    RenderToPng(this, path);
+                    // Open dialogs (consent / Elite confirmation) are rendered next to it: <name>-dialog.png
+                    int n = 0;
+                    foreach (Window win in Application.Current.Windows)
+                    {
+                        if (ReferenceEquals(win, this) || !win.IsVisible || win.Content is not FrameworkElement) continue;
+                        string suffix = n++ == 0 ? "-dialog" : "-dialog" + n;
+                        RenderToPng(win, System.IO.Path.ChangeExtension(path, null) + suffix + ".png");
+                    }
                 }
                 catch (Exception ex) { Core.Log.Warn("UI", "Snapshot fehlgeschlagen.", ex); }
                 Environment.Exit(0);
@@ -70,9 +70,42 @@ public partial class MainWindow
         };
     }
 
+    /// <summary>Elite readiness as on an 8-core X3D desktop whose power plan is already tuned (the real dev machine).</summary>
+    private static Elite.EliteReadiness SampleEliteReadiness()
+    {
+        var list = new List<Elite.EliteMeasure>
+        {
+            new(Elite.EliteSystemMode.GpuPriorityId, "GPU-Scheduling-Priorität „Hoch“",
+                "Der GPU-Scheduler bevorzugt die Befehle von nanos world gegenüber anderen Programmen, die gleichzeitig die GPU nutzen.", true, null),
+            new(Elite.EliteSystemMode.CorePartitionId, "Kern-Aufteilung Spiel ↔ System",
+                "Interrupt-Reserve: 2 physische Kerne (4 logische Prozessoren) für aktive Hintergrundprozesse; nanos world auf den übrigen 12.", true, null),
+            new(Elite.EliteSystemMode.CpuPowerId, "Prozessor-Energieverwaltung (Netzbetrieb)", "", false, "Bereits optimal eingestellt."),
+        };
+        foreach (var (id, name, reason) in Elite.EliteSystemMode.NotAppliedByDesign) list.Add(new(id, name, "", false, reason));
+        return new Elite.EliteReadiness(null, list);
+    }
+
+    private static void RenderToPng(Window window, string path)
+    {
+        var root = (FrameworkElement)window.Content;
+        var dpi = VisualTreeHelper.GetDpi(window);
+        // Render() applies the element's offset (dialog shadow margin) – size the bitmap to include it.
+        var m = root.Margin;
+        int w = (int)Math.Round((root.ActualWidth + m.Left + m.Right) * dpi.DpiScaleX);
+        int h = (int)Math.Round((root.ActualHeight + m.Top + m.Bottom) * dpi.DpiScaleY);
+        var rtb = new RenderTargetBitmap(w, h, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        rtb.Render(root);
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(rtb));
+        using var fs = System.IO.File.Create(path);
+        enc.Save(fs);
+    }
+
     private void ApplyDesignPreviewFromEnvironment()
     {
         ScheduleSnapshotFromEnvironment();
+        string? theme = Environment.GetEnvironmentVariable("ZB_UI_THEME");
+        if (!string.IsNullOrWhiteSpace(theme)) ThemeManager.Apply(theme, Environment.GetEnvironmentVariable("ZB_UI_ACCENT"));
         string? raw = Environment.GetEnvironmentVariable("ZB_UI_PREVIEW");
         if (string.IsNullOrWhiteSpace(raw)) return;
         var modes = new HashSet<string>(raw.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
@@ -81,6 +114,21 @@ public partial class MainWindow
         bool boost = modes.Contains("boost") || modes.Contains("adaptive");
         _vm.ApplyDesignPreview(ready: modes.Contains("ready"), boost: boost);
         if (modes.Contains("adaptive")) AdaptiveTab.IsChecked = true;
+        if (modes.Contains("notes"))
+        {
+            // Reproduces the "Aktive Optimierungen" state with nothing kept but plan notes (GPU-bound) – the overlap case.
+            _vm.PreviewAdaptiveOverride = NotesStatus();
+        }
+
+        static Core.AdaptiveCoreStatus NotesStatus() => new Core.AdaptiveCoreStatus("Überwachung – GPU-limitiert", null,
+                Array.Empty<Core.ExperimentRecord>(), Array.Empty<string>())
+            {
+                PlanNotes = new[]
+                {
+                    "GPU-limitiert – CPU-seitige Änderungen bringen hier nichts; Grafikeinstellungen, Auflösung oder Upscaling entscheiden.",
+                    "RAM-Druck: Hintergrundprogramme erhalten testweise eine niedrigere Speicherpriorität – RAM wird nie „bereinigt“."
+                }
+            };
         if (modes.Contains("restoring")) _vm.ApplyDesignPreviewState("restoring");
         if (modes.Contains("error")) _vm.ApplyDesignPreviewState("error");
         if (modes.Contains("consent"))
@@ -89,7 +137,22 @@ public partial class MainWindow
             Loaded += (_, _) => Dispatcher.BeginInvoke(new Action(() =>
                 Core.Log.Info("UI", "Design-Vorschau: Zustimmungsdialog → " + WarningDialog.Confirm(this, App.Config))));
         }
+        if (modes.Contains("elite"))
+        {
+            // Shows the real Elite confirmation with sample measures; its result is only logged.
+            Loaded += (_, _) => Dispatcher.BeginInvoke(new Action(() =>
+                Core.Log.Info("UI", "Design-Vorschau: Elite-Dialog → " + WarningDialog.ConfirmElite(this, SampleEliteReadiness()))));
+        }
         if (modes.Contains("sysprofile")) _vm.IsSystemProfileOpen = true;
+        if (modes.Contains("settings")) Loaded += (_, _) => _vm.IsSettingsOpen = true;
+        // ZB_UI_THEME_SWITCH=<id>: switches the theme 1.2 s after start through the real settings command (live switch test).
+        string? switchTo = Environment.GetEnvironmentVariable("ZB_UI_THEME_SWITCH");
+        if (!string.IsNullOrWhiteSpace(switchTo))
+        {
+            var switchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+            switchTimer.Tick += (_, _) => { switchTimer.Stop(); _vm.SelectThemeCommand.Execute(switchTo); };
+            Loaded += (_, _) => switchTimer.Start();
+        }
         if (modes.Contains("editor")) Loaded += (_, _) => { _vm.OverlayEditor.IsOpen = true; _vm.OverlayEditor.UseDemoMonitors(); };
         if (modes.Contains("desktop-overlay")) Loaded += (_, _) => _vm.Overlay.DesktopPreview = true;
         if (modes.Contains("toast")) _vm.ShowPreviewToast(error: false);

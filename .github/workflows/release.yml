@@ -113,6 +113,24 @@ jobs:
       - name: Test
         run: dotnet test ZenkaiBooster.sln -c Release --no-build --logger "trx;LogFileName=tests.trx" --results-directory TestResults
 
+      # Skipped (hardware/game-dependent) tests are listed as not verified – never counted as passed.
+      - name: Report skipped tests
+        if: always()
+        run: |
+          $trx = Get-ChildItem TestResults -Filter *.trx -Recurse | Select-Object -First 1
+          if (-not $trx) { 'Keine TRX-Datei gefunden.'; exit 0 }
+          [xml]$x = Get-Content $trx.FullName
+          $ns = @{ t = 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010' }
+          $skipped = Select-Xml -Xml $x -XPath '//t:UnitTestResult[@outcome="NotExecuted"]' -Namespace $ns | ForEach-Object { $_.Node }
+          $c = $x.TestRun.ResultSummary.Counters
+          $lines = @("### Tests: $($c.passed) bestanden, $($c.failed) fehlgeschlagen, $(@($skipped).Count) übersprungen (nicht geprüft)")
+          foreach ($s in $skipped) {
+            $reason = ($s.Output.StdOut, $s.Output.ErrorInfo.Message | Where-Object { $_ }) -join ' '
+            $lines += "- **ÜBERSPRUNGEN** ``$($s.testName)`` – $reason"
+            "::warning title=Test übersprungen::$($s.testName) – $reason"
+          }
+          $lines -join "`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
       - name: Publish (self-contained win-x64)
         run: |
           dotnet publish src/ZenkaiBooster/ZenkaiBooster.csproj -c Release -r win-x64 --self-contained true "-p:Version=$env:VERSION" -o artifacts/publish
