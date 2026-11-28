@@ -146,7 +146,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
                                string.Join(", ", _cfg.GameProcessNames.Select(n => BoosterConfig.StripExe(n) + ".exe"));
 
         StartCommand = new RelayCommand(() => _ = StartBoostAsync(skipConsent: false),
-            () => State == AppState.Ready && !IsBusy && _game is not null && !_boostBlockedByUpdate);
+            () => State == AppState.Ready && !IsBusy && _game is { IsReadyForBoost: true } && !_boostBlockedByUpdate);
         StopCommand = new RelayCommand(() => _ = StopBoostAsync(gameExited: false),
             () => State == AppState.Boosting && !IsBusy && _session is not null);
         FixCommand = new RelayCommand(p => _ = FixAsync(p as DiagnosticFinding),
@@ -182,9 +182,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             _detector = new GameDetector(_cfg);
             _detector.GameStarted += OnGameStarted;
+            _detector.GameStageChanged += OnGameStageChanged;
             _detector.GameExited += OnGameExited;
             _detector.Start();
-            StatusText = "Warte auf nanos world …";
+            StatusText = SearchingStatus;
             var current = _detector.Current;
             if (current is not null) HandleGameStarted(current);
         }
@@ -476,6 +477,17 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         bool moreVisible = activity > _viewActivity;
         _viewActivity = activity;
         if (moreVisible) _forceViewRefresh = true;
+        SetDetectorIdle(activity == ViewActivity.Hidden);
+    }
+
+    /// <summary>
+    /// Minimised/hidden main window → the game search polls every 5 s instead of every 2 s. Called by
+    /// <see cref="SetViewActivity"/>; may also be called directly by the window. Never throws.
+    /// </summary>
+    public void SetDetectorIdle(bool idle)
+    {
+        try { _detector?.SetIdle(idle); }
+        catch (Exception ex) { Log.Debug(Src, "Spielerkennung: Leerlaufmodus nicht setzbar – " + ex.Message); }
     }
 
     // ================================================================== update hooks (called by App / updater)
@@ -639,27 +651,43 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     }
 
     // ================================================================== detector events (thread pool → UI)
+    private const string SearchingStatus = "nanos world wird gesucht …";
+    private const string StartingStatus = "nanos world startet …";
+    private const string CrashRestoreMessage = "nanos world wurde unerwartet beendet – alle Änderungen werden zurückgesetzt";
+
     private void OnGameStarted(GameProcessInfo g) => Post(() => HandleGameStarted(g));
+    private void OnGameStageChanged(GameProcessInfo g) => Post(() => HandleGameStageChanged(g));
     private void OnGameExited(GameProcessInfo g) => Post(() => HandleGameExited(g));
 
+    /// <summary>
+    /// A new validated instance. While it has no game window yet (Stage Starting) the app stays in Searching with
+    /// "nanos world startet …" and START disabled; with a window it goes to Ready and runs the system analysis.
+    /// </summary>
     private void HandleGameStarted(GameProcessInfo g)
     {
         if (IsShutdown || g is null) return;
-        if (SameGame(g)) return;
+        if (SameGame(g))
+        {
+            if (g.IsReadyForBoost) HandleGameStageChanged(g);
+            return;
+        }
 
         switch (State)
         {
             case AppState.Searching:
             case AppState.Ready:
-                SetGame(g);
-                AddLog($"nanos world erkannt (PID {g.Pid}).");
-                // The elevated auto-start belongs to the consented instance only: any other instance, or one detected
-                // after the window, ends it – that game needs the normal consent dialog.
-                if (IsAutoStartArmed && (!IsConsentedGame(g) || DateTime.UtcNow > _autoStartDeadlineUtc))
-                    DisarmAutoStart();
-                StatusText = "nanos world erkannt – Systemanalyse läuft …";
-                State = AppState.Ready;
-                StartPreflight(g);
+                if (!g.IsReadyForBoost)
+                {
+                    _preflightGeneration++;            // a previous instance's analysis is obsolete
+                    IsPreflightRunning = false;
+                    SetGame(g);
+                    AddLog($"nanos world gefunden (PID {g.Pid}) – das Spiel startet, warte auf das Spielfenster …");
+                    DisarmAutoStartUnlessConsented(g);
+                    StatusText = StartingStatus;
+                    State = AppState.Searching;
+                    break;
+                }
+                EnterReady(g, $"nanos world erkannt (PID {g.Pid}).");
                 break;
             case AppState.Boosting:
             case AppState.Restoring:
@@ -672,32 +700,87 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
+    /// <summary>The current instance's game window appeared (Starting → Running): now it may be boosted.</summary>
+    private void HandleGameStageChanged(GameProcessInfo g)
+    {
+        if (IsShutdown || g is null || !g.IsReadyForBoost || !SameGame(g)) return;
+        if (_game is { IsReadyForBoost: true }) return;
+
+        switch (State)
+        {
+            case AppState.Searching:
+            case AppState.Ready:
+                EnterReady(g, $"Spielfenster von nanos world erkannt (PID {g.Pid}).");
+                break;
+            default:
+                // Restoring / Error: GoToIdleState() re-reads the detector.
+                SetGame(g);
+                break;
+        }
+    }
+
+    private void EnterReady(GameProcessInfo g, string logText)
+    {
+        SetGame(g);
+        AddLog(logText);
+        DisarmAutoStartUnlessConsented(g);
+        StatusText = "nanos world erkannt – Systemanalyse läuft …";
+        State = AppState.Ready;
+        StartPreflight(g);
+    }
+
+    /// <summary>
+    /// The elevated auto-start belongs to the consented instance only: any other instance, or one detected after the
+    /// window, ends it – that game needs the normal consent dialog.
+    /// </summary>
+    private void DisarmAutoStartUnlessConsented(GameProcessInfo g)
+    {
+        if (IsAutoStartArmed && (!IsConsentedGame(g) || DateTime.UtcNow > _autoStartDeadlineUtc))
+            DisarmAutoStart();
+    }
+
     private void HandleGameExited(GameProcessInfo g)
     {
-        if (IsShutdown || g is null || _game is null || g.Pid != _game.Pid) return;
+        if (IsShutdown || g is null || _game is null || !SameGame(g)) return;
         if (IsAutoStartArmed) DisarmAutoStart();   // the consented instance is gone – a later one needs new consent
+
+        bool crash = g.Exit?.IsCrash == true;
+        string exitText = crash
+            ? $"nanos world wurde unerwartet beendet ({g.Exit!.Reason})."
+            : g.Exit is { Kind: GameExitKind.Normal } ? "nanos world wurde beendet." : "nanos world wurde beendet (Grund unbekannt).";
 
         switch (State)
         {
             case AppState.Boosting:
+                if (crash)
+                {
+                    // The restore itself runs via StopBoostAsync(gameExited: true) – here only the notice.
+                    AddLog($"{CrashRestoreMessage} ({g.Exit!.Reason}).");
+                    ShowToast("nanos world abgestürzt", CrashRestoreMessage + ".", isError: true);
+                }
+                else
+                {
+                    AddLog(exitText);
+                }
                 if (IsBusy)
                 {
                     _gameExitedDuringStart = true;   // the start flow checks this once StartAsync returns
                     return;
                 }
-                AddLog("nanos world wurde beendet.");
                 _ = StopBoostAsync(gameExited: true);
                 break;
             case AppState.Ready:
+            case AppState.Searching:
                 _preflightGeneration++;            // discard a still-running preflight
                 IsPreflightRunning = false;
                 ClearGame();
-                AddLog("nanos world wurde beendet.");
-                StatusText = "nanos world wurde beendet – warte auf Neustart …";
+                AddLog(exitText);
+                StatusText = SearchingStatus;
                 State = AppState.Searching;
                 break;
             case AppState.Restoring:
                 // GoToIdleState() after the restore decides between Ready and Searching.
+                AddLog(exitText);
                 break;
             default:
                 ClearGame();
@@ -1136,15 +1219,24 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         try { current = _detector?.Current; }
         catch (Exception ex) { Log.Warn(Src, "Spielerkennung nicht abfragbar.", ex); }
 
-        if (current is not null && IsGameAlive(current))
+        bool fromError = State == AppState.Error;
+        if (current is not null && IsGameAlive(current) && current.IsReadyForBoost)
         {
             SetGame(current);
             State = AppState.Ready;
             StartPreflight(current);
         }
+        else if (current is not null && IsGameAlive(current))
+        {
+            // Validated but still loading: START stays disabled until the game window exists.
+            SetGame(current);
+            StatusText = StartingStatus;
+            State = AppState.Searching;
+        }
         else
         {
             ClearGame();
+            if (fromError) StatusText = SearchingStatus;
             State = AppState.Searching;
         }
     }
@@ -1563,6 +1655,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             try
             {
                 _detector.GameStarted -= OnGameStarted;
+                _detector.GameStageChanged -= OnGameStageChanged;
                 _detector.GameExited -= OnGameExited;
                 _detector.Dispose();
             }

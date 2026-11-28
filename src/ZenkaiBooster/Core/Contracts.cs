@@ -161,14 +161,62 @@ public static class ProcessIdentity
 }
 
 // ------------------------------------------------------------------ game
-public sealed record GameProcessInfo(int Pid, string Name, string? ImagePath, long StartTime);
+/// <summary>Detection stage of the game: no validated instance / validated but no game window yet / window exists.</summary>
+public enum GameDetectionStage { Searching, Starting, Running }
+
+/// <summary>How a game instance ended.</summary>
+public enum GameExitKind { Unknown, Normal, Crash }
+
+/// <summary>Exit classification of a game instance. <see cref="Reason"/> is German, for the log / UI.</summary>
+public sealed record GameExitInfo(GameExitKind Kind, int? ExitCode, string Reason)
+{
+    public bool IsCrash => Kind == GameExitKind.Crash;
+}
+
+/// <summary>
+/// One game instance, identified by <see cref="Pid"/> + <see cref="StartTime"/> (creation FILETIME; pids are recycled).
+/// The init-only properties are filled by the detector; their defaults keep instances created elsewhere (tests, design
+/// preview) on their previous meaning – in particular <see cref="Stage"/> defaults to <see cref="GameDetectionStage.Running"/>.
+/// </summary>
+public sealed record GameProcessInfo(int Pid, string Name, string? ImagePath, long StartTime)
+{
+    /// <summary>Starting = validated process without a game window yet (loading), Running = game window exists.</summary>
+    public GameDetectionStage Stage { get; init; } = GameDetectionStage.Running;
+    /// <summary>True when <see cref="ImagePath"/> passed the install-layout validation.</summary>
+    public bool IsPathValidated { get; init; }
+    /// <summary>Install root (folder containing Engine\ and NanosWorld\), null when not validated.</summary>
+    public string? InstallRoot { get; init; }
+    /// <summary>Visible top-level game window (Running only), IntPtr.Zero otherwise.</summary>
+    public IntPtr WindowHandle { get; init; }
+    /// <summary>Window class of <see cref="WindowHandle"/> (expected: "UnrealWindow").</summary>
+    public string? WindowClass { get; init; }
+    /// <summary>ProductVersion from the exe's version resource (e.g. "++UE5+Release-5.7-CL-…"), null when absent.</summary>
+    public string? ProductVersion { get; init; }
+    /// <summary>German note on the version-resource check (soft signal), e.g. "bestätigt (nanos world)".</summary>
+    public string? MetadataNote { get; init; }
+    /// <summary>3D engine utilization of the process in % (informational sample when the window appeared), null if unknown.</summary>
+    public double? RenderActivityPercent { get; init; }
+    /// <summary>Set only on the instance passed to <see cref="IGameDetector.GameExited"/>.</summary>
+    public GameExitInfo? Exit { get; init; }
+
+    /// <summary>Validated and the game window exists – the only state in which a boost may start.</summary>
+    public bool IsReadyForBoost => Stage == GameDetectionStage.Running;
+}
 
 public interface IGameDetector : IDisposable
 {
     GameProcessInfo? Current { get; }
+    /// <summary>Searching when <see cref="Current"/> is null, otherwise its stage.</summary>
+    GameDetectionStage Stage { get; }
+    /// <summary>A new validated instance (Stage Starting, or Running when its window already exists).</summary>
     event Action<GameProcessInfo>? GameStarted;
+    /// <summary>The current instance moved from Starting to Running (its game window appeared). Raised at most once per instance.</summary>
+    event Action<GameProcessInfo>? GameStageChanged;
+    /// <summary>The instance exited; the argument carries <see cref="GameProcessInfo.Exit"/>.</summary>
     event Action<GameProcessInfo>? GameExited;
     void Start();
+    /// <summary>True while the main window is minimised/hidden: the search polls less often. Never throws.</summary>
+    void SetIdle(bool idle);
 }
 
 // ------------------------------------------------------------------ GPU
