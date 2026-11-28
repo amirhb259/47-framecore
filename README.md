@@ -25,8 +25,10 @@
 
 ## Funktionen
 
-- **Adaptive Core Engine** – misst, was nanos world bremst, testet gezielte Maßnahmen im A/B/A-Verfahren und behält nur,
-  was messbar hilft. Alles andere wird sofort zurückgenommen.
+- **Engpassgesteuerte Adaptive Core Engine** – erkennt, ob CPU, Game-Thread, GPU, RAM, VRAM, Datenträger, Hintergrundlast
+  oder eine Taktbegrenzung bremst, testet nur dazu passende Maßnahmen im A/B/A-Verfahren und behält nur, was messbar hilft.
+- **Zuverlässige Spielerkennung** – Pfad, Unreal-Struktur, Dateimetadaten, Prozessidentität und Spielfenster; Launcher, Server
+  und gleichnamige Prozesse werden nie als Spiel erkannt. Abstürze werden erkannt und sofort zurückgesetzt.
 - **Universelle Hardware-Erkennung** – AMD und Intel (inkl. P-/E-Kerne, X3D- und Multi-CCD-Prozessoren), Grafikkarten
   von AMD, NVIDIA und Intel, Desktop-PCs und Gaming-Laptops. Die Strategie passt sich dem System an.
 - **Echtzeit-Analyse** – FPS, 1 % / 0,1 % Lows, Frametimes, CPU-/GPU-Last, Temperaturen und eine verständliche

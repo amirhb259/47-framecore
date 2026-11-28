@@ -4,6 +4,29 @@ Alle nennenswerten Änderungen an 47 ZENKAI BOOSTER. Format nach [Keep a Changel
 Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 Der Abschnitt einer Version wird beim Release automatisch in das signierte Update-Manifest und in die Release-Notizen übernommen.
 
+## [2.2.0] – 2026-11-28
+
+### Neu
+- **Engpassgesteuerte Optimierung:** Die Engine unterscheidet anhand echter Messwerte zwischen CPU-, Game-Thread-, GPU-, RAM-, VRAM-, Datenträger-, Hintergrundlast-, Bildraten-Limit- und Taktbegrenzungs-Engpässen (Thermal- bzw. Power-Limit, wo der Treiber es meldet). Jeder Befund braucht eine Mindestdauer mit Ein- und Austrittsschwelle, damit nichts hin- und herspringt.
+- **Nur passende Maßnahmen:** Bei GPU-Limit, FPS-Limit oder VRAM-Druck werden keine CPU-Maßnahmen ausprobiert; bei Takt-, Thermal- oder Power-Limit wird kein Höchstleistungs-Energieplan erzwungen und ein bereits behaltener zurückgenommen; bei RAM-Druck erhalten speicherhungrige Hintergrundprozesse eine niedrigere Speicherpriorität; bei Datenträger-Engpässen werden Prozesse mit viel Ein-/Ausgabe herabgestuft. Unbekannte Hardware erhält die herstellerunabhängigen Maßnahmen.
+- **Cooldowns und Rücknahme:** Abgelehnte, fehlgeschlagene oder zurückgenommene Maßnahmen pausieren 5 Minuten; behaltene Änderungen werden bei einem Wechsel des Engpasses nach 2 Minuten neu geprüft.
+- **Mikroruckler-Erkennung:** Frametime-Spitzen (über dem Doppelten des gleitenden Medians) pro Minute im Dashboard.
+- **Engpassbericht im Dashboard:** Hauptengpass mit Begründung, weitere aktive Engpässe, Empfehlung, Mikroruckler und welche Sensoren dieses System nicht liefert. Die Adaptive-Core-Seite zeigt, warum Maßnahmen übersprungen wurden.
+- **Mehrstufige Spielerkennung:** Prozessname, lesbarer Pfad, Unreal-Ordnerstruktur, Versionsinformationen der Datei, Prozess-ID mit Startzeit und Spielfenster. Launcher, Server, Crash-Helper, umbenannte Dateien und wiederverwendete Prozess-IDs werden nie als Spiel erkannt. START ist erst aktiv, wenn das Spielfenster existiert („nanos world startet …“). Minimieren oder Alt+Tab beenden die Sitzung nicht.
+- **Absturzerkennung:** Das Spielende wird ereignisbasiert erkannt; ein Absturz (Exit-Code oder Absturzmelder) wird gemeldet, alle Änderungen werden automatisch zurückgesetzt.
+- **Speicherpriorität für Hintergrundprozesse** (dokumentierte Windows-Schnittstelle, journalisiert, exakt wiederhergestellt). Kein „RAM-Cleaner“.
+- **Wiederherstellung nach unerwartetem Neustart:** Solange Änderungen offen sind, ist eine einmalige Wiederherstellung bei der nächsten Anmeldung registriert; nach vollständiger Wiederherstellung wird sie entfernt.
+- **Ressourcenschonende Hintergrundüberwachung** während der Sitzung (CPU, RAM-Wachstum, Datenträger, GPU nur bei Bedarf) inklusive neu gestarteter Programme.
+
+### Geändert
+- Hintergrundprozesse werden höchstens eine Prioritätsstufe abgesenkt; Prozesse mit hoher Priorität und das Programm im Vordergrund werden nie angefasst.
+- Erweiterter Schutz: Discord, Audio-Software (u. a. Voicemeeter, SteelSeries Sonar, Nahimic, Realtek), Peripherie-Software (G HUB, Razer, iCUE, SteelSeries, Wooting), OBS/Streamlabs und Bedienungshilfen werden nie verändert. Programme werden nie automatisch geschlossen.
+- Ruhemodus: Ohne laufendes Spiel und bei inaktivem Fenster läuft nur noch eine gedrosselte Hintergrundanimation; die Spielsuche prüft alle 2 s (minimiert alle 5 s). Gemessen auf einem Testsystem: im Hintergrund 1,1 % statt 3,2 % eines CPU-Kerns.
+- Protokolldateien sind auf 32 MB pro Tag begrenzt; danach werden nur noch Warnungen und Fehler geschrieben.
+
+### Behoben
+- Der Windows-Indikator „% Performance Limit“ wurde in der neuen Takt-Erkennung zunächst falsch herum ausgewertet (100 bedeutet „keine Begrenzung“) – vor der Veröffentlichung korrigiert und mit echten Werten geprüft.
+
 ## [2.1.0] – 2026-11-28
 
 ### Neu
@@ -74,6 +97,7 @@ Der Abschnitt einer Version wird beim Release automatisch in das signierte Updat
 - Live-Messung per ETW (FPS, Frametimes, 1 %/0,1 % Lows), CPU-/GPU-Telemetrie, Engpass-Analyse, CSV-Protokoll, Overlay.
 - Write-Ahead-Änderungsprotokoll, Watchdog-Prozess und Wiederherstellung nach Absturz.
 
+[2.2.0]: https://github.com/amirhb259/47-zenkai-booster/releases/tag/v2.2.0
 [2.1.0]: https://github.com/amirhb259/47-zenkai-booster/releases/tag/v2.1.0
 [2.0.1]: https://github.com/amirhb259/47-zenkai-booster/releases/tag/v2.0.1
 [2.0.0]: https://github.com/amirhb259/47-zenkai-booster/releases/tag/v2.0.0

@@ -257,6 +257,13 @@ public sealed class BoostSession : IDisposable
                     : "OneDrive wurde nicht beendet (läuft nicht, beendet sich noch oder ist nicht beendbar – Details im Log).");
         }
 
+        // 3c) Resource-friendly contender monitoring (CPU, RAM growth, disk I/O; GPU only on demand) for the engine.
+        if (_cfg.DeprioritizeBackgroundProcesses)
+        {
+            try { _bg.StartContenderMonitoring(game); }
+            catch (Exception ex) { Log.Warn(Src, "Hintergrund-Überwachung konnte nicht gestartet werden", ex); }
+        }
+
         // 4) Which GPU renders the game? (diagnostic only)
         if (token.IsCancellationRequested) return false;
         RunStep(progress, "Grafikkarte des Spiels wird ermittelt …", () => DescribeAdapter(ProbeGameAdapter(game), Gpu.HasDedicatedAdapter()));
@@ -329,12 +336,15 @@ public sealed class BoostSession : IDisposable
         public int ApplyEcoQos(IEnumerable<int> pids, GameProcessInfo game, IChangeJournal journal, out IReadOnlyList<string> entryIds) =>
             _bg.ApplyEcoQos(pids, game, journal, out entryIds);
 
-        public bool SupportsMemoryPriority => false;
+        // MEMORY_PRIORITY_INFORMATION exists since Windows 8; the setting LowerBackgroundMemoryPriority gates it in the manager.
+        public bool SupportsMemoryPriority => true;
 
         public int LowerMemoryPriority(IEnumerable<int> pids, GameProcessInfo game, IChangeJournal journal, out IReadOnlyList<string> entryIds)
         {
-            entryIds = Array.Empty<string>();
-            return 0;
+            string actionId = "engine-mem-" + Guid.NewGuid().ToString("N");
+            int n = _bg.LowerMemoryPriority(pids, game, journal, actionId);
+            entryIds = _bg.GetActionEntryIds(actionId);
+            return n;
         }
     }
 

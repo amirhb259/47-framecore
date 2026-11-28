@@ -115,3 +115,20 @@ daran an. Es gibt keine fest eingebauten Optimierungen für ein bestimmtes Syste
 | Intel-GPU und alle anderen | Auslastung und VRAM über Windows-Leistungsindikatoren; Temperatur und Takt bleiben leer, wenn der Treiber sie nicht bereitstellt |
 
 Fehlende Sensordaten werden nie geschätzt – sie erscheinen als „—“.
+
+## Engpassgesteuerte Entscheidungen (ab 2.2)
+
+Die Engine bewertet laufend mehrere Signale und benennt den Hauptengpass – nur mit gemessenen Werten:
+
+| Engpass | Wichtigste Signale | Was die Engine tut |
+|---|---|---|
+| GPU / Bildraten-Limit / VRAM | GPU-Auslastung, VRAM belegt/gesamt, Bildraten-Obergrenze | keine CPU-Maßnahmen; Hinweis auf Grafikeinstellungen bzw. Upscaling |
+| CPU / Game-Thread / Hintergrundlast | Gesamt- und Thread-Auslastung, Kernel-ETW (Verdrängungen, Ready-Latenz) | EcoQoS und Priorität für konkurrierende Prozesse, QoS/Priorität des Spiels, CPU Sets, Energieplan (nur Netzbetrieb) |
+| RAM-Druck | verfügbarer Speicher, Commit, harte Seitenfehler | niedrigere Speicherpriorität für speicherhungrige Hintergrundprozesse – kein „RAM-Cleaner“ |
+| Datenträger | Auslastung und Antwortzeit der Laufwerke, Ein-/Ausgabe des Spiels, Frametime-Spitzen | Prozesse mit viel Ein-/Ausgabe herabstufen, Indizierungsdienste pausieren |
+| Takt-, Thermal-, Power-Limit | Windows-Indikator „% Performance Limit“, NVIDIA-Drosselgründe | kein Höchstleistungs-Energieplan; ein behaltener wird zurückgenommen |
+
+Jeder Befund hat eine Eintritts- und Austrittsschwelle sowie Mindestdauern. Jede Maßnahme läuft als A/B/A-Experiment; abgelehnte
+oder zurückgenommene Maßnahmen pausieren 5 Minuten, behaltene werden bei einem Engpasswechsel erneut geprüft.
+AMD-Grafiktreiber melden keine Drosselgründe – Thermal-/Power-Limits der GPU sind dort nicht erkennbar und werden als
+„nicht verfügbar“ angezeigt.
