@@ -4,6 +4,15 @@ Alle nennenswerten Änderungen an 47 ZENKAI BOOSTER. Format nach [Keep a Changel
 Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 Der Abschnitt einer Version wird beim Release automatisch in das signierte Update-Manifest und in die Release-Notizen übernommen.
 
+## [2.3.2] – 2026-11-28
+
+### Geändert
+- **Eindeutige Symbole in der Titelleiste:** Einstellungen (Zahnrad), Overlay anpassen (Bildschirm mit eingeblendetem
+  Fenster), Systemprofil (Info-Symbol) und Nach Updates suchen (Pfeil nach unten im Kreis) – einheitlicher Stil, klare
+  Tooltipps. Während der Updateprüfung pulsiert das Symbol, statt sich zu drehen.
+- **Deutlichere Zustände** aller Symbolschaltflächen: Hover, Drücken, Tastaturfokus (Akzentrahmen) und aktiv (Bereich
+  geöffnet bzw. Update verfügbar) – in allen Themes.
+
 ## [2.3.1] – 2026-11-28
 
 ### Geändert

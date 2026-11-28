@@ -5,7 +5,7 @@
     The app reads it at runtime via AppInfo.Version (AssemblyInformationalVersion without "+commit").
   -->
   <PropertyGroup>
-    <Version>2.3.1</Version>
+    <Version>2.3.2</Version>
     <Company>47 ZENKAI</Company>
     <Product>47 ZENKAI BOOSTER</Product>
     <Authors>amirhb259</Authors>

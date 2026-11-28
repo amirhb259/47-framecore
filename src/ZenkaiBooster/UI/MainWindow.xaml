@@ -99,8 +99,9 @@
 
         <!-- Update icon: spins while the updater is busy (the red "available" dot pulses on the ambient clock, see code-behind). -->
         <Storyboard x:Key="UpdateSpinStoryboard" Timeline.DesiredFrameRate="30">
-            <DoubleAnimation Storyboard.TargetName="UpdateIcon" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
-                             From="0" To="360" Duration="0:0:1.1" RepeatBehavior="Forever" />
+            <!-- checking: the arrow pulses (a spinning down-arrow would read as "loading something else") -->
+            <DoubleAnimation Storyboard.TargetName="UpdateIcon" Storyboard.TargetProperty="Opacity"
+                             From="1" To="0.35" Duration="0:0:0.55" AutoReverse="True" RepeatBehavior="Forever" />
         </Storyboard>
 
 
@@ -318,56 +319,56 @@
 
                 <!-- settings + system profile + overlay editor -->
                 <StackPanel Grid.Column="4" Orientation="Horizontal">
-                <Button x:Name="SettingsButton" Style="{StaticResource Btn.TitleIcon}" Margin="0,0,2,0"
+                <!-- One icon language: 24-unit grid, 2.1 stroke (≈1.6 px at 18 px), round caps/joins. Tag = "panel open" (active state). -->
+                <Button x:Name="SettingsButton" Style="{StaticResource Btn.TitleIcon}" Margin="0,0,2,0" Tag="{Binding IsSettingsOpen}"
                         Command="{Binding OpenSettingsCommand}" AutomationProperties.Name="Einstellungen" ToolTip="Einstellungen">
-                    <Grid Width="18" Height="18" Margin="10,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
-                        <Grid.RenderTransform>
+                    <Viewbox Width="18" Height="18" Margin="10,0" RenderTransformOrigin="0.5,0.5">
+                        <Viewbox.RenderTransform>
                             <RotateTransform x:Name="GearRotate" Angle="0" />
-                        </Grid.RenderTransform>
-                        <Viewbox Stretch="Uniform">
-                            <Canvas Width="20" Height="20">
-                                <Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"
-                                      Data="M 10,4.6 A 5.4,5.4 0 1 1 9.99,4.6 Z M 10,7.8 A 2.2,2.2 0 1 1 9.99,7.8 Z" />
-                                <Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="2.4"
-                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                      Data="M 16.3,10 L 18,10 M 14.45,14.45 L 15.66,15.66 M 10,16.3 L 10,18 M 5.55,14.45 L 4.34,15.66 M 3.7,10 L 2,10 M 5.55,5.55 L 4.34,4.34 M 10,3.7 L 10,2 M 14.45,5.55 L 15.66,4.34" />
-                            </Canvas>
-                        </Viewbox>
-                    </Grid>
+                        </Viewbox.RenderTransform>
+                        <Canvas Width="24" Height="24">
+                            <Path Style="{StaticResource Icon24}"
+                                  Data="M 12.22,2 H 11.78 A 2,2 0 0 0 9.78,4 V 4.18 A 2,2 0 0 1 8.78,5.91 L 8.35,6.16 A 2,2 0 0 1 6.35,6.16 L 6.2,6.08 A 2,2 0 0 0 3.47,6.81 L 3.25,7.19 A 2,2 0 0 0 3.98,9.92 L 4.13,10.02 A 2,2 0 0 1 5.13,11.74 V 12.25 A 2,2 0 0 1 4.13,13.99 L 3.98,14.08 A 2,2 0 0 0 3.25,16.81 L 3.47,17.19 A 2,2 0 0 0 6.2,17.92 L 6.35,17.84 A 2,2 0 0 1 8.35,17.84 L 8.78,18.09 A 2,2 0 0 1 9.78,19.82 V 20 A 2,2 0 0 0 11.78,22 H 12.22 A 2,2 0 0 0 14.22,20 V 19.82 A 2,2 0 0 1 15.22,18.09 L 15.65,17.84 A 2,2 0 0 1 17.65,17.84 L 17.8,17.92 A 2,2 0 0 0 20.53,17.19 L 20.75,16.8 A 2,2 0 0 0 20.02,14.07 L 19.87,13.99 A 2,2 0 0 1 18.87,12.25 V 11.75 A 2,2 0 0 1 19.87,10.01 L 20.02,9.92 A 2,2 0 0 0 20.75,7.19 L 20.53,6.81 A 2,2 0 0 0 17.8,6.08 L 17.65,6.16 A 2,2 0 0 1 15.65,6.16 L 15.22,5.91 A 2,2 0 0 1 14.22,4.18 V 4 A 2,2 0 0 0 12.22,2 Z M 15,12 A 3,3 0 1 1 9,12 A 3,3 0 1 1 15,12 Z" />
+                        </Canvas>
+                    </Viewbox>
                 </Button>
-                <Button x:Name="SystemProfileButton" Style="{StaticResource Btn.TitleIcon}" Margin="0,0,2,0"
+                <Button x:Name="OverlayButton" Style="{StaticResource Btn.TitleIcon}" Margin="0,0,2,0" Tag="{Binding OverlayEditor.IsOpen}"
+                        Command="{Binding OverlayEditor.OpenCommand}" AutomationProperties.Name="Overlay anpassen"
+                        ToolTip="Overlay anpassen – Position, Darstellung, Messwerte">
+                    <Viewbox Width="18" Height="18" Margin="10,0">
+                        <Canvas Width="24" Height="24">
+                            <!-- screen with a small window on top = picture-in-picture / overlay -->
+                            <Path Style="{StaticResource Icon24}"
+                                  Data="M 21,10 V 6 A 2,2 0 0 0 19,4 H 5 A 2,2 0 0 0 3,6 V 16 A 2,2 0 0 0 5,18 H 9 M 14,13 H 20 A 1,1 0 0 1 21,14 V 19 A 1,1 0 0 1 20,20 H 14 A 1,1 0 0 1 13,19 V 14 A 1,1 0 0 1 14,13 Z" />
+                        </Canvas>
+                    </Viewbox>
+                </Button>
+                <Button x:Name="SystemProfileButton" Style="{StaticResource Btn.TitleIcon}" Margin="0,0,2,0" Tag="{Binding IsSystemProfileOpen}"
                         Command="{Binding OpenSystemProfileCommand}" AutomationProperties.Name="Systemprofil"
-                        ToolTip="Systemprofil: erkannte Hardware und Leistungsklasse">
-                    <Path Width="16" Height="16" Margin="10,0" Stretch="Uniform" StrokeThickness="1.5" VerticalAlignment="Center"
-                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                          Data="M 5,5 H 15 V 15 H 5 Z M 8,8 H 12 V 12 H 8 Z M 8,1 V 5 M 12,1 V 5 M 8,15 V 19 M 12,15 V 19 M 1,8 H 5 M 1,12 H 5 M 15,8 H 19 M 15,12 H 19" />
-                </Button>
-                <Button x:Name="OverlayButton" Style="{StaticResource Btn.TitleIcon}" Margin="0,0,2,0"
-                        Command="{Binding OverlayEditor.OpenCommand}" AutomationProperties.Name="Overlay-Editor"
-                        ToolTip="In-Game-Overlay anpassen (Position, Darstellung, Messwerte, Tastenkürzel)">
-                    <Path Width="18" Height="14" Margin="10,0" Stretch="Uniform" StrokeThickness="1.5" VerticalAlignment="Center"
-                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                          Data="M 1,1 H 19 V 13 H 1 Z M 4,4 H 10 M 4,7 H 8 M 12,10 L 14,7 L 16,9 L 18,4" />
+                        ToolTip="Systemprofil – erkannte Hardware und Leistungsklasse">
+                    <Viewbox Width="18" Height="18" Margin="10,0">
+                        <Canvas Width="24" Height="24">
+                            <Path Style="{StaticResource Icon24}" Data="M 22,12 A 10,10 0 1 1 2,12 A 10,10 0 1 1 22,12 Z M 12,16 V 11 M 12,8 V 7.99" />
+                        </Canvas>
+                    </Viewbox>
                 </Button>
                 </StackPanel>
 
                 <!-- animated update indicator (DataContext = UpdateViewModel) -->
-                <Button x:Name="UpdateButton" Grid.Column="5" DataContext="{Binding Update}" Style="{StaticResource Btn.TitleIcon}"
+                <Button x:Name="UpdateButton" Grid.Column="5" DataContext="{Binding Update}" Style="{StaticResource Btn.TitleIcon}" Tag="{Binding IsUpdateAvailable}"
                         Command="{Binding OpenOverlayCommand}" Margin="0,0,4,0" AutomationProperties.Name="Updates">
                     <Button.ToolTip>
                         <StackPanel>
-                            <TextBlock Text="Updates" FontWeight="SemiBold" />
+                            <TextBlock Text="Nach Updates suchen" FontWeight="SemiBold" />
                             <TextBlock Text="{Binding StatusText}" Foreground="{DynamicResource B.TextDim}" Margin="0,2,0,0" />
                         </StackPanel>
                     </Button.ToolTip>
                     <StackPanel Orientation="Horizontal" Margin="10,0">
                         <Grid Width="18" Height="18" VerticalAlignment="Center" SnapsToDevicePixels="False" UseLayoutRounding="False">
-                            <Path x:Name="UpdateIcon" Width="16" Height="16" StrokeThickness="1.5"
+                            <Path x:Name="UpdateIcon" Width="18" Height="18" Stretch="Uniform" StrokeThickness="1.6"
                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  Data="M 13.17,6.12 A 5.5,5.5 0 0 0 2.83,6.12 M 1.81,3.30 L 2.83,6.12 L 5.41,4.62 M 2.83,9.88 A 5.5,5.5 0 0 0 13.17,9.88 M 14.19,12.70 L 13.17,9.88 L 10.59,11.38"
+                                  Data="M 22,12 A 10,10 0 1 1 2,12 A 10,10 0 1 1 22,12 Z M 12,7.5 V 16 M 8,12.5 L 12,16.5 L 16,12.5"
                                   RenderTransformOrigin="0.5,0.5">
                                 <Path.RenderTransform>
                                     <RotateTransform Angle="0" />
