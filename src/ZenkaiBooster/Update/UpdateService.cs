@@ -28,6 +28,7 @@ public sealed class UpdateService : IDisposable
     private static readonly TimeSpan ApiTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan IdleReportInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan SpeedWindow = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan DefaultRateLimitPause = TimeSpan.FromMinutes(30);
 
@@ -77,7 +78,7 @@ public sealed class UpdateService : IDisposable
     public string? GetManualInstallReason(UpdateInfo info)
     {
         if (InstallKind == InstallKind.Portable)
-            return "Diese Kopie ist nicht über das Setup installiert (portable Version). Bitte das neue Paket manuell herunterladen.";
+            return "Diese Kopie ist nicht über das Setup installiert. Bitte das neue Setup manuell herunterladen und ausführen.";
         if (info.Manifest.MinimumVersion is { } min && SemVer.Compare(_opt.CurrentVersion, min) < 0)
             return $"Ein direktes Update ist erst ab Version {min} möglich. Bitte das Setup manuell herunterladen.";
         return null;
@@ -181,6 +182,17 @@ public sealed class UpdateService : IDisposable
             Log.Warn(Src, $"Release-Tag '{release.TagName}' ist keine gültige Version – ignoriert");
             return null;
         }
+        // Freeze protection: "latest" must never fall below a version already seen in a verified manifest – a stale or
+        // replayed API response would otherwise keep this copy on an old version without anyone noticing.
+        var floorStore = new VersionFloorStore(_opt.DataDir);
+        string? highestSeen = floorStore.Read();
+        if (highestSeen != null && SemVer.Compare(release.TagName, highestSeen) < 0)
+        {
+            Log.Error(Src, $"GitHub meldet {release.TagName} als neuestes Release, bereits signiert gesehen: v{highestSeen}");
+            throw new UpdateVerificationException(
+                $"GitHub meldet {release.TagName} als neueste Version, obwohl bereits die signierte Version v{highestSeen} " +
+                "veröffentlicht war. Ältere Versionen werden nicht angeboten (Schutz vor Downgrade/Replay).");
+        }
         if (SemVer.Compare(release.TagName, _opt.CurrentVersion) <= 0)
         {
             Log.Info(Src, $"Aktuell: installiert v{_opt.CurrentVersion}, neuestes Release {release.TagName}");
@@ -196,7 +208,7 @@ public sealed class UpdateService : IDisposable
         byte[] sigBytes = await DownloadSmallAsync(sigAsset.Url, MaxSignatureBytes, ct).ConfigureAwait(false);
         string signature = System.Text.Encoding.ASCII.GetString(sigBytes).Trim();
 
-        if (!ManifestVerifier.Verify(manifestBytes, signature, _opt.PublicKeySpki))
+        if (!ManifestVerifier.TryVerifyAny(manifestBytes, signature, _opt.TrustedKeys, out int keyIndex))
         {
             Log.Error(Src, $"Signatur des Update-Manifests von {release.TagName} ist UNGÜLTIG – Update verworfen");
             throw new UpdateVerificationException("Die Signatur des Update-Manifests ist ungültig. Das Update wurde verworfen.");
@@ -215,6 +227,17 @@ public sealed class UpdateService : IDisposable
         }
         if (!Uri.TryCreate(manifest.Installer.Url, UriKind.Absolute, out var installerUri) || !IsAllowedDownloadUri(installerUri))
             throw new UpdateVerificationException("Die Installer-Adresse im Manifest ist nicht zulässig.");
+        try
+        {
+            UpdatePolicy.EnsureAcceptable(manifest, _opt.CurrentVersion, highestSeen);
+        }
+        catch (UpdateVerificationException ex)
+        {
+            Log.Error(Src, $"Signiertes Manifest {manifest.Version} verworfen: {ex.Message}");
+            throw;
+        }
+        // Only a manifest that passed every check may raise the floor.
+        floorStore.Raise(manifest.Version);
 
         string releaseUrl = Uri.TryCreate(release.HtmlUrl, UriKind.Absolute, out var html) && html.Scheme == Uri.UriSchemeHttps &&
                             html.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
@@ -223,7 +246,8 @@ public sealed class UpdateService : IDisposable
 
         var info = new UpdateInfo(manifest, release.TagName, releaseUrl);
         _signed.AddOrUpdate(info, new SignedManifest(manifestBytes, signature));
-        Log.Info(Src, $"Update verfügbar: v{_opt.CurrentVersion} → {manifest.Version} (Signatur gültig, Installer {manifest.Installer.Size / 1048576.0:0.0} MB)");
+        Log.Info(Src, $"Update verfügbar: v{_opt.CurrentVersion} → {manifest.Version} (Signatur gültig mit Schlüssel " +
+                      $"{keyIndex + 1}/{_opt.TrustedKeys.Count}, Installer {manifest.Installer.Size / 1048576.0:0.0} MB)");
         return info;
     }
 
@@ -295,6 +319,7 @@ public sealed class UpdateService : IDisposable
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(info);
         var asset = info.Manifest.Installer;
+        UpdatePolicy.EnsureAcceptable(info.Manifest, _opt.CurrentVersion, new VersionFloorStore(_opt.DataDir).Read());
         if (!Uri.TryCreate(asset.Url, UriKind.Absolute, out var uri) || !IsAllowedDownloadUri(uri))
             throw new UpdateVerificationException("Die Installer-Adresse ist nicht zulässig.");
 
@@ -339,34 +364,61 @@ public sealed class UpdateService : IDisposable
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             long received = 0;
             var meter = new SpeedMeter(SpeedWindow);
+            var meterLock = new object();
+            bool finished = false;
             var lastReport = Stopwatch.StartNew();
             byte[] buffer = new byte[128 * 1024];
 
-            await using (var file = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16,
-                             FileOptions.Asynchronous | FileOptions.SequentialScan))
-            await using (var net = await resp.Content.ReadAsStreamAsync(stallCts.Token).ConfigureAwait(false))
+            // Every figure shown (bytes, speed, ETA) comes from bytes actually written. While no data arrives, the idle
+            // ticker keeps sampling the unchanged byte count, so speed and ETA fall to zero during a stall instead of
+            // freezing at the last value.
+            void ReportIdle()
             {
-                progress?.Report(new DownloadProgress(0, asset.Size, 0, null));
-                while (true)
+                lock (meterLock)
                 {
-                    int n = await net.ReadAsync(buffer, stallCts.Token).ConfigureAwait(false);
-                    if (n == 0) break;
-                    stallCts.CancelAfter(StallTimeout); // data arrived – re-arm the stall timer
-                    received += n;
-                    if (received > asset.Size)
-                        throw new UpdateVerificationException("Der Download ist größer als im signierten Manifest angegeben.");
-                    hash.AppendData(buffer, 0, n);
-                    await file.WriteAsync(buffer.AsMemory(0, n), stallCts.Token).ConfigureAwait(false);
-
+                    if (finished || lastReport.Elapsed < IdleReportInterval) return;
                     meter.Add(received);
-                    if (lastReport.Elapsed >= ProgressInterval)
-                    {
-                        lastReport.Restart();
-                        progress?.Report(meter.ToProgress(received, asset.Size));
-                    }
+                    lastReport.Restart();
+                    progress?.Report(meter.ToProgress(received, asset.Size));
                 }
-                await file.FlushAsync(CancellationToken.None).ConfigureAwait(false);
-                file.Flush(flushToDisk: true);
+            }
+
+            try
+            {
+                await using (var file = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16,
+                                 FileOptions.Asynchronous | FileOptions.SequentialScan))
+                await using (var net = await resp.Content.ReadAsStreamAsync(stallCts.Token).ConfigureAwait(false))
+                using (new Timer(_ => ReportIdle(), null, IdleReportInterval, IdleReportInterval))
+                {
+                    progress?.Report(new DownloadProgress(0, asset.Size, 0, null));
+                    while (true)
+                    {
+                        int n = await net.ReadAsync(buffer, stallCts.Token).ConfigureAwait(false);
+                        if (n == 0) break;
+                        stallCts.CancelAfter(StallTimeout); // data arrived – re-arm the stall timer
+                        if (received + n > asset.Size)
+                            throw new UpdateVerificationException("Der Download ist größer als im signierten Manifest angegeben.");
+                        hash.AppendData(buffer, 0, n);
+                        await file.WriteAsync(buffer.AsMemory(0, n), stallCts.Token).ConfigureAwait(false);
+
+                        lock (meterLock)
+                        {
+                            received += n;
+                            meter.Add(received);
+                            if (lastReport.Elapsed >= ProgressInterval)
+                            {
+                                lastReport.Restart();
+                                progress?.Report(meter.ToProgress(received, asset.Size));
+                            }
+                        }
+                    }
+                    await file.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                    file.Flush(flushToDisk: true);
+                }
+            }
+            finally
+            {
+                lock (meterLock) finished = true; // no idle report after the final one / after a failure
             }
 
             progress?.Report(new DownloadProgress(received, asset.Size, meter.BytesPerSecond, TimeSpan.Zero));
@@ -475,6 +527,8 @@ public sealed class UpdateService : IDisposable
             if (GetManualInstallReason(info) is { } manual) return Fail(manual);
             if (!_signed.TryGetValue(info, out var signed))
                 return Fail("Interner Fehler: Update-Informationen stammen nicht aus einer geprüften Abfrage.");
+            try { UpdatePolicy.EnsureAcceptable(info.Manifest, _opt.CurrentVersion, new VersionFloorStore(_opt.DataDir).Read()); }
+            catch (UpdateVerificationException ex) { return Fail(ex.Message); }
 
             var asset = info.Manifest.Installer;
             if (!FileHash.Matches(verifiedInstallerPath, asset.Size, asset.Sha256))
@@ -840,7 +894,8 @@ public sealed class UpdateService : IDisposable
     {
         public Uri ApiBase { get; init; } = new("https://api.github.com/");
         public IReadOnlyList<string> DownloadHosts { get; init; } = ProductionDownloadHosts;
-        public string PublicKeySpki { get; init; } = ManifestVerifier.PublicKeySpki;
+        /// <summary>Accepted signing keys, current first (production: <see cref="ManifestVerifier.TrustedPublicKeys"/>).</summary>
+        public IReadOnlyList<string> TrustedKeys { get; init; } = ManifestVerifier.TrustedPublicKeys;
         public string CurrentVersion { get; init; } = AppInfo.Version;
         public string DataDir { get; init; } = AppPaths.DataDir;
         /// <summary>Allows plain-http loopback URLs. Test configurations only.</summary>

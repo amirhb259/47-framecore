@@ -16,8 +16,8 @@ namespace ZenkaiBooster.Update;
 ///   %LOCALAPPDATA%) and starts that copy. Nothing the elevated part executes ever comes from a user-writable place.</item>
 /// <item><b>Install</b> (runs from the staging copy so every installed file can be replaced): waits for the app to exit,
 ///   backs up the install dir (with per-file SHA-256; elevated: below the admin-only staging root of the install dir,
-///   otherwise %LOCALAPPDATA%\47ZenkaiBooster\rollback), runs the verified Inno Setup installer silently, checks the
-///   installed version, starts it un-elevated with <c>--post-update</c> and waits for its health marker. Any failure:
+///   otherwise %LOCALAPPDATA%\47ZenkaiBooster\rollback), re-checks that the version on disk is older than the one to
+///   install, runs the verified Inno Setup installer silently, checks the installed version, starts it un-elevated with <c>--post-update</c> and waits for its health marker. Any failure:
 ///   kill the new instance, restore the backup (hash-checked), start the old version with <c>--update-failed</c>.</item>
 /// </list>
 /// Everything is logged (source "Updater"); the installer writes its own log next to ours.
@@ -69,7 +69,7 @@ public static class UpdateHelper
                 throw new UpdateException("Der Update-Plan gehört zu einer anderen Installation.");
             ValidateDataDir(plan.DataDir);
 
-            var manifest = plan.VerifyManifest(opt.PublicKeySpki, opt.CurrentVersion);
+            var manifest = plan.VerifyManifest(opt.TrustedKeys, opt.CurrentVersion);
             if (!FileHash.Matches(plan.InstallerPath, manifest.Installer.Size, manifest.Installer.Sha256))
                 throw new UpdateVerificationException("Der Installer stimmt nicht mit dem signierten Manifest überein.");
 
@@ -169,7 +169,7 @@ public static class UpdateHelper
             // 1. trust: signature, version, installer hash (again – this is the copy that will run). The installer stays
             // opened without write/delete sharing until setup has finished, so the verified bytes are the executed bytes.
             status?.Report("Signatur wird geprüft …");
-            var manifest = plan.VerifyManifest(opt.PublicKeySpki, opt.CurrentVersion);
+            var manifest = plan.VerifyManifest(opt.TrustedKeys, opt.CurrentVersion);
             using var installerLock = FileHash.OpenLockedIfMatches(plan.InstallerPath, manifest.Installer.Size, manifest.Installer.Sha256)
                                       ?? throw new UpdateVerificationException("Der Installer stimmt nicht mit dem signierten Manifest überein.");
             Log.Info(Src, $"Manifest-Signatur und Installer-Prüfsumme gültig ({manifest.Installer.Sha256})");
@@ -191,23 +191,26 @@ public static class UpdateHelper
             backup = InstallBackup.Create(installDir, backupDir);
             Log.Info(Src, $"Sicherung erstellt: {backup.Files.Count} Dateien ({backup.TotalBytes / 1048576.0:0.0} MB) in '{backupDir}'");
 
-            // 4. install
+            // 4. last check before anything is changed: the version on disk right now (it may have been replaced since the
+            // plan was written, e.g. by a manual install) must be older than the one about to be installed.
+            string appExe = Path.Combine(installDir, UpdatePaths.AppExeName);
+            EnsureInstallIsUpgrade(opt.ReadInstalledVersion(appExe), manifest.Version);
+
+            // 5. install
             DeleteHealthMarkers(markers);
             status?.Report($"Installiere {DisplayVersion(plan.NewVersion)} …");
             RunInstaller(plan, installDir, elevated ? plan.StagingDir! : Path.Combine(plan.DataDir, "logs"), opt);
             installerLock.Dispose();
 
-            // 5. the installer must have put exactly the announced version in place
+            // 6. the installer must have put exactly the announced version in place
             if (opt.VerifyInstalledVersion)
             {
-                string exe = Path.Combine(installDir, UpdatePaths.AppExeName);
-                string? product = FileVersionInfo.GetVersionInfo(exe).ProductVersion;
-                string installed = product is null ? "" : product.Split('+')[0].Trim();
+                string installed = opt.ReadInstalledVersion(appExe) ?? "";
                 if (SemVer.Compare(installed, plan.NewVersion) != 0)
                     throw new UpdateException($"Nach der Installation liegt Version '{installed}' statt {plan.NewVersion} vor.");
             }
 
-            // 6. start the new version and wait for its health marker
+            // 7. start the new version and wait for its health marker
             status?.Report("Neue Version wird gestartet …");
             newApp = opt.LaunchApp(Path.Combine(installDir, UpdatePaths.AppExeName), new[] { "--post-update", plan.OldVersion }, installDir);
             if (newApp == null) throw new UpdateException("Die neue Version konnte nicht gestartet werden.");
@@ -303,6 +306,37 @@ public static class UpdateHelper
             if (opt.ScheduleStagingCleanup) ScheduleStagingCleanup(plan.StagingDir);
         }
         return code;
+    }
+
+    /// <summary>
+    /// Refuses to run the installer unless <paramref name="newVersion"/> is strictly newer than the installed version.
+    /// An unreadable installed version counts as a refusal (fail closed – nothing has been changed at this point).
+    /// </summary>
+    /// <exception cref="UpdateVerificationException"></exception>
+    internal static void EnsureInstallIsUpgrade(string? installedVersion, string newVersion)
+    {
+        if (string.IsNullOrWhiteSpace(installedVersion) || !SemVer.TryParse(installedVersion, out _))
+            throw new UpdateVerificationException(
+                $"Die installierte Version ist nicht ermittelbar ('{installedVersion}') – Installation von {DisplayVersion(newVersion)} abgebrochen.");
+        if (SemVer.Compare(newVersion, installedVersion) <= 0)
+            throw new UpdateVerificationException(
+                $"Installiert ist bereits {DisplayVersion(installedVersion)} – {DisplayVersion(newVersion)} ist nicht neuer, Installation abgebrochen.");
+    }
+
+    /// <summary>Product version of the installed executable without build metadata ("2.1.0-beta.1"), null if unreadable.</summary>
+    internal static string? ReadProductVersion(string exe)
+    {
+        try
+        {
+            if (!File.Exists(exe)) return null;
+            string? product = FileVersionInfo.GetVersionInfo(exe).ProductVersion;
+            return string.IsNullOrWhiteSpace(product) ? null : product.Split('+')[0].Trim();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Log.Warn(Src, $"Version von '{exe}' nicht lesbar: {ex.Message}");
+            return null;
+        }
     }
 
     /// <param name="logDir">Where Inno Setup writes its log. Elevated: the admin-only staging folder (the log is then
@@ -560,8 +594,10 @@ public static class UpdateHelper
     /// <summary>Tunables and hooks. Production values by default.</summary>
     internal sealed class HelperOptions
     {
-        public string PublicKeySpki { get; init; } = ManifestVerifier.PublicKeySpki;
+        public IReadOnlyList<string> TrustedKeys { get; init; } = ManifestVerifier.TrustedPublicKeys;
         public string CurrentVersion { get; init; } = AppInfo.Version;
+        /// <summary>Reads the product version of the installed executable (tests substitute their own).</summary>
+        public Func<string, string?> ReadInstalledVersion { get; init; } = ReadProductVersion;
         public TimeSpan AppExitTimeout { get; init; } = TimeSpan.FromMinutes(3);
         public TimeSpan OtherProcessesTimeout { get; init; } = TimeSpan.FromSeconds(60);
         public TimeSpan InstallerTimeout { get; init; } = TimeSpan.FromMinutes(15);

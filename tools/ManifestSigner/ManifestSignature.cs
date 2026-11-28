@@ -82,6 +82,23 @@ public static class ManifestSignature
         }
     }
 
+    /// <summary>
+    /// True when any of <paramref name="publicKeySpkis"/> verifies the signature (the app's acceptance rule);
+    /// <paramref name="keyIndex"/> is the index of the first matching key, −1 otherwise. Never throws.
+    /// </summary>
+    public static bool VerifyAny(byte[] data, string signatureBase64, IReadOnlyList<string> publicKeySpkis, out int keyIndex)
+    {
+        keyIndex = -1;
+        if (publicKeySpkis is null) return false;
+        for (int i = 0; i < publicKeySpkis.Count; i++)
+        {
+            if (!Verify(data, signatureBase64, publicKeySpkis[i])) continue;
+            keyIndex = i;
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>Reads a .sig file (ASCII base64, surrounding whitespace ignored).</summary>
     public static string ReadSignatureFile(string path) => File.ReadAllText(path, Encoding.ASCII).Trim();
 

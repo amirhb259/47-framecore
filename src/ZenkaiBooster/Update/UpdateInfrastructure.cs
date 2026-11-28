@@ -545,17 +545,18 @@ internal sealed class UpdatePlan
     }
 
     /// <summary>
-    /// Verifies the embedded manifest signature and that it describes <see cref="NewVersion"/>, which must be newer than
-    /// <paramref name="currentVersion"/> (no downgrade/replay). Returns the parsed manifest.
+    /// Verifies the embedded manifest signature against the trusted keys, that it describes <see cref="NewVersion"/>,
+    /// that this version is strictly newer than <paramref name="currentVersion"/> (no downgrade/replay) and that the
+    /// installer entry is exactly this project's release asset (<see cref="UpdatePolicy"/>). Returns the parsed manifest.
     /// </summary>
     /// <exception cref="UpdateVerificationException"></exception>
-    public UpdateManifest VerifyManifest(string publicKeySpki, string currentVersion)
+    public UpdateManifest VerifyManifest(IReadOnlyList<string> trustedKeys, string currentVersion)
     {
         byte[] manifestBytes;
         try { manifestBytes = Convert.FromBase64String(ManifestBase64); }
         catch (FormatException ex) { throw new UpdateVerificationException("Update-Manifest im Plan ist beschädigt.", ex); }
 
-        if (!ManifestVerifier.Verify(manifestBytes, SignatureBase64, publicKeySpki))
+        if (!ManifestVerifier.TryVerifyAny(manifestBytes, SignatureBase64, trustedKeys, out _))
             throw new UpdateVerificationException("Die Signatur des Update-Manifests ist ungültig.");
 
         UpdateManifest manifest;
@@ -564,8 +565,8 @@ internal sealed class UpdatePlan
 
         if (SemVer.Compare(manifest.Version, NewVersion) != 0)
             throw new UpdateVerificationException("Update-Plan und signiertes Manifest nennen verschiedene Versionen.");
-        if (SemVer.Compare(manifest.Version, currentVersion) <= 0)
-            throw new UpdateVerificationException($"Version {manifest.Version} ist nicht neuer als {currentVersion}.");
+        UpdatePolicy.EnsureStrictlyNewer(manifest.Version, currentVersion);
+        UpdatePolicy.EnsureExpectedInstaller(manifest);
         return manifest;
     }
 }

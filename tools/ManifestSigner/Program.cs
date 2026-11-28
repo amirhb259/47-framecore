@@ -19,7 +19,9 @@ public static class Program
                     [--channel stable] [--minimum-version <v>] [--published-at <ISO-8601>] --out <update-manifest.json>
           sign      --manifest <datei> --out <datei.sig>
                     Privater Schlüssel (PEM oder Base64-PKCS#8) ausschließlich aus der Umgebungsvariable UPDATE_SIGNING_KEY.
-          verify    --manifest <datei> --sig <datei.sig> (--pub <SPKI-Base64> | --pub-file <datei>) [--installer <datei>]
+          verify    --manifest <datei> --sig <datei.sig> [--installer <datei>]
+                    (--pub <SPKI-Base64> | --pub-file <datei> | --trust-source <ManifestVerifier.cs>)
+                    --trust-source: gültig, wenn einer der in der App hinterlegten Schlüssel die Signatur bestätigt.
           keygen    --out-dir <verzeichnis>
           pubkey    Gibt den öffentlichen Schlüssel (SPKI-Base64) zu UPDATE_SIGNING_KEY aus.
           changelog --file <CHANGELOG.md> --version <v> --out <notes.md>
@@ -134,17 +136,34 @@ public static class Program
     {
         string manifestPath = Req(o, "manifest");
         string sigPath = Req(o, "sig");
-        string pub = o.TryGetValue("pub", out var p) ? p
-            : o.TryGetValue("pub-file", out var pf) ? File.ReadAllText(pf).Trim()
-            : throw new UsageException("--pub oder --pub-file fehlt.");
+        int keySources = (o.ContainsKey("pub") ? 1 : 0) + (o.ContainsKey("pub-file") ? 1 : 0) + (o.ContainsKey("trust-source") ? 1 : 0);
+        if (keySources != 1) throw new UsageException("Genau eine von --pub, --pub-file oder --trust-source angeben.");
+
+        IReadOnlyList<string> keys;
+        string keyOrigin;
+        if (o.TryGetValue("trust-source", out var trustSource))
+        {
+            // The key set the shipped updater accepts, read from ManifestVerifier.cs (see TrustAnchorSource).
+            keys = TrustAnchorSource.ExtractTrustedKeys(File.ReadAllText(trustSource, Encoding.UTF8));
+            keyOrigin = $"{TrustAnchorSource.ArrayName} in {trustSource}";
+        }
+        else
+        {
+            keys = new[] { o.TryGetValue("pub", out var p) ? p : File.ReadAllText(o["pub-file"]).Trim() };
+            keyOrigin = "angegebener Schlüssel";
+        }
 
         byte[] manifestBytes = File.ReadAllBytes(manifestPath);
         string sig = ManifestSignature.ReadSignatureFile(sigPath);
-        if (!ManifestSignature.Verify(manifestBytes, sig, pub))
+        if (!ManifestSignature.VerifyAny(manifestBytes, sig, keys, out int keyIndex))
         {
-            Console.Error.WriteLine("SIGNATUR UNGÜLTIG: Manifest, Signatur und öffentlicher Schlüssel passen nicht zusammen.");
+            Console.Error.WriteLine($"SIGNATUR UNGÜLTIG: Kein vertrauenswürdiger Schlüssel ({keyOrigin}, {keys.Count} Stück) bestätigt Manifest und Signatur.");
             return 1;
         }
+        Console.WriteLine($"Signatur gültig mit Schlüssel {keyIndex + 1} von {keys.Count} ({keyOrigin}): {keys[keyIndex]}");
+        if (keyIndex > 0)
+            Console.WriteLine("Hinweis: Signiert wurde nicht mit dem ersten (aktuellen) Schlüssel der Liste – während einer " +
+                              "Schlüsselrotation erwartet, danach die Reihenfolge in ManifestVerifier.cs anpassen (siehe SECURITY.md).");
 
         ManifestDocument m = ManifestFormat.Parse(manifestBytes);
         if (o.TryGetValue("installer", out var installerPath))
