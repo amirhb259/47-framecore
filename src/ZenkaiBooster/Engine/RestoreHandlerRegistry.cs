@@ -20,7 +20,8 @@ public static class RestoreHandlerRegistry
         ChangeKinds.PowerScheme, ChangeKinds.PowerSettingValue, ChangeKinds.ServiceStopped, ChangeKinds.ProcessPriority,
         ChangeKinds.ProcessPowerThrottling, ChangeKinds.ThreadPowerThrottling, ChangeKinds.ProcessDefaultCpuSets,
         ChangeKinds.ProcessClosed, ChangeKinds.RegistryValue, ChangeKinds.AdlxChill, ChangeKinds.ProcessMemoryPriority,
-        ChangeKinds.EliteGpuPriority, ChangeKinds.EliteCpuSets, ChangeKinds.ElitePowerSetting
+        ChangeKinds.EliteGpuPriority, ChangeKinds.EliteCpuSets, ChangeKinds.ElitePowerSetting,
+        ChangeKinds.AdlxFrtc, ChangeKinds.NvDrsFrameLimit, ChangeKinds.IgclFrameLimit
     };
 
     public static IReadOnlyList<IRestoreHandler> CreateAll(BoosterConfig cfg)
@@ -54,6 +55,9 @@ public static class RestoreHandlerRegistry
 
         // ELITE SYSTEM MODE: static handlers, no instance state needed (watchdog / recovery / --restore-all).
         Collect(collected, "EliteSystemMode", () => ZenkaiBooster.Elite.EliteSystemMode.CreateHandlers());
+
+        // Driver FPS limiter (ADLX FRTC / NVAPI DRS / IGCL): stateless handlers, native libraries loaded on demand.
+        Collect(collected, "FrameLimiter", FrameLimiterFactory.CreateAllRestoreHandlers);
 
         // Exactly one handler per kind – the coordinator dispatches by Kind.
         var result = new List<IRestoreHandler>(collected.Count);

@@ -111,7 +111,7 @@ internal static class AdlxVtbl
 /// All native calls are serialized by <see cref="Gate"/> so cached interface pointers can never be
 /// used after teardown.
 /// </summary>
-internal static unsafe class AdlxRuntime
+internal static unsafe partial class AdlxRuntime
 {
     private const string Src = "ADLX";
     private const string DllName = "amdadlx64.dll";

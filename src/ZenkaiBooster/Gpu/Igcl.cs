@@ -131,7 +131,7 @@ internal static unsafe class IgclLayout
 /// Utilization and power come from monotonic counters (activity seconds / energy joules) divided by the timestamp delta,
 /// so the first sample after opening has no utilization/power.
 /// </summary>
-internal sealed unsafe class IgclSession : IDisposable
+internal sealed unsafe partial class IgclSession : IDisposable
 {
     private const string Src = "IGCL";
     private const string DllName = "ControlLib.dll";
