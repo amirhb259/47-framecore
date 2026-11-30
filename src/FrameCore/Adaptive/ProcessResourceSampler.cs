@@ -47,6 +47,46 @@ public static class ProcessResourceSampler
     public static IReadOnlyList<ProcessResourceUsage> RankByDiskIo(IEnumerable<ProcessResourceUsage> all, double minMbPerSec, int max) =>
         all.Where(p => p.DiskMbPerSec >= minMbPerSec).OrderByDescending(p => p.DiskMbPerSec).Take(max).ToArray();
 
+    /// <summary>
+    /// Cumulative CPU time, I/O bytes and private memory of every process this user can query (limited-information access),
+    /// for the realtime stabilizer. Taken only while a disturbance is being confirmed or an action verified. Never throws.
+    /// </summary>
+    public static IReadOnlyList<ProcessCounters> SnapshotCounters(int excludePid)
+    {
+        var list = new List<ProcessCounters>(256);
+        Process[] procs;
+        try { procs = Process.GetProcesses(); }
+        catch (Exception ex)
+        {
+            Log.Debug("Realtime", "Prozessliste nicht lesbar: " + ex.Message);
+            return list;
+        }
+        foreach (var p in procs)
+        {
+            try
+            {
+                int pid = p.Id;
+                if (pid <= 4 || pid == excludePid || pid == Environment.ProcessId) continue;
+                using var h = Native.OpenProcess(Native.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+                if (h.IsInvalid) continue;
+                if (!Native.GetProcessTimes(h, out long start, out _, out long kernel, out long user) || start == 0) continue;
+                ulong io = Native.GetProcessIoCounters(h, out var c) ? c.ReadTransferCount + c.WriteTransferCount : 0;
+                var pmc = new Native.PROCESS_MEMORY_COUNTERS { cb = (uint)Marshal.SizeOf<Native.PROCESS_MEMORY_COUNTERS>() };
+                double priv = Native.K32GetProcessMemoryInfo(h, ref pmc, pmc.cb) ? pmc.PagefileUsage / MiB : 0;
+                list.Add(new ProcessCounters(pid, start, p.ProcessName, kernel + user, io, priv));
+            }
+            catch
+            {
+                // exited / access denied – skip
+            }
+            finally
+            {
+                p.Dispose();
+            }
+        }
+        return list;
+    }
+
     private readonly record struct Key(int Pid, long Start);
     private readonly record struct Raw(string Name, ulong IoBytes, double PrivateBytes, double WorkingSet);
 

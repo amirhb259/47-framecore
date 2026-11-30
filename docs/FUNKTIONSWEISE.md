@@ -61,6 +61,63 @@ dieselben A/B/A-Experimente. Er läuft in jedem Boost mit. Der Treiber-Limiter b
 - **Nicht behebbar:** Ruckler durch vollen Grafikspeicher oder aus dem Spiel selbst (Shader-Kompilierung, Streaming)
   werden benannt, aber nicht „behandelt“. Es wird keine wirkungslose Maßnahme getestet.
 
+### ELITE REALTIME STABILIZER (nächste Version, noch nicht veröffentlicht)
+
+Die schnelle Ebene des Stabilizers. Sie läuft in jedem Boost mit, im selben Messtakt wie die Überwachung (1 s), mit
+denselben Schaltern (SMART FPS STABILIZER und Drosselung von Hintergrundprozessen, beide Standard an). Einen eigenen
+Schalter gibt es nicht. Wo das A/B/A-Experiment rund 50 s braucht, reagiert sie in Sekunden – aber nur auf eine
+**eindeutig zuzuordnende** Störung.
+
+1. **Erkennen:** eine Ruckler-Häufung (≥ 3 Spitzen in 5 s) **oder** ein beginnender Anstieg der Frametimes, noch bevor es
+   ruckelt (P99 der letzten 3 s ≥ 1,3× der letzten 20 s und ≥ 3 ms höher). Gleichzeitig muss genau eine behebbare Ursache
+   messbar sein: ein Sprung der Hintergrund-CPU-Last um mindestens einen ganzen Kern (bei ≥ 50 % Gesamtlast), hohe
+   Datenträger-Latenz/-Auslastung (≥ 20 ms bzw. ≥ 85 %) oder harte Seitenfehler (≥ 300/s).
+2. **Bestätigen:** Die Bedingung muss in zwei aufeinanderfolgenden Takten gelten. Dazwischen liefern zwei kurze
+   Prozess-Schnappschüsse den einen Prozess, der die Last verursacht – mindestens 1,5× so viel wie der nächste. Gibt es
+   keinen klaren Verursacher oder mehrere, passiert nichts.
+3. **Eingreifen:** nur bei diesem Prozess, über dieselben protokollierten, umkehrbaren Maßnahmen wie die Engine: bei CPU-Last
+   EcoQoS und eine Prioritätsstufe niedriger, bei Datenträgerlast niedrigere CPU- und Speicherpriorität, bei Speicherdruck
+   niedrigere Speicherpriorität. Ein gerade laufendes A/B/A-Experiment wird verworfen, weil es zwei verschiedene
+   Systemzustände vergleichen würde.
+4. **Prüfen:** Nach 2 s Pause werden 10 s gemessen. Behalten wird nur, wenn die Ruckler-Rate auf höchstens die Hälfte und
+   P99 auf höchstens 90 % fällt (bei beginnendem Anstieg: P99 auf höchstens 85 %), die Bildrate nicht mehr als 3 % sinkt und
+   **der Prozess dabei weiter aktiv ist**. Hört seine Last von selbst auf, ist die Wirkung nicht nachweisbar – dann wird
+   zurückgenommen, genau wie bei fehlender Verbesserung, Spiel im Hintergrund oder einer Ladepause.
+
+**Schutz vor Überreaktion:** immer nur eine Maßnahme gleichzeitig in Prüfung, mindestens 15 s zwischen zwei Eingriffen,
+10 Minuten Sperre für einen Prozess nach einer wirkungslosen Maßnahme, höchstens zwei Versuche je Prozess, 5 Minuten Pause
+nach drei wirkungslosen Maßnahmen in Folge, höchstens 12 gehaltene Maßnahmen. Prozesse, die die Engine oder ELITE schon
+angepasst haben, geschützte Prozesse, das Spiel und alles aus seinem Installationsordner bleiben unberührt. Verursacht ein
+bereits gedrosselter Prozess erneut dieselben Ruckler, wird die Maßnahme als unwirksam zurückgenommen. Fallen die Ruckler mit
+hoher DPC/ISR-Last oder fast vollem Grafikspeicher zusammen, gibt es keinen Eingriff, nur einen Hinweis im Protokoll.
+
+Behaltene Maßnahmen bleiben bis zum Ende des Boosts und werden wie alle Änderungen bei STOP, Notabschaltung, Absturz
+(Watchdog) oder Neustart zurückgesetzt. Jeder Eingriff, jede Prüfung und jede Rücknahme steht im Protokoll.
+
+**Gemessen (Entwicklungsrechner):**
+
+| Was | Ergebnis |
+|---|---|
+| Reaktionszeit, echter Prozess mit plötzlicher Last (4 Kerne) | Eingriff 2,0 s nach Lastbeginn (zwei Takte; angezeigt wird der ungünstigste Fall inkl. eines Takts) |
+| Eigenlast im Normalbetrieb | zwei zusätzliche Frametime-Fenster je Takt, rund 0,1 ms CPU; keine Prozessabfragen |
+| Eigenlast bei einer Störung | 4 Prozess-Schnappschüsse (2 zum Bestätigen, 2 zum Prüfen) à ca. 1,9 ms CPU bei 160 Prozessen |
+
+**Grenzen (ehrlich):**
+
+- Gemessen wurde mit einem echten Lastprozess, aber **synthetischen Frametimes**. Ein Test unter echter Spiellast in
+  nanos world (Frametime-Stabilität, P99/P99,9 mit und ohne Eingriff) steht noch aus; die Wirkung auf echte Ruckler ist
+  damit nicht belegt.
+- „Vorausschauend“ heißt hier: Eingriff bei beginnendem Frametime-Anstieg plus messbarem Lastsprung – nicht eine Vorhersage
+  von Rucklern, für die es noch kein Messsignal gibt.
+- Die schnellste Reaktion sind zwei Messtakte (≈ 2 s). Einzelne Ruckler, die kürzer sind, kann keine Maßnahme von außen
+  verhindern.
+- Die 10-s-Prüfung ist kürzer als ein A/B/A-Experiment und hat keine Kontrollphase. Deshalb gilt sie nur, solange der
+  Verursacher weiter aktiv ist, und alles Unklare wird zurückgenommen.
+- Ohne Eingriffsmöglichkeit bleiben: Treiber-Interrupts (DPC/ISR), voller Grafikspeicher, Last durch das Spiel selbst
+  und GPU-Konkurrenz durch andere Programme. Die GPU selbst und die Grafikeinstellungen fasst der Stabilizer nie an.
+- Die Ein-/Ausgabe-Priorität eines fremden Prozesses lässt sich unter Windows nicht dokumentiert setzen; bei
+  Datenträgerlast wirkt die Maßnahme indirekt über CPU- und Speicherpriorität.
+
 ## Updates
 
 - Die App prüft 10 Sekunden nach dem Start und danach alle 6 Stunden über die GitHub-Releases-API, ob es eine neue

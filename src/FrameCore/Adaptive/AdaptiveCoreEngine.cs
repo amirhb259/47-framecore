@@ -272,15 +272,21 @@ public sealed class AdaptiveCoreEngine : IDisposable
     /// </summary>
     private int _changeEpoch;
 
+    /// <summary>
+    /// A change was made or reverted outside the experiment loop (ELITE REALTIME STABILIZER): a measurement window spanning
+    /// it compares two different system states, so the running experiment is discarded. Thread-safe.
+    /// </summary>
+    public void NotifyExternalChange() => Interlocked.Increment(ref _changeEpoch);
+
     private bool EpochChanged(int epoch0, string recordId, MeasurementWindow baseline, MeasurementWindow? trial,
         Candidate? revertCandidate = null, IReadOnlyList<string>? revertIds = null)
     {
         if (Volatile.Read(ref _changeEpoch) == epoch0) return false;
         bool reverted = revertCandidate is null || revertIds is null || revertIds.Count == 0 || Revert(revertCandidate, revertIds);
         FinishRecord(recordId, ExperimentOutcome.Inconclusive, baseline, trial, null,
-            "Während der Messung wurde eine andere Änderung zurückgenommen – Messung nicht vergleichbar, Änderung verworfen." +
+            "Während der Messung hat sich der Systemzustand geändert (Rücknahme oder Echtzeit-Eingriff) – Messung nicht vergleichbar, Änderung verworfen." +
             (reverted ? "" : RevertFailedText));
-        Log.Info(Src, "Experiment verworfen: Systemzustand änderte sich während der Messung (Rücknahme außerhalb des Experiments).");
+        Log.Info(Src, "Experiment verworfen: Systemzustand änderte sich während der Messung (Rücknahme oder Echtzeit-Eingriff außerhalb des Experiments).");
         return true;
     }
 

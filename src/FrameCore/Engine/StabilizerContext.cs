@@ -52,6 +52,9 @@ internal sealed class StabilizerContext : IStabilizerContext
     public double? GpuUtilization => Volatile.Read(ref _gpuUtil) is var u && double.IsFinite(u) ? u : null;
     public ILimiterControl? Limiter => _limiter;
 
+    /// <summary>Frame statistics of the last tick (null without frame data or when the stabilizer is off). Loop thread only.</summary>
+    public FrameStats? LastTickStats { get; private set; }
+
     /// <summary>Set by the session once the GPU that renders the game is known.</summary>
     public void SetLimiter(ILimiterControl? limiter)
     {
@@ -83,12 +86,14 @@ internal sealed class StabilizerContext : IStabilizerContext
                 // switched off: no analysis, no GPU sampling – only the long-window numbers for the dashboard
                 _long = framesRunning ? frames.GetStats(SmartStabilizer.LongWindow) : null;
                 _stutter = null;
+                LastTickStats = null;
                 return;
             }
 
             while (_kernel.TryDequeue(out var k)) _analyzer.AddKernelWindow(k.Time, k.Stats, k.SpikeTriggered);
 
             FrameStats? tick = framesRunning ? frames.GetStats(TimeSpan.FromMilliseconds(intervalMs)) : null;
+            LastTickStats = tick;
             _long = framesRunning ? frames.GetStats(SmartStabilizer.LongWindow) : null;
 
             double? vram = gpu is { VramUsedMb: > 0, VramTotalMb: > 0 } ? gpu.VramUsedMb / gpu.VramTotalMb * 100 : null;

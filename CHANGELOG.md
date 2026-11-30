@@ -7,6 +7,16 @@ Der Abschnitt einer Version wird beim Release automatisch in das signierte Updat
 ## [Unreleased]
 
 ### Neu
+- **ELITE REALTIME STABILIZER:** schnelle Ebene des SMART FPS STABILIZER, läuft in jedem Boost automatisch mit (kein
+  neuer Schalter). Erkennt eine Ruckler-Häufung oder einen beginnenden P99-Anstieg zusammen mit einer plötzlichen CPU-,
+  Datenträger- oder Speicherlast, findet in zwei Messtakten den einen verursachenden Prozess und drosselt ihn sofort
+  (EcoQoS/Priorität bzw. Speicherpriorität, protokolliert und umkehrbar).
+  - Wirksamkeitsprüfung ohne vollen A/B/A-Zyklus: 10 s Messung, behalten nur bei messbar weniger Rucklern bzw. niedrigerer
+    P99 ohne FPS-Verlust und nur, wenn der Verursacher dabei weiter aktiv ist – sonst sofortige Rücknahme.
+  - Schutz vor Überreaktion: zwei Takte Bestätigung, eindeutiger Verursacher, eine Maßnahme gleichzeitig, Sperrzeiten,
+    Pause nach drei wirkungslosen Eingriffen; kein Eingriff bei DPC/ISR-Last oder vollem Grafikspeicher.
+  - Gemessen: Eingriff 2,0 s nach Beginn einer echten Prozesslast; Eigenlast rund 0,1 ms je Takt, Prozessabfragen nur
+    bei einer Störung. Ein Test unter echter Spiellast in nanos world steht noch aus.
 - **Overlay über RTSS (optional):** Unter *Einstellungen → Overlay* lässt sich die Ausgabe über RivaTuner Statistics
   Server einschalten. Läuft RTSS, zeichnet RTSS die Werte direkt im Spiel, auch im echten exklusiven Vollbild.
   47 FRAMECORE übergibt nur den Text über die dokumentierte Shared-Memory-Schnittstelle von RTSS und greift selbst nicht in

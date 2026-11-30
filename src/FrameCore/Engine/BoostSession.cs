@@ -45,6 +45,7 @@ public sealed class BoostSession : IDisposable
     private BottleneckClassifier _classifier;
     private ReportHolder _report;
     private StabilizerContext _stabilizer;
+    private RealtimeStabilizer _realtime;
     private FrameCore.Elite.EliteSystemMode _elite;
     private CsvSessionLogger? _csv;
     private bool _componentsUsed;
@@ -230,7 +231,7 @@ public sealed class BoostSession : IDisposable
             _loopCts = new CancellationTokenSource();
             var loopToken = _loopCts.Token;
             // The loop works on the components of THIS session (captured), never on ones recreated by a later start.
-            var loopComponents = new LoopComponents(_frames, _system, _pressure, _stabilizer, _classifier, _report, _core);
+            var loopComponents = new LoopComponents(_frames, _system, _pressure, _stabilizer, _realtime, _classifier, _report, _core);
             var monitorTask = Task.Run(() => MonitorLoopAsync(game, loopComponents, loopToken), CancellationToken.None);
             var core = _core;
             var coreTask = Task.Run(() => core.RunAsync(game, loopToken), CancellationToken.None);
@@ -367,7 +368,7 @@ public sealed class BoostSession : IDisposable
     // Monitoring loop
     // =====================================================================================================
     private sealed record LoopComponents(FrameMonitor Frames, SystemMonitor System, SystemPressureSampler Pressure, StabilizerContext Stabilizer,
-        BottleneckClassifier Classifier, ReportHolder Report, AdaptiveCoreEngine Core);
+        RealtimeStabilizer Realtime, BottleneckClassifier Classifier, ReportHolder Report, AdaptiveCoreEngine Core);
 
     /// <summary>Latest bottleneck report of one session (written by the monitoring loop, read by the Adaptive Core Engine).</summary>
     private sealed class ReportHolder
@@ -401,6 +402,92 @@ public sealed class BoostSession : IDisposable
             int n = _bg.LowerMemoryPriority(pids, game, journal, actionId);
             entryIds = _bg.GetActionEntryIds(actionId);
             return n;
+        }
+    }
+
+    /// <summary>Process snapshots for the realtime stabilizer (limited-information access only).</summary>
+    private sealed class RealtimeProbe : IRealtimeProbe
+    {
+        public IReadOnlyList<ProcessCounters> Snapshot(int excludePid) => ProcessResourceSampler.SnapshotCounters(excludePid);
+    }
+
+    /// <summary>
+    /// Realtime counter-measures on top of the background manager: the same journaled contender actions the A/B/A engine
+    /// uses, filed under their own action id so exactly one of them can be reverted.
+    /// </summary>
+    private sealed class RealtimeActuator : IRealtimeActuator
+    {
+        private readonly BoosterConfig _cfg;
+        private readonly BackgroundManager _bg;
+        private readonly IChangeJournal _journal;
+        private readonly AdaptiveCoreEngine _core;
+
+        public RealtimeActuator(BoosterConfig cfg, BackgroundManager bg, IChangeJournal journal, AdaptiveCoreEngine core)
+        {
+            _cfg = cfg;
+            _bg = bg;
+            _journal = journal;
+            _core = core;
+        }
+
+        public bool IsEligible(int pid, GameProcessInfo game, out string name) => _bg.IsEligibleContender(pid, game, out name);
+
+        public bool HasPendingChanges(int pid, long start)
+        {
+            try
+            {
+                string p = pid.ToString(System.Globalization.CultureInfo.InvariantCulture), s = start.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return _journal.Entries.Any(e => e.Get("pid") == p && e.Get("startTime") == s);
+            }
+            catch { return true; }   // unknown → never stack a change
+        }
+
+        public string? Apply(RealtimeCause cause, int pid, GameProcessInfo game)
+        {
+            if (cause == RealtimeCause.Memory && !_cfg.LowerBackgroundMemoryPriority) return null;
+            string id = "realtime-" + cause.ToString().ToLowerInvariant() + "-" + Guid.NewGuid().ToString("N");
+            int[] pids = { pid };
+            int n = cause switch
+            {
+                RealtimeCause.Cpu => _bg.ApplyEfficiency(pids, game, _journal, id),
+                RealtimeCause.Disk => _bg.DeprioritizeDiskHeavy(pids, game, _journal, id),
+                _ => _bg.LowerMemoryPriority(pids, game, _journal, id)
+            };
+            return n > 0 ? id : null;
+        }
+
+        public void Revert(string actionId) => _bg.RevertContenderActions(actionId);
+
+        public void OnSystemStateChanged() => _core.NotifyExternalChange();
+    }
+
+    private static readonly TimeSpan[] RealtimeWindows = { RealtimeStabilizer.ShortWindow, RealtimeStabilizer.ReferenceWindow };
+
+    private void RealtimeTick(LoopComponents c, GameProcessInfo game, bool alive, DateTime now, CpuTelemetry? cpu, GpuTelemetry gpu,
+        SystemPressure pressure)
+    {
+        try
+        {
+            bool frames = _framesRunning;
+            var tick = c.Stabilizer.LastTickStats;
+            // the two extra windows are only computed while the tick shows frames (not during menus / loading)
+            FrameStats? shortStats = null, recent = null;
+            if (frames && tick is { SampleCount: >= RealtimeStabilizer.MinFramesPerTick })
+            {
+                shortStats = c.Frames.GetStats(RealtimeWindows[0]);
+                recent = c.Frames.GetStats(RealtimeWindows[1]);
+            }
+            double? vram = gpu is { VramUsedMb: > 0, VramTotalMb: > 0 } ? gpu.VramUsedMb / gpu.VramTotalMb * 100 : null;
+            bool foreground = alive && AdaptiveNative.ForegroundProcessId() == game.Pid;
+            var fm = c.Frames;
+            c.Realtime.Tick(new RealtimeSignals(now, alive, foreground, game, tick, shortStats, recent,
+                w => frames ? fm.GetStats(w) : null,
+                cpu?.TotalPercent, cpu?.BackgroundPercent, pressure.DiskSecPerTransferMs, pressure.DiskBusyPercent,
+                pressure.HardFaultPagesPerSec, pressure.DpcIsrPercentMaxCpu, vram));
+        }
+        catch (Exception ex)
+        {
+            Log.Warn(Src, "Echtzeit-Stabilisierung fehlgeschlagen", ex);
         }
     }
 
@@ -454,6 +541,11 @@ public sealed class BoostSession : IDisposable
                     if (adapterNow != null && !c.Stabilizer.LimiterProbed) UpdateLimiter(c.Stabilizer, adapterNow);
                     c.Stabilizer.Tick(now, c.Frames, _framesRunning, intervalMs, cpu, gpu, pressure, game, alive,
                         c.Core.LastScheduler, c.Core.OwnLimiterActive);
+
+                    // ELITE REALTIME STABILIZER: reacts within seconds to a clearly attributable disturbance (same switches as
+                    // the stabilizer and the contender actions – no extra option).
+                    if (_cfg.EnableSmartStabilizer && _cfg.DeprioritizeBackgroundProcesses)
+                        RealtimeTick(c, game, alive, now, cpu, gpu, pressure);
 
                     var snapshot = new MetricsSnapshot(now, frames, cpu, gpu, verdict, text ?? "") { Report = report, Pressure = pressure };
                     if (token.IsCancellationRequested) break;
@@ -775,7 +867,7 @@ public sealed class BoostSession : IDisposable
     // Helpers
     // =====================================================================================================
     [MemberNotNull(nameof(_power), nameof(_cpu), nameof(_bg), nameof(_kernel), nameof(_core), nameof(_frames), nameof(_system),
-        nameof(_pressure), nameof(_classifier), nameof(_report), nameof(_stabilizer), nameof(_elite))]
+        nameof(_pressure), nameof(_classifier), nameof(_report), nameof(_stabilizer), nameof(_realtime), nameof(_elite))]
     private void CreateComponents()
     {
         _power = new PowerManager(_cfg);
@@ -797,6 +889,9 @@ public sealed class BoostSession : IDisposable
             () => report.Value,
             new BackgroundContenderActions(_bg), _elite, _stabilizer, LimiterRestoreHandlers());
         _core.StatusChanged += status => Raise(() => AdaptiveStatusUpdated?.Invoke(status));
+        var core = _core;
+        _realtime = new RealtimeStabilizer(new RealtimeProbe(), new RealtimeActuator(_cfg, _bg, _journal, core),
+            text => Emit(null, text), Environment.ProcessorCount, TimeSpan.FromMilliseconds(Math.Clamp(_cfg.MonitorIntervalMs, 250, 5000)));
     }
 
     private void RecreateComponents()
