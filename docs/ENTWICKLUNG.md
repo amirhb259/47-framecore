@@ -32,7 +32,7 @@ Update-Prüfung, keine echten Monitore. Alle Werte sind neutrale Beispieldaten (
 
 ```powershell
 $env:ZB_DEMO = "1"; $env:ZB_UI_PREVIEW = "boost"        # ready | boost | details | ready+settings | boost+editor | ready+sysprofile
-$env:ZB_UI_SIZE = "1280x800"; $env:ZB_UI_SNAPSHOT_SCALE = "2"; $env:ZB_UI_SNAPSHOT = "$PWDshot.png"
+$env:ZB_UI_SIZE = "1280x800"; $env:ZB_UI_SNAPSHOT_SCALE = "2"; $env:ZB_UI_SNAPSHOT = "$PWD\shot.png"
 dotnet run --project src/FrameCore -c Debug                # schreibt das Bild und beendet sich
 ```
 
