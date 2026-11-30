@@ -63,58 +63,102 @@ dieselben A/B/A-Experimente. Er läuft in jedem Boost mit. Der Treiber-Limiter b
 
 ### ELITE REALTIME STABILIZER (nächste Version, noch nicht veröffentlicht)
 
-Die schnelle Ebene des Stabilizers. Sie läuft in jedem Boost mit, im selben Messtakt wie die Überwachung (1 s), mit
-denselben Schaltern (SMART FPS STABILIZER und Drosselung von Hintergrundprozessen, beide Standard an). Einen eigenen
-Schalter gibt es nicht. Wo das A/B/A-Experiment rund 50 s braucht, reagiert sie in Sekunden – aber nur auf eine
-**eindeutig zuzuordnende** Störung.
+Die schnelle Ebene des Stabilizers. Sie läuft in jedem Boost mit, mit denselben Schaltern wie der Stabilizer und die
+Drosselung von Hintergrundprozessen (beide standardmäßig an); einen eigenen Schalter gibt es nicht. Wo ein A/B/A-Experiment
+rund 50 s braucht, reagiert sie in Sekunden – aber nur auf eine **eindeutig zuzuordnende, äußere** Störung.
 
-1. **Erkennen:** eine Ruckler-Häufung (≥ 3 Spitzen in 5 s) **oder** ein beginnender Anstieg der Frametimes, noch bevor es
-   ruckelt (P99 der letzten 3 s ≥ 1,3× der letzten 20 s und ≥ 3 ms höher). Gleichzeitig muss genau eine behebbare Ursache
-   messbar sein: ein Sprung der Hintergrund-CPU-Last um mindestens einen ganzen Kern (bei ≥ 50 % Gesamtlast), hohe
-   Datenträger-Latenz/-Auslastung (≥ 20 ms bzw. ≥ 85 %) oder harte Seitenfehler (≥ 300/s).
-2. **Bestätigen:** Die Bedingung muss in zwei aufeinanderfolgenden Takten gelten. Dazwischen liefern zwei kurze
-   Prozess-Schnappschüsse den einen Prozess, der die Last verursacht – mindestens 1,5× so viel wie der nächste. Gibt es
-   keinen klaren Verursacher oder mehrere, passiert nichts.
-3. **Eingreifen:** nur bei diesem Prozess, über dieselben protokollierten, umkehrbaren Maßnahmen wie die Engine: bei CPU-Last
-   EcoQoS und eine Prioritätsstufe niedriger, bei Datenträgerlast niedrigere CPU- und Speicherpriorität, bei Speicherdruck
-   niedrigere Speicherpriorität. Ein gerade laufendes A/B/A-Experiment wird verworfen, weil es zwei verschiedene
-   Systemzustände vergleichen würde.
-4. **Prüfen:** Nach 2 s Pause werden 10 s gemessen. Behalten wird nur, wenn die Ruckler-Rate auf höchstens die Hälfte und
-   P99 auf höchstens 90 % fällt (bei beginnendem Anstieg: P99 auf höchstens 85 %), die Bildrate nicht mehr als 3 % sinkt und
-   **der Prozess dabei weiter aktiv ist**. Hört seine Last von selbst auf, ist die Wirkung nicht nachweisbar – dann wird
-   zurückgenommen, genau wie bei fehlender Verbesserung, Spiel im Hintergrund oder einer Ladepause.
+**Zwei Wege, ein Zustand:**
 
-**Schutz vor Überreaktion:** immer nur eine Maßnahme gleichzeitig in Prüfung, mindestens 15 s zwischen zwei Eingriffen,
-10 Minuten Sperre für einen Prozess nach einer wirkungslosen Maßnahme, höchstens zwei Versuche je Prozess, 5 Minuten Pause
-nach drei wirkungslosen Maßnahmen in Folge, höchstens 12 gehaltene Maßnahmen. Prozesse, die die Engine oder ELITE schon
-angepasst haben, geschützte Prozesse, das Spiel und alles aus seinem Installationsordner bleiben unberührt. Verursacht ein
-bereits gedrosselter Prozess erneut dieselben Ruckler, wird die Maßnahme als unwirksam zurückgenommen. Fallen die Ruckler mit
-hoher DPC/ISR-Last oder fast vollem Grafikspeicher zusammen, gibt es keinen Eingriff, nur einen Hinweis im Protokoll.
+- **Ereignisweg:** Der Frame-Monitor erkennt jede Frametime-Spitze direkt im DXGI-ETW-Strom (> 2× und ≥ 4 ms über der
+  laufenden typischen Frametime) und meldet sie sofort. Ab der dritten Spitze in 5 s wird ein Prozess-Schnappschuss
+  genommen; kommt ≥ 0,4 s später eine weitere Spitze, wird bestätigt und gegebenenfalls eingegriffen – ohne auf den
+  nächsten Messtakt zu warten. Kosten: rund 4 ns je Frame für die Erkennung, 0,07 µs je gemeldeter Spitze.
+- **Messtakt (1 s):** erkennt zusätzlich die schleichende Verschlechterung (P99 der letzten 3 s ≥ 1,3× und ≥ 3 ms über
+  dem **eingefrorenen Ruhewert**), bei der die Spitzen-Regel nicht mehr greift, weil sich die typische Frametime schon
+  angepasst hat. Die Ruhewerte (P99, Hintergrund-CPU) werden nur gelernt, solange das Spiel ruhig läuft – eine Störung
+  kann nie zu ihrer eigenen Referenz werden.
 
-Behaltene Maßnahmen bleiben bis zum Ende des Boosts und werden wie alle Änderungen bei STOP, Notabschaltung, Absturz
-(Watchdog) oder Neustart zurückgesetzt. Jeder Eingriff, jede Prüfung und jede Rücknahme steht im Protokoll.
+**Ablauf:**
 
-**Gemessen (Entwicklungsrechner):**
+1. **Erkennen:** Ruckler-Häufung oder Verschlechterung gegen den Ruhewert. Ladepausen (Frames ≥ 1 s, unter 5 Frames je
+   Sekunde) und das Spiel im Hintergrund zählen nie.
+2. **Bestätigen und zuordnen:** Zwei Schnappschüsse liefern genau einen Verursacher, der mindestens 1,5× so viel verursacht
+   wie der nächste:
+   - **CPU:** ≥ 1 Kern, die CPU ist ausgelastet (Systemzeiten zwischen den Schnappschüssen), und die Last ist **neu**
+     (Prozess jünger als 60 s oder jetzt ≥ 3× sein Lebensdurchschnitt). Ein Programm, das schon lange gleichmäßig viel
+     rechnet, gilt nicht als Ursache neuer Ruckler.
+   - **Datenträger:** Latenz ≥ 20 ms oder Auslastung ≥ 85 % und ein Prozess mit ≥ 5 MB/s.
+   - **Speicher:** ≥ 300 harte Seitenfehler/s und ein Prozess, der deutlich wächst.
+   - **GPU:** Grafikkarte ≥ 90 % ausgelastet und ein anderes Programm mit ≥ 10 % GPU-Nutzung, in beiden Takten dasselbe.
 
-| Was | Ergebnis |
-|---|---|
-| Reaktionszeit, echter Prozess mit plötzlicher Last (4 Kerne) | Eingriff 2,0 s nach Lastbeginn (zwei Takte; angezeigt wird der ungünstigste Fall inkl. eines Takts) |
-| Eigenlast im Normalbetrieb | zwei zusätzliche Frametime-Fenster je Takt, rund 0,1 ms CPU; keine Prozessabfragen |
-| Eigenlast bei einer Störung | 4 Prozess-Schnappschüsse (2 zum Bestätigen, 2 zum Prüfen) à ca. 1,9 ms CPU bei 160 Prozessen |
+   Mehrere mögliche Verursacher → nichts.
+3. **Extern oder spielintern:** Gibt es weder einen Verursacher noch ein äußeres Lastsignal, ist der Ruckler
+   **spielintern** (z. B. Shader-Kompilierung; liest das Spiel gleichzeitig viel von der Platte: Streaming). Das wird
+   gezählt und höchstens alle 2 Minuten im Protokoll erklärt, aber nie „behandelt“.
+4. **Eingreifen** nur beim Verursacher, protokolliert und umkehrbar: CPU → EcoQoS und eine Prioritätsstufe niedriger;
+   Datenträger → niedrigere CPU- und Speicherpriorität; Speicher → niedrigere Speicherpriorität; **GPU →
+   GPU-Scheduling-Priorität „Normal“ → „Niedriger als normal“** (D3DKMT, dieselbe Schnittstelle und Wiederherstellung
+   wie bei ELITE, nur wenn das Programm auf „Normal“ steht). Ein laufendes A/B/A-Experiment wird verworfen.
+5. **Prüfen:** Nach 2 s Pause 10 s Messung. Behalten, wenn **P99 auf ≤ 90 %** fällt (oder die Ruckler-Rate sich halbiert,
+   ohne dass P99 steigt), die Bildrate nicht mehr als 3 % sinkt und der Verursacher dabei weiter aktiv ist. Verglichen wird
+   mit den Frames seit Beginn der Störung, nicht mit einem Fenster, in dem noch ruhige Frames stecken. Die Ruckler-Zahl ist
+   nur zweitrangig: Eine Spitze ist relativ zur aktuellen Frametime, ihre Zahl pro Minute steigt mit der Bildrate.
+   Alles andere – auch „Last endete von selbst“ – wird sofort zurückgenommen.
+
+**Lernen in der Sitzung:** Hat eine Maßnahme bei einem Programm nachweislich gewirkt, wird dasselbe Programm (z. B. eine
+neue Instanz eines Updaters) beim nächsten Lastanstieg **vorbeugend** gedrosselt, noch bevor es ruckelt. Diese vorbeugende
+Maßnahme bleibt nur, wenn sich die Frametimes dadurch nicht verschlechtern. War eine Maßnahme messbar wirkungslos, wird
+dasselbe Programm für dieselbe Ursache in der Sitzung nicht mehr angefasst. Mit dem Ende des Boosts ist alles vergessen.
+
+**Nur Diagnose, kein Eingriff:**
+
+- **DPC/ISR:** Fallen Ruckler mit hoher Treiber-Interrupt-Last zusammen, nennt das Protokoll den Treiber mit der meisten
+  Interrupt-Zeit aus der letzten Kernel-Messung und seine Art (Netzwerk, Grafik, Datenträger, USB, Audio). Sicher und
+  umkehrbar lässt sich das von außen nicht ändern: Interrupt-Zuordnung, Treiber-Einstellungen oder das Abschalten von
+  Geräten sind Treibereingriffe und bleiben ausgeschlossen.
+- **VRAM:** Bei fast vollem Grafikspeicher nennt das Protokoll die anderen Programme mit dem meisten Grafikspeicher
+  (`GPU Process Memory`). Windows bietet keinen dokumentierten Weg, ein fremdes Programm zur Freigabe von Grafikspeicher zu
+  bringen – außer es zu schließen. Das entscheidest du; 47 FRAMECORE schließt nichts und „räumt“ keinen Speicher auf.
+
+**Schutz vor Überreaktion:** eine Maßnahme gleichzeitig in Prüfung, mindestens 15 s zwischen Eingriffen, 10 s Ruhe nach
+einer Störung ohne klaren Verursacher, 10 Minuten Sperre nach einer wirkungslosen Maßnahme, höchstens zwei Versuche je
+Prozess, 5 Minuten Pause nach drei wirkungslosen Maßnahmen in Folge, höchstens 12 gehaltene Maßnahmen. Prozesse mit
+Änderungen anderer Funktionen, geschützte Prozesse, das Spiel und alles aus seinem Installationsordner bleiben unberührt.
+Eine gehaltene Maßnahme gilt erst als unwirksam, wenn die Ruckler wieder ungefähr so stark sind wie vorher (P99 ≥ 90 % des
+ursprünglichen Werts); schwächere Rest-Ruckler lassen sie bestehen. Alles bleibt im Journal und wird bei STOP,
+Notabschaltung, Absturz (Watchdog) oder Neustart zurückgesetzt. Jeder Eingriff, jede Prüfung und jede Rücknahme steht im
+Protokoll.
+
+**Gemessen – erste Version und jetzt:**
+
+Prüfstand auf dem Entwicklungsrechner (16 logische Kerne): ein synthetisches „Spiel“ mit echter CPU-Arbeit pro Frame
+(8 Threads, ruhig ~64 FPS) und ein echter Lastprozess, der nach 15 s alle Kerne belegt. Eingriffe laufen über die echten
+Funktionen von 47 FRAMECORE (Journal, EcoQoS, Priorität).
+
+| | ohne Stabilizer | erste Version | jetzt, nur Messtakt | jetzt, mit Ereignissen |
+|---|---|---|---|---|
+| Reaktion nach Lastbeginn | – | keine (Frames > 250 ms galten als Ladepause); nach Anpassung dieser Regel 9,3 s | 3,4 s | 1,3–2,0 s (0,67–0,71 s nach der ersten Spitze) |
+| Entscheidung | – | wirksame Maßnahme fälschlich zurückgenommen | gehalten | gehalten |
+| P99 / P99,9 danach | 109 / 146 ms | – | 47 / 62 ms | 47 / 62–97 ms |
+| FPS danach (ruhig: 64) | 21 | – | 54 | 41 |
+
+Eigenlast: unverändert rund 0,1 ms je Messtakt für zwei zusätzliche Frametime-Fenster; Prozess-Schnappschüsse (~1,9 ms CPU
+bei 160 Prozessen) nur bei einer Störung, je Störung zwei zum Bestätigen und zwei zum Prüfen. Neu: Auch spielinterne
+Ruckler lösen zwei Schnappschüsse aus (um eine äußere Ursache auszuschließen), danach 10 s Ruhe – im ungünstigsten Fall
+also rund 0,4 ms CPU pro Sekunde.
 
 **Grenzen (ehrlich):**
 
-- Gemessen wurde mit einem echten Lastprozess, aber **synthetischen Frametimes**. Ein Test unter echter Spiellast in
-  nanos world (Frametime-Stabilität, P99/P99,9 mit und ohne Eingriff) steht noch aus; die Wirkung auf echte Ruckler ist
-  damit nicht belegt.
-- „Vorausschauend“ heißt hier: Eingriff bei beginnendem Frametime-Anstieg plus messbarem Lastsprung – nicht eine Vorhersage
-  von Rucklern, für die es noch kein Messsignal gibt.
-- Die schnellste Reaktion sind zwei Messtakte (≈ 2 s). Einzelne Ruckler, die kürzer sind, kann keine Maßnahme von außen
-  verhindern.
-- Die 10-s-Prüfung ist kürzer als ein A/B/A-Experiment und hat keine Kontrollphase. Deshalb gilt sie nur, solange der
-  Verursacher weiter aktiv ist, und alles Unklare wird zurückgenommen.
-- Ohne Eingriffsmöglichkeit bleiben: Treiber-Interrupts (DPC/ISR), voller Grafikspeicher, Last durch das Spiel selbst
-  und GPU-Konkurrenz durch andere Programme. Die GPU selbst und die Grafikeinstellungen fasst der Stabilizer nie an.
+- Die Zahlen stammen vom Prüfstand mit einem synthetischen Spiel. Ein Test in nanos world unter echter Spiellast steht
+  weiterhin aus; die Wirkung auf echte Ruckler auf Zenkai RP ist damit nicht belegt.
+- Die GPU-Maßnahme wurde an einem echten Prozess angewendet und wiederhergestellt; ob sie bei GPU-Konkurrenz messbar hilft,
+  ist nicht gemessen (kein GPU-Lastprüfstand). Mit hardwarebeschleunigter GPU-Planung kann Windows die Prioritätsklasse
+  anders gewichten – die 10-s-Prüfung nimmt sie zurück, wenn sie nichts bringt.
+- „Spielintern“ heißt nur: keine messbare äußere Ursache. Das ist eine Ausschlussdiagnose, kein Beweis für
+  Shader-Kompilierung.
+- Prozesse werden nicht per ETW verfolgt (das wäre dauerhafte Eigenlast); ereignisgesteuert sind nur die Frametime-Spitzen.
+  Die Ursache wird erst beim Ruckler per Schnappschuss ermittelt.
+- Einzelne Spitzen, die kürzer als ~0,5 s sind, kann keine Maßnahme von außen verhindern.
 - Die Ein-/Ausgabe-Priorität eines fremden Prozesses lässt sich unter Windows nicht dokumentiert setzen; bei
   Datenträgerlast wirkt die Maßnahme indirekt über CPU- und Speicherpriorität.
 

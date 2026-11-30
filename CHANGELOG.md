@@ -8,14 +8,22 @@ Der Abschnitt einer Version wird beim Release automatisch in das signierte Updat
 
 ### Neu
 - **ELITE REALTIME STABILIZER:** schnelle Ebene des SMART FPS STABILIZER, läuft in jedem Boost automatisch mit (kein
-  neuer Schalter). Erkennt eine Ruckler-Häufung oder einen beginnenden P99-Anstieg zusammen mit einer plötzlichen CPU-,
-  Datenträger- oder Speicherlast, findet in zwei Messtakten den einen verursachenden Prozess und drosselt ihn sofort
-  (EcoQoS/Priorität bzw. Speicherpriorität, protokolliert und umkehrbar).
-  - Wirksamkeitsprüfung ohne vollen A/B/A-Zyklus: 10 s Messung, behalten nur bei messbar weniger Rucklern bzw. niedrigerer
-    P99 ohne FPS-Verlust und nur, wenn der Verursacher dabei weiter aktiv ist – sonst sofortige Rücknahme.
-  - Schutz vor Überreaktion: zwei Takte Bestätigung, eindeutiger Verursacher, eine Maßnahme gleichzeitig, Sperrzeiten,
-    Pause nach drei wirkungslosen Eingriffen; kein Eingriff bei DPC/ISR-Last oder vollem Grafikspeicher.
-  - Gemessen: Eingriff 2,0 s nach Beginn einer echten Prozesslast; Eigenlast rund 0,1 ms je Takt, Prozessabfragen nur
+  neuer Schalter). Erkennt Ruckler oder eine Frametime-Verschlechterung, ordnet sie genau einem Verursacher zu (plötzliche
+  CPU-Last, Datenträger, Speicher oder GPU-Nutzung eines anderen Programms) und drosselt nur diesen Prozess –
+  protokolliert und umkehrbar (EcoQoS/Priorität, Speicherpriorität, GPU-Scheduling-Priorität).
+  - **Ereignisgesteuert:** Frametime-Spitzen kommen direkt aus dem DXGI-ETW-Strom; der Eingriff wartet nicht auf den
+    nächsten Messtakt. Schleichende Verschlechterungen werden gegen einen eingefrorenen Ruhewert erkannt.
+  - **Wirksamkeitsprüfung** ohne vollen A/B/A-Zyklus: 10 s Messung, behalten nur bei messbar niedrigerer P99 ohne
+    FPS-Verlust und nur, wenn der Verursacher dabei weiter aktiv ist – sonst sofortige Rücknahme.
+  - **Extern oder spielintern:** Ruckler ohne äußere Ursache werden als spielintern (Shader, Streaming) erkannt und nicht
+    behandelt. Bei DPC/ISR-Last nennt das Protokoll den Treiber, bei vollem Grafikspeicher die größten anderen Nutzer –
+    ohne Eingriff.
+  - **Lernen in der Sitzung:** Ein Programm, bei dem die Drosselung nachweislich gewirkt hat, wird beim nächsten
+    Lastanstieg vorbeugend gedrosselt; ein Programm ohne messbare Wirkung wird nicht erneut angefasst.
+  - Schutz vor Überreaktion: eindeutiger Verursacher, eine Maßnahme gleichzeitig, Sperrzeiten, Pause nach drei
+    wirkungslosen Eingriffen; Rest-Ruckler nach einer wirksamen Drosselung heben sie nicht auf.
+  - Gemessen auf einem Prüfstand (synthetisches Spiel, echter Lastprozess, alle Kerne belegt): Eingriff 1,3–2,0 s nach
+    Lastbeginn, P99 109 → 47 ms, FPS 21 → 41–54. Eigenlast rund 0,1 ms je Messtakt, 4 ns je Frame, Prozessabfragen nur
     bei einer Störung. Ein Test unter echter Spiellast in nanos world steht noch aus.
 - **Overlay über RTSS (optional):** Unter *Einstellungen → Overlay* lässt sich die Ausgabe über RivaTuner Statistics
   Server einschalten. Läuft RTSS, zeichnet RTSS die Werte direkt im Spiel, auch im echten exklusiven Vollbild.

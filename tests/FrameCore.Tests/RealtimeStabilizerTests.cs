@@ -16,6 +16,8 @@ public class RealtimeStabilizerTests
     {
         public readonly Dictionary<int, (string Name, double Cores, double MbPerSec, double GrowthMbPerSec)> Rates = new();
         private readonly Dictionary<int, (long Cpu, ulong Io, double Priv)> _cum = new();
+        public readonly Dictionary<int, long> Starts = new();
+        public void Preload(int pid, long cpu100ns) => _cum[pid] = (cpu100ns, 0UL, 200.0);
         public int Snapshots;
 
         public void Advance(double seconds)
@@ -31,7 +33,7 @@ public class RealtimeStabilizerTests
         {
             Snapshots++;
             return Rates.Where(r => r.Key != excludePid && _cum.ContainsKey(r.Key))
-                .Select(r => new ProcessCounters(r.Key, 77, r.Value.Name, _cum[r.Key].Cpu, _cum[r.Key].Io, _cum[r.Key].Priv)).ToList();
+                .Select(r => new ProcessCounters(r.Key, Starts.GetValueOrDefault(r.Key, 77), r.Value.Name, _cum[r.Key].Cpu, _cum[r.Key].Io, _cum[r.Key].Priv)).ToList();
         }
     }
 
@@ -43,9 +45,11 @@ public class RealtimeStabilizerTests
         public readonly HashSet<int> ChangedByOthers = new();
         public int StateChanges;
 
+        public Func<int, string?>? NameOf;
+
         public bool IsEligible(int pid, GameProcessInfo game, out string name)
         {
-            name = "proc" + pid;
+            name = NameOf?.Invoke(pid) ?? "proc" + pid;
             return !Protected.Contains(pid) && pid != game.Pid;
         }
 
@@ -81,10 +85,14 @@ public class RealtimeStabilizerTests
         public FrameStats Short = Stats(140, 9), Recent = Stats(140, 9);
         public int Spikes;
         public FrameStats Post = Stats(140, 9);
+        public double? GpuUtil = 60, GameRead = 2;
+        public IReadOnlyList<ContenderInfo>? GpuContenders, CpuContenders;
+        public string? DpcDriver;
 
         public Sim()
         {
-            Rt = new RealtimeStabilizer(Probe, Act, Notes.Add, Cpus, TimeSpan.FromSeconds(1));
+            Rt = new RealtimeStabilizer(Probe, Act, Notes.Add, Cpus, TimeSpan.FromSeconds(1), _ => Vram is > 90 ? new[] { ("browser", 2048.0) } : Array.Empty<(string, double)>());
+            Act.NameOf = pid => Probe.Rates.TryGetValue(pid, out var r) ? r.Name : null;
             Probe.Rates[1000] = ("game", 6, 20, 0);
             Probe.Rates[2000] = ("idle-helper", 0.05, 0, 0);
             Probe.Rates[3000] = ("updater", 0.05, 0, 0);
@@ -96,8 +104,12 @@ public class RealtimeStabilizerTests
             {
                 Time = Time.AddSeconds(1);
                 Probe.Advance(1);
-                Rt.Tick(new RealtimeSignals(Time, true, Foreground, Game, Stats(140, Short.P99FrameTimeMs, Spikes), Short, Recent, _ => Post,
-                    Total, Background, DiskLatency, 10, HardFaults, Dpc, Vram));
+                Rt.Tick(new RealtimeSignals(Time, true, Foreground, Game, Stats(140, Short.P99FrameTimeMs, Spikes), Short, Recent, w => w <= RealtimeStabilizer.ShortWindow ? Short : Post,
+                    Total, Background, DiskLatency, 10, HardFaults, Dpc, Vram)
+                {
+                    GpuUtilizationPercent = GpuUtil, GpuContenders = GpuContenders, CpuContenders = CpuContenders,
+                    GameReadMbPerSec = GameRead, TopDpcDriver = DpcDriver
+                });
             }
         }
 
@@ -133,7 +145,7 @@ public class RealtimeStabilizerTests
         Assert.Equal(new[] { (RealtimeCause.Cpu, 3000) }, sim.Act.Applied);
         Assert.Equal(1, sim.Act.StateChanges);   // running A/B/A experiment is discarded
         Assert.True(sim.Rt.Status.LastReactionMs <= 2000);
-        Assert.Contains(sim.Notes, n => n.Contains("proc3000") && n.Contains("EcoQoS"));
+        Assert.Contains(sim.Notes, n => n.Contains("updater") && n.Contains("EcoQoS"));
     }
 
     [Fact]
@@ -223,7 +235,7 @@ public class RealtimeStabilizerTests
         sim.Tick(3);
         Assert.Empty(sim.Act.Applied);
         sim.Foreground = true;
-        sim.Short = Stats(120, 22, maxFt: 400);   // loading hitch in the window
+        sim.Short = Stats(120, 22, maxFt: 1200);  // loading pause in the window (≥ 1 s)
         sim.Tick(3);
         Assert.Empty(sim.Act.Applied);
     }
@@ -321,5 +333,210 @@ public class RealtimeStabilizerTests
         var sim = new Sim().Warm();
         sim.Tick(120);
         Assert.Equal(0, sim.Probe.Snapshots);
+    }
+
+    // ==================================================================== phase 2
+    private static ContenderInfo Ci(int pid, string name, double cpuPercent = 0, double? gpu = null) =>
+        new(pid, name, 77, cpuPercent, 100, 0, 0, gpu, false, false, DateTime.UtcNow);
+
+    [Fact]
+    public void Spike_events_trigger_a_reaction_without_waiting_for_the_next_tick()
+    {
+        var sim = new Sim().Warm();
+        sim.CpuBurst();
+        var t = sim.Time;
+        sim.Rt.OnSpike(t.AddMilliseconds(100));
+        sim.Rt.OnSpike(t.AddMilliseconds(200));
+        sim.Rt.OnSpike(t.AddMilliseconds(300));          // cluster complete → reference snapshot
+        Assert.Empty(sim.Act.Applied);
+        sim.Probe.Advance(0.5);
+        sim.Rt.OnSpike(t.AddMilliseconds(800));          // ≥ 400 ms later, still stuttering → act
+        Assert.Equal(new[] { (RealtimeCause.Cpu, 3000) }, sim.Act.Applied);
+        Assert.Equal(700, sim.Rt.Status.LastReactionMs);  // from the first spike of the cluster
+        Assert.Equal(1, sim.Rt.Status.EventReactions);
+    }
+
+    [Fact]
+    public void Spike_events_alone_without_a_culprit_do_nothing()
+    {
+        var sim = new Sim().Warm();
+        var t = sim.Time;
+        for (int i = 1; i <= 8; i++) { sim.Probe.Advance(0.25); sim.Rt.OnSpike(t.AddMilliseconds(250 * i)); }
+        Assert.Empty(sim.Act.Applied);
+    }
+
+    [Fact]
+    public void Sustained_slowdown_is_detected_against_the_frozen_calm_reference()
+    {
+        var sim = new Sim().Warm();
+        sim.CpuBurst();
+        sim.Spikes = 0;                         // spike rule adapted to the slower frame rate
+        sim.Short = Stats(60, 40);
+        sim.Recent = Stats(70, 35);             // the rolling 20-s window already absorbed the disturbance
+        sim.Tick(2);
+        Assert.Single(sim.Act.Applied);
+    }
+
+    [Fact]
+    public void Verification_trusts_p99_and_fps_over_a_frame_rate_dependent_spike_count()
+    {
+        var sim = new Sim().Warm();
+        sim.CpuBurst();
+        sim.Tick(2);
+        sim.Short = Stats(140, 12, spikes: 2);
+        sim.Post = Stats(140, 12, spikesPerMin: 90);   // P99 22 → 12 ms, FPS 120 → 140, but more counted spikes
+        sim.Tick(14);
+        Assert.Empty(sim.Act.Reverted);
+        Assert.Equal(1, sim.Rt.Status.Kept);
+    }
+
+    [Fact]
+    public void A_heavy_but_steady_process_is_not_blamed_for_new_stutter()
+    {
+        var sim = new Sim().Warm();
+        long hourAgo = sim.Time.AddHours(-1).ToUniversalTime().ToFileTimeUtc();
+        sim.Probe.Starts[4000] = hourAgo;
+        sim.Probe.Preload(4000, (long)(3 * 3600 * 1e7));      // has used ~3 cores for an hour
+        sim.Probe.Rates[4000] = ("encoder", 3, 0, 0);
+        sim.CpuBurst(3000, 0.05);                              // nothing new happens
+        sim.Background += 19;
+        sim.Tick(4);
+        Assert.Empty(sim.Act.Applied);
+    }
+
+    [Theory]
+    [InlineData(2, "spielintern")]
+    [InlineData(80, "Streaming im Spiel")]
+    public void Stutter_without_any_outside_signal_is_classified_as_game_internal(double gameRead, string expected)
+    {
+        var sim = new Sim().Warm();
+        sim.Total = 30;
+        sim.GameRead = gameRead;
+        sim.Spikes = 1;
+        sim.Short = Stats(120, 22);
+        sim.Tick(4);
+        Assert.Empty(sim.Act.Applied);
+        Assert.Equal(1, sim.Rt.Status.InternalEvents);
+        Assert.Contains(sim.Notes, n => n.Contains(expected));
+    }
+
+    [Fact]
+    public void Gpu_contention_by_one_program_lowers_its_gpu_priority()
+    {
+        var sim = new Sim().Warm();
+        sim.GpuUtil = 98;
+        sim.GpuContenders = new[] { Ci(5000, "recorder", gpu: 30), Ci(6000, "browser", gpu: 5) };
+        sim.Spikes = 1;
+        sim.Short = Stats(120, 22);
+        sim.Tick(2);
+        Assert.Equal(new[] { (RealtimeCause.Gpu, 5000) }, sim.Act.Applied);
+    }
+
+    [Theory]
+    [InlineData(70.0, 30.0, 5.0)]    // GPU not saturated
+    [InlineData(98.0, 20.0, 18.0)]   // two similar GPU users
+    public void Gpu_measure_needs_a_busy_gpu_and_one_clear_contender(double util, double a, double b)
+    {
+        var sim = new Sim().Warm();
+        sim.GpuUtil = util;
+        sim.GpuContenders = new[] { Ci(5000, "recorder", gpu: a), Ci(6000, "browser", gpu: b) };
+        sim.Spikes = 1;
+        sim.Short = Stats(120, 22);
+        sim.Tick(3);
+        Assert.Empty(sim.Act.Applied);
+    }
+
+    [Fact]
+    public void A_program_confirmed_effective_is_throttled_preventively_when_it_returns()
+    {
+        var sim = new Sim().Warm();
+        sim.CpuBurst();
+        sim.Tick(2);
+        sim.Calm();
+        sim.Tick(14);
+        Assert.Equal(1, sim.Rt.Status.Kept);
+
+        sim.Probe.Rates[3000] = ("updater", 0.05, 0, 0);
+        sim.Background = 10;
+        sim.Tick(20);
+        sim.Probe.Rates[3100] = ("updater", 1.5, 0, 0);       // new instance of the same program starts working
+        sim.CpuContenders = new[] { Ci(3100, "updater", cpuPercent: 150) };
+        sim.Tick(1);
+        Assert.Equal((RealtimeCause.Cpu, 3100), sim.Act.Applied[^1]);
+        Assert.Equal(1, sim.Rt.Status.Preventive);
+        sim.Tick(14);
+        Assert.Equal(2, sim.Rt.Status.Kept);                   // no deterioration → kept
+        Assert.Contains(sim.Notes, n => n.Contains("vorbeugend"));
+    }
+
+    [Fact]
+    public void A_program_measured_ineffective_is_not_tried_again_in_the_session()
+    {
+        var sim = new Sim().Warm();
+        sim.CpuBurst();
+        sim.Tick(2);
+        sim.Post = Stats(120, 22, spikesPerMin: 40);
+        sim.Tick(14);
+        Assert.Single(sim.Act.Reverted);
+
+        sim.Probe.Rates[3000] = ("updater", 0.05, 0, 0);
+        sim.Calm();
+        sim.Background = 10;
+        sim.Total = 55;
+        sim.Tick(20);
+        sim.Probe.Rates[3100] = ("updater", 0, 0, 0);
+        sim.Tick(1);
+        sim.CpuBurst(3100);
+        sim.Tick(4);
+        Assert.Single(sim.Act.Applied);
+    }
+
+    [Fact]
+    public void Dpc_and_vram_stutter_get_a_diagnosis_but_no_change()
+    {
+        var sim = new Sim().Warm();
+        sim.Dpc = 18;
+        sim.DpcDriver = "ndis.sys";
+        sim.CpuBurst();
+        sim.Tick(3);
+        Assert.Empty(sim.Act.Applied);
+        Assert.Contains(sim.Notes, n => n.Contains("ndis.sys (Netzwerk)"));
+
+        var sim2 = new Sim().Warm();
+        sim2.Vram = 97;
+        sim2.CpuBurst();
+        sim2.Tick(3);
+        Assert.Empty(sim2.Act.Applied);
+        Assert.Contains(sim2.Notes, n => n.Contains("browser 2,0 GB"));
+    }
+
+    [Fact]
+    public void Residual_spikes_after_an_effective_measure_do_not_revert_it()
+    {
+        var sim = new Sim().Warm();
+        sim.CpuBurst();
+        sim.Tick(2);
+        sim.Calm();
+        sim.Tick(14);
+        Assert.Equal(1, sim.Rt.Status.Kept);
+        sim.Background = 10;
+        sim.Tick(12);
+        sim.CpuBurst(3000, 4);
+        sim.Short = Stats(130, 13);           // throttled process still busy, much milder stutter than the original 22 ms
+        sim.Tick(4);
+        Assert.Empty(sim.Act.Reverted);
+    }
+
+    [Fact]
+    public async Task Ticks_and_spike_events_from_different_threads_do_not_corrupt_the_state()
+    {
+        var sim = new Sim().Warm();
+        sim.CpuBurst();
+        var t0 = sim.Time;
+        var spikes = Task.Run(() => { for (int i = 0; i < 2000; i++) sim.Rt.OnSpike(t0.AddMilliseconds(i)); });
+        for (int i = 0; i < 30; i++) sim.Tick();
+        await spikes;
+        Assert.True(sim.Act.Applied.Count <= 2);
+        Assert.NotNull(sim.Rt.Status);
     }
 }

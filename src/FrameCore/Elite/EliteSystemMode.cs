@@ -232,6 +232,45 @@ public sealed class EliteSystemMode : IEliteActions
     // GPU scheduling priority
     // =====================================================================================================
 
+    /// <summary>D3DKMT_SCHEDULINGPRIORITYCLASS_BELOW_NORMAL.</summary>
+    public const int GpuPriorityBelowNormal = 1;
+
+    /// <summary>
+    /// Realtime stabilizer: GPU scheduling priority class of one measured GPU contender Normal → Below normal (D3DKMT, same
+    /// journal kind and restore handler as the game's priority, so session end / crash recovery restore it). Only from
+    /// exactly Normal – a program that chose its own class is left alone. The caller checks eligibility. Independent of
+    /// <see cref="Active"/> (part of the stabilizer, which runs in every boost). Never throws.
+    /// </summary>
+    public static string? LowerContenderGpuPriority(int pid, string name, IChangeJournal journal)
+    {
+        if (journal is null || !EliteNative.HasD3dkmtPriority()) return null;
+        try
+        {
+            long start = ProcessIdentity.GetStartTime(pid);
+            if (start == 0) return null;
+            using SafeKernelHandle h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_INFORMATION, false, pid);
+            if (h.IsInvalid) return null;
+            if (!EliteNative.TryGetGpuPriority(h, out int original) || original != GpuPriorityNormal) return null;
+            JournalEntry entry = journal.Record(ChangeKinds.EliteGpuPriority, $"GPU-Scheduling-Priorität von {name} ({pid}) → Niedriger als normal",
+                new Dictionary<string, string> { ["pid"] = Inv(pid), ["startTime"] = Inv(start), ["originalClass"] = Inv(original) });
+            int status = EliteNative.SetGpuPriority(h, GpuPriorityBelowNormal);
+            if (status != 0 || !EliteNative.TryGetGpuPriority(h, out int now) || now != GpuPriorityBelowNormal)
+            {
+                journal.Remove(entry.Id);
+                Log.Info(Src, $"GPU-Priorität von {name} nicht setzbar (NTSTATUS 0x{status:X8}).");
+                return null;
+            }
+            Log.Info(Src, $"GPU-Scheduling-Priorität von {name} ({pid}): Normal → Niedriger als normal.");
+            return entry.Id;
+        }
+        catch (JournalWriteException ex) { Log.Error(Src, "Journal nicht schreibbar – keine Änderung", ex); return null; }
+        catch (Exception ex) { Log.Warn(Src, "GPU-Priorität eines Hintergrundprozesses fehlgeschlagen", ex); return null; }
+    }
+
+    /// <summary>Restores exactly these GPU-priority entries (realtime revert).</summary>
+    public static RestoreReport RevertGpuPriorityEntries(IChangeJournal journal, IReadOnlyCollection<string> entryIds) =>
+        RestoreCoordinator.RestoreEntries(journal, new IRestoreHandler[] { new GpuPriorityRestoreHandler() }, entryIds);
+
     public bool NeedsGpuPriority(GameProcessInfo game)
     {
         if (!EliteNative.HasD3dkmtPriority()) return false;

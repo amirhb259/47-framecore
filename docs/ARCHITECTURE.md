@@ -83,11 +83,14 @@ switches, involuntary preemptions, ready latency p50/p99, DPC/ISR share, top con
 (baseline 15 s → apply → settle 3 s → trial 15 s → revert → control 10 s). Kept only on a measured gain (mean FPS ≥ +2 %
 without 1 % low regression, or 1 % low ≥ +4 % without FPS regression; scheduler metrics ≥ 10 % when no frame data);
 windows with < 200 frames, a > 250 ms stall or the game not in the foreground are inconclusive. Kept changes are
-re-validated every 10 min. `RealtimeStabilizer` (ELITE REALTIME STABILIZER, driven by the monitoring loop at 1 Hz):
-spike cluster or early P99 rise + exactly one fixable pressure signal (background CPU jump ≥ 1 core, disk latency/busy,
-hard faults) confirmed on two ticks, culprit from two process snapshots (≥ 1.5× the next), journaled contender action,
-10-s verification (kept only while the culprit stays active and spikes/P99 fell without FPS loss), cooldowns and
-back-off; each change bumps the engine's change epoch so a running A/B/A window is discarded. `KernelLoggerOwnership` only stops a stale global kernel logger that provably belongs to a
+re-validated every 10 min. `RealtimeStabilizer` (ELITE REALTIME STABILIZER): fed by the monitoring loop (1 Hz) and by
+`FrameMonitor.SpikeObserved` (per-frame spike rule on the DXGI ETW thread → bounded channel → `OnSpike`), one lock.
+Spike cluster or P99 rise against a frozen calm reference; culprit from two process snapshots (≥ 1.5× the next; CPU only
+when new load and the system busy via GetSystemTimes; disk, memory, GPU via contender monitor); no culprit and no outside
+signal → classified game-internal; DPC/VRAM → diagnosis only (top driver, `VramConsumers`). Journaled contender action
+(GPU: `EliteSystemMode.LowerContenderGpuPriority`, D3DKMT, same restore handler), 10-s P99-first verification while the
+culprit stays active, session learning by program name, cooldowns and back-off; each change bumps the engine's change
+epoch so a running A/B/A window is discarded. `KernelLoggerOwnership` only stops a stale global kernel logger that provably belongs to a
 dead booster process of the current boot.
 
 **Optimization** – `PowerManager`, `CpuOptimizer` (priority class, High-QoS, CPU set topology), `BackgroundManager`

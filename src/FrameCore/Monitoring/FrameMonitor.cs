@@ -345,7 +345,33 @@ public sealed class FrameMonitor : IDisposable
         }
     }
 
+    /// <summary>
+    /// Raised (on the ETW processing thread, outside the buffer lock) for every frame of the measured swap chain that is a
+    /// spike against the running typical frame time: &gt; 2× and ≥ 4 ms above it (same idea as
+    /// <see cref="FrameStatistics.CountSpikes"/>, but per frame and O(1)). Handlers must only queue work – never block.
+    /// </summary>
+    public event Action<DateTime>? SpikeObserved;
+
+    private double _typicalMs = double.NaN;   // EMA of frame times (spikes clipped), under _frames
+
     private void OnPresent(ulong swapChain, double tsMs, uint flags = 0, int syncInterval = -1)
+    {
+        bool spike = false;
+        try
+        {
+            OnPresentCore(swapChain, tsMs, flags, syncInterval, ref spike);
+        }
+        finally
+        {
+            if (spike)
+            {
+                try { SpikeObserved?.Invoke(DateTime.Now); }
+                catch { /* a subscriber must never break event processing */ }
+            }
+        }
+    }
+
+    private void OnPresentCore(ulong swapChain, double tsMs, uint flags, int syncInterval, ref bool spike)
     {
         lock (_frames)
         {
@@ -378,6 +404,10 @@ public sealed class FrameMonitor : IDisposable
             _head = (_head + 1) % Capacity;
             if (_count < Capacity) _count++;
             _lastFrameReceivedTicks = Stopwatch.GetTimestamp();
+
+            if (double.IsNaN(_typicalMs)) _typicalMs = frameMs;
+            spike = frameMs > 2 * _typicalMs && frameMs - _typicalMs >= 4;
+            _typicalMs += (Math.Min(frameMs, 3 * _typicalMs) - _typicalMs) * 0.05;
         }
     }
 

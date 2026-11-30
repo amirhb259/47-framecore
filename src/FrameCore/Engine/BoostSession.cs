@@ -409,6 +409,13 @@ public sealed class BoostSession : IDisposable
     private sealed class RealtimeProbe : IRealtimeProbe
     {
         public IReadOnlyList<ProcessCounters> Snapshot(int excludePid) => ProcessResourceSampler.SnapshotCounters(excludePid);
+
+        public (long Idle, long Total)? SystemTimes() =>
+            GetSystemTimes(out long idle, out long kernel, out long user) ? (idle, kernel + user) : null;   // kernel time includes idle
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
     }
 
     /// <summary>
@@ -446,6 +453,14 @@ public sealed class BoostSession : IDisposable
         {
             if (cause == RealtimeCause.Memory && !_cfg.LowerBackgroundMemoryPriority) return null;
             string id = "realtime-" + cause.ToString().ToLowerInvariant() + "-" + Guid.NewGuid().ToString("N");
+            if (cause == RealtimeCause.Gpu)
+            {
+                if (!_bg.IsEligibleContender(pid, game, out string name)) return null;
+                string? entry = FrameCore.Elite.EliteSystemMode.LowerContenderGpuPriority(pid, name, _journal);
+                if (entry is null) return null;
+                lock (_gpuEntries) _gpuEntries[id] = entry;
+                return id;
+            }
             int[] pids = { pid };
             int n = cause switch
             {
@@ -456,7 +471,15 @@ public sealed class BoostSession : IDisposable
             return n > 0 ? id : null;
         }
 
-        public void Revert(string actionId) => _bg.RevertContenderActions(actionId);
+        public void Revert(string actionId)
+        {
+            string? gpuEntry;
+            lock (_gpuEntries) { if (_gpuEntries.Remove(actionId, out gpuEntry)) { } }
+            if (gpuEntry is not null) FrameCore.Elite.EliteSystemMode.RevertGpuPriorityEntries(_journal, new[] { gpuEntry });
+            else _bg.RevertContenderActions(actionId);
+        }
+
+        private readonly Dictionary<string, string> _gpuEntries = new(StringComparer.Ordinal);
 
         public void OnSystemStateChanged() => _core.NotifyExternalChange();
     }
@@ -483,7 +506,15 @@ public sealed class BoostSession : IDisposable
             c.Realtime.Tick(new RealtimeSignals(now, alive, foreground, game, tick, shortStats, recent,
                 w => frames ? fm.GetStats(w) : null,
                 cpu?.TotalPercent, cpu?.BackgroundPercent, pressure.DiskSecPerTransferMs, pressure.DiskBusyPercent,
-                pressure.HardFaultPagesPerSec, pressure.DpcIsrPercentMaxCpu, vram));
+                pressure.HardFaultPagesPerSec, pressure.DpcIsrPercentMaxCpu, vram)
+            {
+                GameReadMbPerSec = pressure.GameReadMbPerSec,
+                GpuUtilizationPercent = gpu is { Available: true } ? gpu.UtilizationPercent : null,
+                // contender monitor snapshots (already measured every 5–30 s; GPU values only while its GPU sampling is on)
+                CpuContenders = _bg.GetContenders(ResourceKind.Cpu, 8),
+                GpuContenders = _bg.GetContenders(ResourceKind.Gpu, 8),
+                TopDpcDriver = c.Core.LastScheduler?.TopDrivers is { Count: > 0 } drivers ? drivers[0].Module : null
+            });
         }
         catch (Exception ex)
         {
@@ -494,6 +525,21 @@ public sealed class BoostSession : IDisposable
     private async Task MonitorLoopAsync(GameProcessInfo game, LoopComponents c, CancellationToken token)
     {
         int intervalMs = Math.Clamp(_cfg.MonitorIntervalMs, 250, 5000);
+        // ELITE REALTIME STABILIZER, event path: frame-time spikes straight from the DXGI ETW stream (no polling). The ETW
+        // thread only queues a timestamp; a dedicated reader hands it to the stabilizer.
+        var spikes = Channel.CreateBounded<DateTime>(new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+        Action<DateTime> onSpike = t => spikes.Writer.TryWrite(t);
+        using var spikeCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+        if (_cfg.EnableSmartStabilizer && _cfg.DeprioritizeBackgroundProcesses)
+        {
+            c.Frames.SpikeObserved += onSpike;
+            _ = Task.Run(async () =>
+            {
+                try { await foreach (var t in spikes.Reader.ReadAllAsync(spikeCts.Token).ConfigureAwait(false)) c.Realtime.OnSpike(t); }
+                catch (OperationCanceledException) { /* session end */ }
+                catch (Exception ex) { Log.Warn(Src, "Ruckler-Ereignisse: Verarbeitung beendet", ex); }
+            }, CancellationToken.None);
+        }
         bool exitReported = false;
         long lastAdapterProbe = Environment.TickCount64;
         int errorCount = 0;
@@ -576,6 +622,12 @@ public sealed class BoostSession : IDisposable
         catch (Exception ex)
         {
             Log.Error(Src, "Messschleife unerwartet beendet", ex);
+        }
+        finally
+        {
+            c.Frames.SpikeObserved -= onSpike;
+            spikes.Writer.TryComplete();
+            spikeCts.Cancel();
         }
     }
 
@@ -891,7 +943,8 @@ public sealed class BoostSession : IDisposable
         _core.StatusChanged += status => Raise(() => AdaptiveStatusUpdated?.Invoke(status));
         var core = _core;
         _realtime = new RealtimeStabilizer(new RealtimeProbe(), new RealtimeActuator(_cfg, _bg, _journal, core),
-            text => Emit(null, text), Environment.ProcessorCount, TimeSpan.FromMilliseconds(Math.Clamp(_cfg.MonitorIntervalMs, 250, 5000)));
+            text => Emit(null, text), Environment.ProcessorCount, TimeSpan.FromMilliseconds(Math.Clamp(_cfg.MonitorIntervalMs, 250, 5000)),
+            gamePid => VramConsumers.Top(gamePid).Select(v => (v.Name, v.DedicatedMb)).ToList());
     }
 
     private void RecreateComponents()
