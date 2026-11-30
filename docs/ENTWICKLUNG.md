@@ -84,11 +84,15 @@ Demo-Modus, Design-Vorschau, Selbsttests und alle Beispieldaten werden nur in De
 ## Release veröffentlichen (Maintainer)
 
 1. Version in `Directory.Build.props` erhöhen und einen Abschnitt `## [x.y.z] – Datum` in `CHANGELOG.md` anlegen.
+   Den Download-Link im README auf dieselbe Version setzen (`…/releases/download/vX.Y.Z/47FrameCore-Setup-x64.exe`,
+   Pre-Release-Hinweis anpassen); ein Test prüft, dass Link und Version übereinstimmen.
 2. Committen und Tag pushen: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 3. GitHub Actions prüft, dass Tag und `Directory.Build.props` übereinstimmen, testet, baut die eigenständige Version,
    signiert optional per Authenticode, erstellt den Installer, führt einen Installations-/Deinstallationstest aus,
    erzeugt und signiert das Update-Manifest, prüft die Signatur gegen die Schlüssel in der App und veröffentlicht das
-   Release mit genau drei Dateien: Installer, `update-manifest.json`, `update-manifest.json.sig`.
+   Release mit genau vier Dateien: `47FrameCore-Setup-x64.exe`, der byte-identische Übergangsname
+   `47ZenkaiBooster-Setup-x64.exe` (nur für den Updater von Versionen bis 2.5.0), `update-manifest.json` und
+   `update-manifest.json.sig`.
    Schlägt ein Schritt fehl, wird nichts veröffentlicht.
 
 Benötigte Repository-Secrets: `UPDATE_SIGNING_KEY` (Pflicht, siehe [SECURITY.md](../SECURITY.md)); optional

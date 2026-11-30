@@ -7,7 +7,7 @@ Für Webseiten, Launcher und andere externe Integrationen. Alles hier ist öffen
 
 | Zweck | URL |
 |---|---|
-| Installer, immer neueste Version | `https://github.com/amirhb259/47-framecore/releases/latest/download/47ZenkaiBooster-Setup-x64.exe` (Übergangsname, siehe unten) |
+| Installer, neueste **stabile** Version | `https://github.com/amirhb259/47-framecore/releases/latest/download/47FrameCore-Setup-x64.exe` – funktioniert, sobald die erste stabile Version ab 2.5.1 veröffentlicht ist (siehe unten) |
 | Update-Manifest der neuesten Version | `https://github.com/amirhb259/47-framecore/releases/latest/download/update-manifest.json` |
 | Signatur dazu | `https://github.com/amirhb259/47-framecore/releases/latest/download/update-manifest.json.sig` |
 | Bestimmte Version | `https://github.com/amirhb259/47-framecore/releases/download/v<VERSION>/<DATEINAME>` |
@@ -24,7 +24,12 @@ Für Webseiten, Launcher und andere externe Integrationen. Alles hier ist öffen
   weiterleitet). Diese Versionen akzeptieren im signierten Manifest nur den alten Repository-Pfad und den alten
   Asset-Namen. Deshalb nennt das Manifest während der Übergangszeit `47ZenkaiBooster-Setup-x64.exe` unter
   `https://github.com/amirhb259/47-zenkai-booster/releases/download/v<VERSION>/…`; ab 2.5.1 werden beide Formen
-  akzeptiert. Der Link „immer neueste Version“ nutzt den Übergangsnamen, weil ihn jedes Release trägt.
+  akzeptiert. Öffentlich verlinkt wird nur `47FrameCore-Setup-x64.exe`; der Übergangsname ist ausschließlich für den
+  Updater älterer Installationen da.
+- **Derzeit (Stand 2.7.0):** Die neueste *stabile* Version ist noch 2.4.0 aus der Zeit vor der Umbenennung; sie hat nur
+  `47ZenkaiBooster-Setup-x64.exe`. Bis eine FRAMECORE-Version als stabil freigegeben ist, liefert der
+  `latest`-Link für `47FrameCore-Setup-x64.exe` deshalb 404. Das README verlinkt so lange direkt die aktuelle
+  Vorabversion: `https://github.com/amirhb259/47-framecore/releases/download/v<VERSION>/47FrameCore-Setup-x64.exe`.
 - Tags haben immer die Form `v<SemVer>` (z. B. `v2.0.1`) und entsprechen exakt der Programmversion. Veröffentlichte
   Releases werden nie überschrieben; eine fehlerhafte Version wird durch eine höhere ersetzt.
 - Die GitHub-API erlaubt ohne Anmeldung 60 Anfragen pro Stunde und IP. Für reine Downloads die

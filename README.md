@@ -5,8 +5,9 @@
 <h1 align="center">47 FRAMECORE – Free FPS Booster for Zenkai RP</h1>
 
 <p align="center">
-  <a href="https://github.com/amirhb259/47-framecore/releases/latest/download/47ZenkaiBooster-Setup-x64.exe"><img alt="47 FRAMECORE für Windows herunterladen" src="https://img.shields.io/badge/Download-Windows%20x64-FF2038?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/amirhb259/47-framecore/releases/download/v2.7.0/47FrameCore-Setup-x64.exe"><img alt="47FrameCore-Setup-x64.exe 2.7.0 (Pre-Release) für Windows herunterladen" src="https://img.shields.io/badge/Download-2.7.0%20Pre--Release%20%C2%B7%20Windows%20x64-FF2038?style=for-the-badge&logo=windows&logoColor=white"></a>
 </p>
+<p align="center"><sub><b>Pre-Release:</b> Der Gameplay-Test auf Zenkai RP steht noch aus. Datei: <code>47FrameCore-Setup-x64.exe</code> · <a href="https://github.com/amirhb259/47-framecore/releases">alle Versionen</a></sub></p>
 
 <p align="center">
   <a href="https://github.com/amirhb259/47-framecore/releases"><img alt="Version" src="https://img.shields.io/github/v/release/amirhb259/47-framecore?include_prereleases&label=Version&color=FF2038&labelColor=111114"></a>
@@ -78,9 +79,9 @@ seriös versprechen, auch dieses Tool nicht.
 
 ## Installation
 
-1. [Installer herunterladen](https://github.com/amirhb259/47-framecore/releases/latest/download/47ZenkaiBooster-Setup-x64.exe)
-   und ausführen (*für alle Benutzer* oder *nur für mich*). Alle Versionen findest du unter
-   [Releases](https://github.com/amirhb259/47-framecore/releases).
+1. [`47FrameCore-Setup-x64.exe` herunterladen](https://github.com/amirhb259/47-framecore/releases/download/v2.7.0/47FrameCore-Setup-x64.exe)
+   (Version 2.7.0, **Pre-Release**) und ausführen (*für alle Benutzer* oder *nur für mich*). Alle Versionen findest
+   du unter [Releases](https://github.com/amirhb259/47-framecore/releases); Pre-Releases sind dort so gekennzeichnet.
 2. Beim ersten Start die kurze Einführung durchgehen (siehe unten).
 3. nanos world starten, dann 47 FRAMECORE öffnen.
 4. **START** drücken und die Windows-Abfrage nach Administratorrechten bestätigen.
