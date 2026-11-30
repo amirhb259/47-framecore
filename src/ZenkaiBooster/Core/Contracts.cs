@@ -92,6 +92,16 @@ public static class ChangeKinds
     public const string EliteCpuSets = "EliteCpuSets";
     /// <summary>ELITE: AC value of EPP / boost mode / core parking in the active power scheme.</summary>
     public const string ElitePowerSetting = "ElitePowerSetting";
+    /// Data: "gpuIndex" (int), "uniqueId" (int), "deviceId" (hex), "gpuName", "wasEnabled" ("true"/"false"),
+    /// "originalFps" (int, empty = unknown), "appliedFps" (int) – ADLX global Frame Rate Target Control (AMD)
+    public const string AdlxFrtc = "AdlxFrtc";
+    /// Data: "profileName" (DRS profile the setting was written to), "scope" ("app"/"global"), "appName" (exe file name),
+    /// "existed" ("true" = user value in that profile before, "false" = absent/inherited/predefined → delete on restore),
+    /// "originalValue" (uint, FRL_FPS value before), "appliedValue" (uint) – NVAPI DRS "Frame Rate Limiter" (FRL_FPS_ID)
+    public const string NvDrsFrameLimit = "NvDrsFrameLimit";
+    /// Data: "deviceId" (hex), "gpuName", "luid" (hint only, changes across reboots), "wasEnabled" ("true"/"false"),
+    /// "originalValue" (int), "appliedFps" (int) – IGCL global CTL_3D_FEATURE_FRAME_LIMIT (Intel)
+    public const string IgclFrameLimit = "IgclFrameLimit";
 }
 
 public sealed class JournalEntry
