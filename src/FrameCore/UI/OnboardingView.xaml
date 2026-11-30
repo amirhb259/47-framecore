@@ -1,0 +1,910 @@
+<UserControl x:Class="FrameCore.UI.OnboardingView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:FrameCore.UI"
+             xmlns:vm="clr-namespace:FrameCore.ViewModels"
+             x:Name="Self"
+             Focusable="False"
+             KeyboardNavigation.TabNavigation="Cycle"
+             AutomationProperties.Name="Einrichtung von 47 FRAMECORE">
+
+    <!--
+      First-launch onboarding (3 pages). Covers the whole window while open; the dashboard below is not rendered.
+      Motion: page transitions, card reveals and the countdown ring are one-shot or time-bounded animations of opacity and
+      transforms; the only polling is a 4 Hz timer while a reading time runs. Everything honours
+      "Animationen in Windows anzeigen" (see code-behind). All colors are theme resources.
+    -->
+    <UserControl.Resources>
+        <ui:IconKeyConverter x:Key="IconKey" />
+        <QuinticEase x:Key="EaseOutQuint" EasingMode="EaseOut" />
+
+        <!-- ============================================================ type -->
+        <Style x:Key="Onb.Eyebrow" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource F.UI}" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{DynamicResource B.RedHot}" />
+            <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+        </Style>
+        <Style x:Key="Onb.H1" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource F.Display}" />
+            <Setter Property="FontSize" Value="30" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+            <Setter Property="LineHeight" Value="37" />
+        </Style>
+        <Style x:Key="Onb.Lead" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource F.UI}" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Foreground" Value="{DynamicResource B.TextDim}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+            <Setter Property="LineHeight" Value="22" />
+            <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+        </Style>
+        <Style x:Key="Onb.Text" TargetType="TextBlock" BasedOn="{StaticResource Onb.Lead}">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="LineHeight" Value="20" />
+        </Style>
+        <Style x:Key="Onb.CardTitle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource F.Display}" />
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style x:Key="Onb.SectionLabel" TargetType="TextBlock" BasedOn="{StaticResource T.Label}">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{DynamicResource B.TextDim}" />
+        </Style>
+
+        <!-- ============================================================ containers -->
+        <!-- Card: near-opaque glass, hairline stroke; hover lifts the stroke, an open card keeps an accent stroke. -->
+        <Style x:Key="Onb.Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource B.SurfaceGlass}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource B.TileStroke}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="16" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource L.33FFFFFF}" />
+                </Trigger>
+                <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource L.55FF2038}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Onb.Panel" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource B.SurfaceGlass}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource B.TileStroke}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="16" />
+            <Setter Property="Padding" Value="24,22" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+        <!-- 40 px icon tile -->
+        <Style x:Key="Onb.IconTile" TargetType="Border">
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="40" />
+            <Setter Property="CornerRadius" Value="11" />
+            <Setter Property="Background" Value="{DynamicResource L.16FF2038}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource L.26FF2038}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+        </Style>
+        <Style x:Key="Onb.Pill" TargetType="Border">
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="9,3" />
+            <Setter Property="Background" Value="{DynamicResource L.12FFFFFF}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource L.1CFFFFFF}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- ============================================================ card header (toggle) -->
+        <Style x:Key="Onb.CardHeader" TargetType="ToggleButton">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="16" Padding="18,16">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter VerticalAlignment="Center" />
+                                <Border Grid.Column="1" Width="28" Height="28" CornerRadius="14" Margin="12,0,0,0" x:Name="ChevronBg"
+                                        Background="{DynamicResource L.0AFFFFFF}" VerticalAlignment="Center">
+                                    <Path x:Name="Chevron" Data="M 0,0 L 5,5 L 10,0" Stroke="{DynamicResource B.TextDim}" StrokeThickness="1.6"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,1,0,0" RenderTransformOrigin="0.5,0.5">
+                                        <Path.RenderTransform>
+                                            <RotateTransform x:Name="ChevronRotate" Angle="0" />
+                                        </Path.RenderTransform>
+                                    </Path>
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource L.08FFFFFF}" />
+                                <Setter TargetName="Chevron" Property="Stroke" Value="{DynamicResource B.Text}" />
+                                <Setter TargetName="ChevronBg" Property="Background" Value="{DynamicResource L.14FFFFFF}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Chevron" Property="Stroke" Value="{DynamicResource B.RedHot}" />
+                                <Setter TargetName="ChevronBg" Property="Background" Value="{DynamicResource L.16FF2038}" />
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ChevronRotate" Storyboard.TargetProperty="Angle" To="180"
+                                                             Duration="0:0:0.28" EasingFunction="{StaticResource EaseOutQuint}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ChevronRotate" Storyboard.TargetProperty="Angle" To="0"
+                                                             Duration="0:0:0.24" EasingFunction="{StaticResource EaseOutQuint}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource L.0FFFFFFF}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============================================================ buttons -->
+        <!-- „Weiter“: neutral and calm while the reading time runs (ring counts down), accent once unlocked. -->
+        <Style x:Key="Onb.Next" TargetType="Button">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Foreground" Value="{DynamicResource B.OnAccent}" />
+            <Setter Property="FontFamily" Value="{StaticResource F.Display}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Height" Value="46" />
+            <Setter Property="MinWidth" Value="196" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+            <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+            <Setter Property="RenderTransform">
+                <Setter.Value>
+                    <ScaleTransform ScaleX="1" ScaleY="1" />
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Track" CornerRadius="12" Background="{DynamicResource L.0DFFFFFF}" BorderBrush="{DynamicResource L.24FFFFFF}"
+                                    BorderThickness="1" />
+                            <Border x:Name="Face" CornerRadius="12" Background="{DynamicResource B.Accent}" Opacity="1">
+                                <Grid>
+                                    <Border CornerRadius="12" Background="{DynamicResource B.TileSheen}" />
+                                    <Border x:Name="Hover" CornerRadius="12" Background="{DynamicResource L.FFFFFFFF}" Opacity="0" />
+                                </Grid>
+                            </Border>
+                            <ContentPresenter Margin="22,0" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource B.TextDim}" />
+                                <Setter Property="Cursor" Value="Arrow" />
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Face" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Face" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.36"
+                                                             EasingFunction="{StaticResource EaseOutQuint}" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsMouseOver" Value="True" />
+                                    <Condition Property="IsEnabled" Value="True" />
+                                </MultiTrigger.Conditions>
+                                <MultiTrigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.1" Duration="0:0:0.16" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </MultiTrigger.EnterActions>
+                                <MultiTrigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.22" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </MultiTrigger.ExitActions>
+                            </MultiTrigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="0.975" ScaleY="0.975" />
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Onb.Back" TargetType="Button" BasedOn="{StaticResource Btn.Ghost}">
+            <Setter Property="Height" Value="46" />
+            <Setter Property="Padding" Value="18,0" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+        <Style x:Key="Onb.Launch" TargetType="Button" BasedOn="{StaticResource Btn.Primary}">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Padding" Value="34,0" />
+            <Setter Property="Height" Value="56" />
+            <Setter Property="MinWidth" Value="300" />
+        </Style>
+
+        <!-- ============================================================ item templates -->
+        <!-- page 1: one requirement tier -->
+        <DataTemplate x:Key="RequirementCard" DataType="{x:Type vm:RequirementTier}">
+            <Border Style="{StaticResource Onb.Card}" VerticalAlignment="Top" Margin="0,0,0,14">
+                <StackPanel>
+                    <ToggleButton Style="{StaticResource Onb.CardHeader}" IsChecked="{Binding IsExpanded, Mode=TwoWay}"
+                                  AutomationProperties.Name="{Binding AutomationName}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource Onb.IconTile}" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource Ico}" Width="19" Height="19" Tag="{Binding IconKey, Converter={StaticResource IconKey}}"
+                                                Foreground="{DynamicResource B.RedHot}" HorizontalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="14,0,8,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Title}" Style="{StaticResource Onb.CardTitle}" />
+                                <TextBlock Text="{Binding Subtitle}" Style="{StaticResource T.Caption}" FontSize="11.5" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <Border Grid.Column="2" CornerRadius="10" Padding="10,4" VerticalAlignment="Center" BorderThickness="1">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{DynamicResource L.12FFFFFF}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource L.1CFFFFFF}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource L.1FFF2038}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource L.55FF2038}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock Text="{Binding Fps}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="12.5"
+                                           Foreground="{DynamicResource B.Text}" />
+                            </Border>
+                        </Grid>
+                    </ToggleButton>
+                    <ui:RevealPanel IsExpanded="{Binding IsExpanded}">
+                        <StackPanel Margin="18,0,18,18">
+                            <Border Style="{StaticResource Divider}" Margin="0,0,0,6" />
+                            <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:SpecRow}">
+                                        <Grid Margin="0,10,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <ContentControl Style="{StaticResource Ico}" Width="16" Height="16" VerticalAlignment="Top" Margin="2,2,12,0"
+                                                            Tag="{Binding IconKey, Converter={StaticResource IconKey}}" Foreground="{DynamicResource B.TextMute}" />
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{Binding Label}" Style="{StaticResource T.Caption}" />
+                                                <TextBlock Text="{Binding DisplayValue}" Style="{StaticResource T.Body}" FontWeight="SemiBold" Margin="0,2,0,0"
+                                                           LineStackingStrategy="BlockLineHeight" LineHeight="19" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ui:RevealPanel>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+
+        <!-- page 2: one stability check -->
+        <DataTemplate x:Key="DiagnosticCard" DataType="{x:Type vm:DiagnosticGuide}">
+            <Border Style="{StaticResource Onb.Card}" Margin="0,0,0,12">
+                <StackPanel>
+                    <ToggleButton Style="{StaticResource Onb.CardHeader}" IsChecked="{Binding IsExpanded, Mode=TwoWay}"
+                                  AutomationProperties.Name="{Binding AutomationName}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource Onb.IconTile}" VerticalAlignment="Center">
+                                <ContentControl Style="{StaticResource Ico}" Width="19" Height="19" Tag="{Binding IconKey, Converter={StaticResource IconKey}}"
+                                                Foreground="{DynamicResource B.RedHot}" HorizontalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="14,0,8,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Title}" Style="{StaticResource Onb.CardTitle}" FontSize="16" />
+                                <TextBlock Text="{Binding Purpose}" Style="{StaticResource T.Dim}" FontSize="12.5" Margin="0,3,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Border Grid.Column="2" Style="{StaticResource Onb.Pill}"
+                                    Visibility="{Binding HasDuration, Converter={StaticResource BoolToVis}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Clock}" Width="13" Height="13" Margin="0,0,6,0" />
+                                    <TextBlock Text="{Binding Duration}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="12"
+                                               Foreground="{DynamicResource B.Text}" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </ToggleButton>
+                    <ui:RevealPanel IsExpanded="{Binding IsExpanded}">
+                        <StackPanel Margin="18,0,18,20">
+                            <Border Style="{StaticResource Divider}" Margin="0,0,0,16" />
+                            <!-- procedure + what to watch -->
+                            <Grid x:Name="GuideGrid" Visibility="{Binding HasSteps, Converter={StaticResource BoolToVis}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.45*" />
+                                    <ColumnDefinition x:Name="GuideGap" Width="24" />
+                                    <ColumnDefinition x:Name="GuideSide" Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="SO GEHST DU VOR" Style="{StaticResource Onb.SectionLabel}" Margin="0,0,0,4" />
+                                    <ItemsControl ItemsSource="{Binding Steps}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type vm:GuideStep}">
+                                                <Grid Margin="0,9,0,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource L.16FF2038}"
+                                                            BorderBrush="{DynamicResource L.33FF2038}" BorderThickness="1" VerticalAlignment="Top">
+                                                        <TextBlock Text="{Binding Number}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="11"
+                                                                   Foreground="{DynamicResource B.RedHot}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Border>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Text}" Style="{StaticResource T.Body}" Margin="12,2,0,0"
+                                                               LineStackingStrategy="BlockLineHeight" LineHeight="19" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                                <Border x:Name="WatchBox" Grid.Column="2" Style="{StaticResource Tile.Inner}" Padding="16,14" VerticalAlignment="Top">
+                                    <StackPanel>
+                                        <TextBlock Text="WORAUF ACHTEN" Style="{StaticResource Onb.SectionLabel}" />
+                                        <ItemsControl ItemsSource="{Binding Watch}" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,9,0,0">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Pulse}" Width="14" Height="14"
+                                                                        VerticalAlignment="Top" Margin="0,2,10,0" Foreground="{DynamicResource B.RedHot}" />
+                                                        <TextBlock Grid.Column="1" Text="{Binding}" Style="{StaticResource T.Dim}" FontSize="12.5" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                            <!-- explanation card (power supply) -->
+                            <StackPanel Visibility="{Binding HasSteps, Converter={StaticResource BoolToVisInv}}">
+                                <ItemsControl ItemsSource="{Binding Paragraphs}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" Style="{StaticResource Onb.Text}" Foreground="{DynamicResource B.Text}" Margin="0,0,0,10" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Border CornerRadius="12" Background="{DynamicResource B.WarnSoft}" BorderBrush="{DynamicResource L.4DFFB020}" BorderThickness="1"
+                                        Padding="16,13" Margin="0,4,0,0" Visibility="{Binding Warning, Converter={StaticResource NullToCollapsed}}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Alert}" Width="17" Height="17"
+                                                        VerticalAlignment="Top" Margin="0,1,12,0" Foreground="{DynamicResource B.Warn}" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Warning}" Style="{StaticResource T.Body}" LineStackingStrategy="BlockLineHeight" LineHeight="19" />
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+                        </StackPanel>
+                    </ui:RevealPanel>
+                </StackPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <!-- narrow window: "Worauf achten" moves below the steps -->
+                <DataTrigger Binding="{Binding IsCompact, RelativeSource={RelativeSource AncestorType=ui:OnboardingView}}" Value="True">
+                    <Setter TargetName="WatchBox" Property="Grid.Column" Value="0" />
+                    <Setter TargetName="WatchBox" Property="Grid.Row" Value="1" />
+                    <Setter TargetName="WatchBox" Property="Margin" Value="0,16,0,0" />
+                    <Setter TargetName="GuideGap" Property="Width" Value="0" />
+                    <Setter TargetName="GuideSide" Property="Width" Value="0" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- check-mark bullet -->
+        <DataTemplate x:Key="CheckBullet">
+            <Grid Margin="0,0,18,11">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Width="20" Height="20" CornerRadius="10" Background="{DynamicResource B.OkSoft}" VerticalAlignment="Top">
+                    <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Check}" Width="12" Height="12" Foreground="{DynamicResource B.Ok}"
+                                    HorizontalAlignment="Center" />
+                </Border>
+                <TextBlock Grid.Column="1" Text="{Binding}" Style="{StaticResource Onb.Text}" Foreground="{DynamicResource B.Text}" Margin="11,0,0,0" />
+            </Grid>
+        </DataTemplate>
+
+        <!-- responsive columns: 3 (or 2) side by side, one column in narrow windows -->
+        <Style x:Key="Onb.Columns" TargetType="UniformGrid">
+            <Setter Property="Columns" Value="{Binding Tag, RelativeSource={RelativeSource Self}}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsCompact, RelativeSource={RelativeSource AncestorType=ui:OnboardingView}}" Value="True">
+                    <Setter Property="Columns" Value="1" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- page scroller: the slim scrollbar floats over the right margin, so content never shifts sideways when it appears
+             (opening a card) or between pages -->
+        <Style x:Key="Onb.Scroll" TargetType="ScrollViewer">
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollViewer">
+                        <Grid>
+                            <ScrollContentPresenter CanContentScroll="{TemplateBinding CanContentScroll}" />
+                            <ScrollBar x:Name="PART_VerticalScrollBar" HorizontalAlignment="Right" Margin="0,6,6,6" Orientation="Vertical"
+                                       Value="{TemplateBinding VerticalOffset}" Maximum="{TemplateBinding ScrollableHeight}"
+                                       ViewportSize="{TemplateBinding ViewportHeight}"
+                                       Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="52" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- ====================================================== top bar (drag area of the window chrome) -->
+        <Grid x:Name="TopBar" Margin="20,0,10,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Grid Width="30" Height="30">
+                    <Border Width="21" Height="21" CornerRadius="5" BorderThickness="1.6" BorderBrush="{DynamicResource B.AccentDiag}"
+                            Background="{DynamicResource L.26FF2038}" RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <RotateTransform Angle="45" />
+                        </Border.RenderTransform>
+                    </Border>
+                    <TextBlock Text="47" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource B.Text}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Grid>
+                <TextBlock FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="18" VerticalAlignment="Center" Margin="11,0,0,0">
+                    <Run Text="47 " Foreground="{DynamicResource B.TextDim}" /><Run Text="FRAME" Foreground="{DynamicResource B.RedHot}" /><Run Text="CORE" Foreground="{DynamicResource B.Text}" />
+                </TextBlock>
+                <Border x:Name="BrandDivider" Width="1" Height="16" Background="{DynamicResource L.24FFFFFF}" Margin="14,1,0,0" />
+                <TextBlock x:Name="BrandCaption" Text="Einrichtung" Style="{StaticResource T.Caption}" FontSize="12" VerticalAlignment="Center" Margin="14,1,0,0" />
+            </StackPanel>
+
+            <!-- stepper: 1 ─ 2 ─ 3 -->
+            <Grid x:Name="Stepper" Grid.Column="1" VerticalAlignment="Center" Margin="16,0" AutomationProperties.Name="Fortschritt">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="56" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="56" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ui:OnboardingStep x:Name="Step1" Grid.Column="0" Number="1" Title="Systemanforderungen" />
+                <Grid Grid.Column="1" Height="2" Margin="10,0" VerticalAlignment="Center">
+                    <Border CornerRadius="1" Background="{DynamicResource L.1CFFFFFF}" />
+                    <Border CornerRadius="1" Background="{DynamicResource B.Accent}" RenderTransformOrigin="0,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="Link1Scale" ScaleX="0" />
+                        </Border.RenderTransform>
+                    </Border>
+                </Grid>
+                <ui:OnboardingStep x:Name="Step2" Grid.Column="2" Number="2" Title="Stabilität &amp; Diagnose" />
+                <Grid Grid.Column="3" Height="2" Margin="10,0" VerticalAlignment="Center">
+                    <Border CornerRadius="1" Background="{DynamicResource L.1CFFFFFF}" />
+                    <Border CornerRadius="1" Background="{DynamicResource B.Accent}" RenderTransformOrigin="0,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="Link2Scale" ScaleX="0" />
+                        </Border.RenderTransform>
+                    </Border>
+                </Grid>
+                <ui:OnboardingStep x:Name="Step3" Grid.Column="4" Number="3" Title="Abschluss" />
+            </Grid>
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button Style="{StaticResource Btn.Ghost}" Content="Schließen" Padding="14,6" Margin="0,0,10,0" VerticalAlignment="Center"
+                        Command="{Binding CloseCommand}" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Einführung schließen (Esc)"
+                        Visibility="{Binding IsReview, Converter={StaticResource BoolToVis}}" />
+                <Button Style="{StaticResource Btn.Chrome}" Click="Minimize_Click" ToolTip="Minimieren">
+                    <Rectangle Width="11" Height="1.2" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+                <Button Style="{StaticResource Btn.ChromeClose}" Click="Close_Click" ToolTip="47 FRAMECORE beenden">
+                    <Path Data="M 0,0 L 10,10 M 10,0 L 0,10" StrokeThickness="1.3"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+            </StackPanel>
+        </Grid>
+        <Rectangle Grid.Row="0" Height="1" VerticalAlignment="Bottom" Margin="20,0" Fill="{DynamicResource B.TitleRule}" />
+
+        <!-- ====================================================== pages -->
+        <Grid x:Name="PageHost" Grid.Row="1">
+
+            <!-- ============ 1 · system requirements -->
+            <ScrollViewer x:Name="Page1" Style="{StaticResource Onb.Scroll}"
+                          Focusable="False" AutomationProperties.Name="Schritt 1: Systemanforderungen">
+                <ScrollViewer.RenderTransform>
+                    <TranslateTransform />
+                </ScrollViewer.RenderTransform>
+                <StackPanel x:Name="Page1Content" MaxWidth="1120" Margin="44,34,44,28">
+                    <TextBlock Text="SCHRITT 1 · SYSTEMANFORDERUNGEN" Style="{StaticResource Onb.Eyebrow}" />
+                    <TextBlock Text="Ist dein System bereit für Zenkai?" Style="{StaticResource Onb.H1}" Margin="0,10,0,0" />
+                    <TextBlock Style="{StaticResource Onb.Lead}" MaxWidth="780" HorizontalAlignment="Left" Margin="0,12,0,0"
+                               Text="Hier findest du die von Zenkai veröffentlichten Systemanforderungen. Eine geeignete Hardware-Konfiguration ist die Grundlage für ein möglichst flüssiges und stabiles Spielerlebnis." />
+
+                    <Grid Margin="0,28,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource Onb.Pill}" HorizontalAlignment="Left">
+                            <StackPanel Orientation="Horizontal">
+                                <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Info}" Width="13" Height="13" Margin="0,0,7,0" />
+                                <TextBlock Text="Systemanforderungen laut Zenkai" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource B.TextDim}" />
+                            </StackPanel>
+                        </Border>
+                        <Button Grid.Column="1" Style="{StaticResource Btn.More}" Content="Alle ein-/ausklappen" Click="ToggleAllRequirements_Click" />
+                    </Grid>
+
+                    <ItemsControl x:Name="RequirementList" ItemsSource="{Binding Requirements}" ItemTemplate="{StaticResource RequirementCard}" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Style="{StaticResource Onb.Columns}" Tag="3" Margin="0,0,-14,0" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemContainerStyle>
+                            <Style TargetType="ContentPresenter">
+                                <Setter Property="Margin" Value="0,0,14,0" />
+                            </Style>
+                        </ItemsControl.ItemContainerStyle>
+                    </ItemsControl>
+
+                    <Border CornerRadius="12" Background="{DynamicResource L.0AFFFFFF}" Padding="16,13" Margin="0,4,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Info}" Width="16" Height="16" VerticalAlignment="Top" Margin="0,2,12,0" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource Onb.Text}"
+                                       Text="Die Angaben sind die Systemanforderungen laut Zenkai. Die FPS-Werte stammen ebenfalls von Zenkai und sind keine garantierten Leistungswerte von 47 FRAMECORE – die tatsächliche Bildrate hängt unter anderem von Server, Spielsituation, Grafikeinstellungen und Treibern ab." />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- ============ 2 · stability and diagnosis -->
+            <ScrollViewer x:Name="Page2" Style="{StaticResource Onb.Scroll}"
+                          Focusable="False" Visibility="Collapsed" AutomationProperties.Name="Schritt 2: Systemstabilität und Fehlerdiagnose">
+                <ScrollViewer.RenderTransform>
+                    <TranslateTransform />
+                </ScrollViewer.RenderTransform>
+                <StackPanel x:Name="Page2Content" MaxWidth="1120" Margin="44,34,44,28">
+                    <TextBlock Text="SCHRITT 2 · SYSTEMSTABILITÄT &amp; FEHLERDIAGNOSE" Style="{StaticResource Onb.Eyebrow}" />
+                    <TextBlock Text="Ein stabiles System ist die Grundlage für bessere Performance." Style="{StaticResource Onb.H1}" Margin="0,10,0,0" />
+                    <TextBlock Style="{StaticResource Onb.Lead}" MaxWidth="820" HorizontalAlignment="Left" Margin="0,12,0,0"
+                               Text="Spielabstürze, Black-Screens, Freezes, Treiber-Timeouts und unerwartete Neustarts können unterschiedliche Ursachen haben. Neben Spielfehlern und Treiberproblemen können auch instabiler Grafikspeicher, Arbeitsspeicher, Prozessoren oder Probleme mit der Stromversorgung verantwortlich sein." />
+                    <TextBlock Style="{StaticResource Onb.Lead}" MaxWidth="820" HorizontalAlignment="Left" Margin="0,10,0,0" Foreground="{DynamicResource B.Text}"
+                               Text="47 FRAMECORE optimiert dein System, kann jedoch keine defekte Hardware reparieren. Bei wiederkehrenden Problemen empfehlen wir eine gezielte Stabilitätsprüfung." />
+
+                    <!-- OCCT download card -->
+                    <Border x:Name="OcctCard" Style="{StaticResource Onb.Panel}" BorderBrush="{DynamicResource B.HeroStroke}" Margin="0,26,0,0" Padding="24">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Border Width="56" Height="56" CornerRadius="15" Background="{DynamicResource L.16FF2038}" BorderBrush="{DynamicResource L.40FF2038}"
+                                    BorderThickness="1" VerticalAlignment="Top">
+                                <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Pulse}" Width="26" Height="26" Foreground="{DynamicResource B.RedHot}"
+                                                HorizontalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="20,0,24,0">
+                                <TextBlock Text="UNABHÄNGIGES DIAGNOSEPROGRAMM" Style="{StaticResource Onb.SectionLabel}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                    <TextBlock Text="OCCT" FontFamily="{StaticResource F.Display}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource B.Text}" />
+                                    <Border Style="{StaticResource Onb.Pill}" Margin="12,2,0,0">
+                                        <TextBlock Text="von OCBASE" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource B.TextDim}" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Onb.Text}" Margin="0,10,0,0"
+                                           Text="OCCT prüft Prozessor, Arbeitsspeicher, Grafikkarte und Stromversorgung unter Last auf Stabilität. Die kostenlose Personal-Version ist für den privaten Gebrauch gedacht; ein einzelner Test läuft dort höchstens eine Stunde." />
+                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                    <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Shield}" Width="14" Height="14" Margin="0,0,8,0"
+                                                    Foreground="{DynamicResource B.Ok}" />
+                                    <TextBlock Style="{StaticResource T.Caption}" FontSize="12" TextWrapping="Wrap"
+                                               Text="47 FRAMECORE installiert oder startet OCCT nicht – der Download erfolgt nur über die offizielle Herstellerseite." />
+                                </StackPanel>
+                            </StackPanel>
+                            <StackPanel x:Name="OcctAction" Grid.Column="2" VerticalAlignment="Center">
+                                <Button Style="{StaticResource Btn.Primary}" Command="{Binding OpenOcctCommand}" Padding="20,12"
+                                        AutomationProperties.Name="Offizielle OCCT-Downloadseite im Browser öffnen" ToolTip="{x:Static vm:OnboardingViewModel.OcctDownloadUrl}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Zur Downloadseite" VerticalAlignment="Center" />
+                                        <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.External}" Width="15" Height="15" Margin="9,0,0,0"
+                                                        Foreground="{DynamicResource B.OnAccent}" />
+                                    </StackPanel>
+                                </Button>
+                                <TextBlock Text="ocbase.com/download-personal" Style="{StaticResource T.Caption}" HorizontalAlignment="Center" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <Grid Margin="0,30,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="STABILITÄTSPRÜFUNGEN · EMPFOHLENE ERSTPRÜFUNG" Style="{StaticResource Onb.SectionLabel}" />
+                            <TextBlock Style="{StaticResource T.Caption}" FontSize="11.5" Margin="0,5,0,0" TextWrapping="Wrap"
+                                       Text="Bezeichnungen der englischen OCCT-Oberfläche (Version 17.2). In der deutschen Oberfläche können sie abweichen." />
+                        </StackPanel>
+                        <Button Grid.Column="1" Style="{StaticResource Btn.More}" Content="Alle ein-/ausklappen" Click="ToggleAllDiagnostics_Click"
+                                VerticalAlignment="Bottom" />
+                    </Grid>
+
+                    <ItemsControl x:Name="DiagnosticList" ItemsSource="{Binding Diagnostics}" ItemTemplate="{StaticResource DiagnosticCard}" Focusable="False" />
+
+                    <!-- general hints -->
+                    <Border Style="{StaticResource Onb.Panel}" Margin="0,10,0,0">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                                <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Shield}" Width="17" Height="17" Margin="0,0,10,0"
+                                                Foreground="{DynamicResource B.RedHot}" />
+                                <TextBlock Text="Allgemeine Testhinweise" Style="{StaticResource T.Headline}" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ItemsControl ItemsSource="{Binding GeneralTestHints}" ItemTemplate="{StaticResource CheckBullet}" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Style="{StaticResource Onb.Columns}" Tag="2" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+                            <Border Style="{StaticResource Divider}" Margin="0,6,0,14" />
+                            <TextBlock Style="{StaticResource T.Caption}" FontSize="12" TextWrapping="Wrap" LineHeight="18" LineStackingStrategy="BlockLineHeight"
+                                       Text="Die genannten Testzeiten sind empfohlene Erstprüfungen, keine garantierte Fehlerdiagnose. Das Ausführen der Tests ist freiwillig. In den OCCT-Einstellungen („Security“) lassen sich ein automatischer Abbruch bei Fehlern („Stop on error“) und eine Temperaturgrenze („Critical temperature“) festlegen." />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- ============ 3 · further help -->
+            <ScrollViewer x:Name="Page3" Style="{StaticResource Onb.Scroll}"
+                          Focusable="False" Visibility="Collapsed" AutomationProperties.Name="Schritt 3: Weitere Hilfe und Abschluss">
+                <ScrollViewer.RenderTransform>
+                    <TranslateTransform />
+                </ScrollViewer.RenderTransform>
+                <StackPanel x:Name="Page3Content" MaxWidth="1120" Margin="44,34,44,28">
+                    <TextBlock Text="SCHRITT 3 · WEITERE HILFE &amp; ABSCHLUSS" Style="{StaticResource Onb.Eyebrow}" />
+                    <TextBlock Text="Was tun, wenn weiterhin Probleme auftreten?" Style="{StaticResource Onb.H1}" Margin="0,10,0,0" />
+
+                    <UniformGrid x:Name="HelpGrid" Style="{StaticResource Onb.Columns}" Tag="3" Margin="0,28,-16,0">
+                        <!-- hardware -->
+                        <Border Style="{StaticResource Onb.Panel}" Margin="0,0,16,16">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Style="{StaticResource Onb.IconTile}" VerticalAlignment="Center" Background="{DynamicResource B.WarnSoft}"
+                                            BorderBrush="{DynamicResource L.4DFFB020}">
+                                        <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Alert}" Width="19" Height="19" Foreground="{DynamicResource B.Warn}"
+                                                        HorizontalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Grid.Column="1" Text="Hardwarefehler und Instabilität" Style="{StaticResource Onb.CardTitle}" VerticalAlignment="Center"
+                                               Margin="14,0,0,0" TextWrapping="Wrap" />
+                                </Grid>
+                                <TextBlock Style="{StaticResource Onb.Text}" Margin="0,16,0,0"
+                                           Text="Sollten während der Stabilitätstests Fehler, Abstürze oder unerwartete Neustarts auftreten, wende dich an den Händler oder Hersteller deines Computers." />
+                                <TextBlock Style="{StaticResource Onb.Text}" Margin="0,10,0,0"
+                                           Text="Übermittle nach Möglichkeit Screenshots der Fehlermeldungen, Testergebnisse und eine genaue Beschreibung der auftretenden Probleme." />
+                            </StackPanel>
+                        </Border>
+                        <!-- windows / drivers -->
+                        <Border Style="{StaticResource Onb.Panel}" Margin="0,0,16,16">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Style="{StaticResource Onb.IconTile}" VerticalAlignment="Center">
+                                        <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Refresh}" Width="19" Height="19" Foreground="{DynamicResource B.RedHot}"
+                                                        HorizontalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="Windows und Treiber" Style="{StaticResource Onb.CardTitle}" VerticalAlignment="Center" Margin="14,0,0,0" />
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Onb.Text}" Margin="0,16,0,0"
+                                           Text="Beschädigte Systemdateien, fehlerhafte Treiber oder Softwarekonflikte können ebenfalls zu Performance- und Stabilitätsproblemen führen." />
+                                <TextBlock Style="{StaticResource Onb.Text}" Margin="0,10,0,0"
+                                           Text="Eine saubere Windows-Neuinstallation kann viele softwarebedingte Probleme beheben, sollte jedoch erst nach weniger aufwendigen Lösungsversuchen in Betracht gezogen werden." />
+                                <Border CornerRadius="12" Background="{DynamicResource L.0AFFFFFF}" Padding="14,12" Margin="0,14,0,0">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Disk}" Width="15" Height="15" VerticalAlignment="Top" Margin="0,2,11,0" />
+                                            <TextBlock Grid.Column="1" Style="{StaticResource Onb.Text}" Foreground="{DynamicResource B.Text}"
+                                                       Text="Sichere vorher sämtliche persönlichen Dateien, Spielstände und wichtigen Zugangsdaten." />
+                                        </Grid>
+                                        <Grid Margin="0,9,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Info}" Width="15" Height="15" VerticalAlignment="Top" Margin="0,2,11,0" />
+                                            <TextBlock Grid.Column="1" Style="{StaticResource Onb.Text}"
+                                                       Text="Eine Neuinstallation erfolgt freiwillig und auf eigene Verantwortung. Hardwaredefekte werden dadurch nicht behoben." />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                        <!-- ready (third area, highlighted, holds the finish button) -->
+                        <Border x:Name="ReadyPanel" Style="{StaticResource Onb.Panel}" BorderBrush="{DynamicResource B.HeroStroke}" Margin="0,0,16,16">
+                            <DockPanel LastChildFill="True">
+                                <Button x:Name="LaunchButton" DockPanel.Dock="Bottom" Style="{StaticResource Onb.Launch}" Command="{Binding FinishCommand}"
+                                        HorizontalAlignment="Stretch" MinWidth="0" Margin="0,24,0,0"
+                                        AutomationProperties.Name="47 FRAMECORE starten und Einführung abschließen">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="47 FRAMECORE STARTEN" VerticalAlignment="Center" />
+                                        <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.ArrowRight}" Width="17" Height="17" Margin="12,0,0,0"
+                                                        Foreground="{DynamicResource B.OnAccent}" />
+                                    </StackPanel>
+                                </Button>
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Style="{StaticResource Onb.IconTile}" VerticalAlignment="Center">
+                                            <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Bolt}" Width="19" Height="19" Foreground="{DynamicResource B.RedHot}"
+                                                            HorizontalAlignment="Center" />
+                                        </Border>
+                                        <TextBlock Text="Bereit für FRAMECORE" Style="{StaticResource Onb.CardTitle}" VerticalAlignment="Center" Margin="14,0,0,0" />
+                                    </StackPanel>
+                                    <TextBlock Style="{StaticResource Onb.Text}" Margin="0,16,0,0"
+                                               Text="FRAMECORE analysiert dein System, erkennt mögliche Engpässe und wählt geeignete Optimierungsmaßnahmen automatisch aus." />
+                                    <TextBlock Style="{StaticResource Onb.Text}" Margin="0,10,0,0" Foreground="{DynamicResource B.Text}"
+                                               Text="Ein Klick genügt, um die Optimierung zu starten. Änderungen werden überwacht und können zuverlässig zurückgenommen werden." />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </UniformGrid>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- ====================================================== footer -->
+        <Border Grid.Row="2" Background="{DynamicResource B.SurfaceGlass}" BorderBrush="{DynamicResource L.12FFFFFF}" BorderThickness="0,1,0,0">
+            <Grid Margin="44,14,44,16" MaxWidth="1120">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="BackButton" Style="{StaticResource Onb.Back}" Command="{Binding BackCommand}" ToolTip="Zurück (Alt+←)" Margin="0,0,18,0"
+                        Visibility="{Binding IsFirstPage, Converter={StaticResource BoolToVisInv}}">
+                    <StackPanel Orientation="Horizontal">
+                        <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.ArrowLeft}" Width="15" Height="15" Margin="0,0,8,0"
+                                        Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                        <TextBlock Text="Zurück" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
+                    <TextBlock Text="{Binding StepText}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="12"
+                               Foreground="{DynamicResource B.TextDim}" VerticalAlignment="Center" />
+                    <Border Width="1" Height="14" Background="{DynamicResource L.24FFFFFF}" Margin="12,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="FooterHint" Text="{Binding FooterHint}" Style="{StaticResource T.Caption}" FontSize="12" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <Button x:Name="NextButton" Grid.Column="2" Style="{StaticResource Onb.Next}" Command="{Binding NextCommand}"
+                        Visibility="{Binding IsLastPage, Converter={StaticResource BoolToVisInv}}" ToolTip="Weiter (Alt+→)"
+                        AutomationProperties.HelpText="{Binding CountdownAutomationText}">
+                    <Grid>
+                        <!-- unlocked: label + arrow -->
+                        <StackPanel x:Name="NextReady" Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock Text="Weiter" VerticalAlignment="Center" />
+                            <ContentControl x:Name="NextArrow" Style="{StaticResource Ico}" Tag="{StaticResource I.ArrowRight}" Width="16" Height="16" Margin="10,0,0,0"
+                                            Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" RenderTransformOrigin="0.5,0.5">
+                                <ContentControl.RenderTransform>
+                                    <TranslateTransform />
+                                </ContentControl.RenderTransform>
+                            </ContentControl>
+                        </StackPanel>
+                        <!-- locked: countdown ring + label -->
+                        <StackPanel x:Name="NextLocked" Orientation="Horizontal" HorizontalAlignment="Center" Opacity="0">
+                            <Grid Width="26" Height="26" Margin="0,0,11,0">
+                                <Ellipse Stroke="{DynamicResource L.24FFFFFF}" StrokeThickness="2" />
+                                <!-- dash units are multiples of the stroke thickness: circumference π·(26−2)/2 ≈ 37.70 -->
+                                <Ellipse x:Name="CountdownRing" Stroke="{DynamicResource B.RedHot}" StrokeThickness="2" StrokeDashArray="37.699 40"
+                                         StrokeDashOffset="0" RenderTransformOrigin="0.5,0.5">
+                                    <Ellipse.RenderTransform>
+                                        <ScaleTransform ScaleX="-1" />
+                                    </Ellipse.RenderTransform>
+                                    <Ellipse.LayoutTransform>
+                                        <RotateTransform Angle="-90" />
+                                    </Ellipse.LayoutTransform>
+                                </Ellipse>
+                                <TextBlock x:Name="CountdownDigits" Text="{Binding RemainingSeconds}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold"
+                                           FontSize="11" Foreground="{DynamicResource B.Text}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           RenderTransformOrigin="0.5,0.5">
+                                    <TextBlock.RenderTransform>
+                                        <TranslateTransform />
+                                    </TextBlock.RenderTransform>
+                                </TextBlock>
+                            </Grid>
+                            <TextBlock Text="Weiter" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                </Button>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

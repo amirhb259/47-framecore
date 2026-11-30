@@ -41,6 +41,9 @@ internal static class AmbientClock
     private static TimeSpan CurrentInterval =>
         TimeSpan.FromMilliseconds(1000.0 / (_reduced ? ReducedFramesPerSecond : FramesPerSecond));
 
+    /// <summary>The shared decoration clock is ticking (at least one animated layer subscribed).</summary>
+    public static bool IsTicking => _timer?.IsEnabled == true;
+
     public static void Subscribe(Action<double> onTick)
     {
         ArgumentNullException.ThrowIfNull(onTick);

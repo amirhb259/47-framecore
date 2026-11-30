@@ -1045,6 +1045,18 @@
     <Geometry x:Key="I.Refresh">M 20,12 A 8,8 0 1 1 17.66,6.34 M 20,3.5 V 8 H 15.5</Geometry>
     <Geometry x:Key="I.Limiter">M 12,21 A 9,9 0 1 1 12,3 M 12,3 A 9,9 0 0 1 21,12 M 3,12 H 6 M 12,12 L 17,8</Geometry>
     <Geometry x:Key="I.ChevronRight">M 9,5.5 L 15.5,12 L 9,18.5</Geometry>
+    <!-- onboarding: hardware, links, hints (same grid and stroke language) -->
+    <Geometry x:Key="I.Memory">M 3.5,7 H 20.5 V 15.5 H 3.5 Z M 7,10 V 12.5 M 10.5,10 V 12.5 M 14,10 V 12.5 M 17.5,10 V 12.5 M 6,15.5 V 18.5 M 18,15.5 V 18.5</Geometry>
+    <Geometry x:Key="I.Gpu">M 3,6.5 H 21 V 16.5 H 3 Z M 12.5,11.5 A 3,3 0 1 1 6.5,11.5 A 3,3 0 1 1 12.5,11.5 Z M 15.5,9.5 H 18.5 M 15.5,13.5 H 18.5 M 5.5,16.5 V 19.5 M 9,16.5 V 19.5</Geometry>
+    <Geometry x:Key="I.Vram">M 4,6.5 H 20 V 17.5 H 4 Z M 7,9.5 H 10.5 V 14.5 H 7 Z M 13.5,9.5 H 17 V 14.5 H 13.5 Z M 4,12 H 2 M 22,12 H 20</Geometry>
+    <Geometry x:Key="I.Disk">M 4,5.5 H 20 V 18.5 H 4 Z M 4,13 H 20 M 16.5,15.75 V 15.76 M 13.5,15.75 V 15.76</Geometry>
+    <Geometry x:Key="I.Plug">M 9,3.5 V 8 M 15,3.5 V 8 M 6.5,8 H 17.5 V 11 A 5.5,5.5 0 0 1 6.5,11 Z M 12,16.5 V 20.5</Geometry>
+    <Geometry x:Key="I.Alert">M 12,3.5 L 21.5,20 H 2.5 Z M 12,9.5 V 14 M 12,17 V 17.01</Geometry>
+    <Geometry x:Key="I.Info">M 21,12 A 9,9 0 1 1 3,12 A 9,9 0 1 1 21,12 Z M 12,11 V 16.5 M 12,7.75 V 7.76</Geometry>
+    <Geometry x:Key="I.ArrowRight">M 5,12 H 19 M 13,6 L 19,12 L 13,18</Geometry>
+    <Geometry x:Key="I.ArrowLeft">M 19,12 H 5 M 11,6 L 5,12 L 11,18</Geometry>
+    <Geometry x:Key="I.External">M 14,4.5 H 19.5 V 10 M 19.5,4.5 L 11,13 M 17.5,13.5 V 18.5 A 1,1 0 0 1 16.5,19.5 H 5.5 A 1,1 0 0 1 4.5,18.5 V 7.5 A 1,1 0 0 1 5.5,6.5 H 10.5</Geometry>
+    <Geometry x:Key="I.Thermo">M 10,13.5 V 5 A 2,2 0 0 1 14,5 V 13.5 A 4,4 0 1 1 10,13.5 Z M 12,9 V 16</Geometry>
 
     <!-- Icon host: <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Gauge}" /> -->
     <Style x:Key="Ico" TargetType="ContentControl">

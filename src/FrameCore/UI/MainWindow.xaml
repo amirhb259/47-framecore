@@ -225,7 +225,7 @@
         </Grid>
 
         <!-- ====================================================== chrome + content -->
-        <Grid x:Name="ChromeGrid">
+        <Grid x:Name="ChromeGrid" RenderTransformOrigin="0.5,0.5">
             <Grid.RowDefinitions>
                 <RowDefinition Height="52" />
                 <RowDefinition Height="*" />
@@ -2454,6 +2454,20 @@
                                                 <TextBlock Style="{StaticResource SettingsCaption}" Text="Hinweise in der App, auch zu neuen Updates. Fehler erscheinen immer." />
                                             </StackPanel>
                                         </ToggleButton>
+
+                                        <Grid Margin="0,18,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                                <TextBlock Text="Einführung" />
+                                                <TextBlock Style="{StaticResource SettingsCaption}"
+                                                           Text="Systemanforderungen, Stabilitätstests mit OCCT und weitere Hilfe. Während eines Boosts nicht verfügbar." />
+                                            </StackPanel>
+                                            <Button Grid.Column="1" Style="{StaticResource Btn.Ghost}" Padding="12,7" VerticalAlignment="Center"
+                                                    Command="{Binding ShowOnboardingCommand}" Content="Einführung anzeigen" />
+                                        </Grid>
                                     </StackPanel>
 
                                     <!-- ===== Spiel & Boost -->
@@ -3160,6 +3174,14 @@
                 </Border>
             </Grid>
         </Grid>
+
+        <!-- ====================================================== first-launch onboarding (covers chrome + dashboard) -->
+        <!-- DataContext is set from code (MainWindow.Onboarding.cs) so the closing animation keeps its content. -->
+        <ui:OnboardingView x:Name="OnboardingLayer" DataContext="{x:Null}" Visibility="Collapsed" RenderTransformOrigin="0.5,0.5">
+            <ui:OnboardingView.RenderTransform>
+                <ScaleTransform ScaleX="1" ScaleY="1" />
+            </ui:OnboardingView.RenderTransform>
+        </ui:OnboardingView>
 
         <!-- ====================================================== shown while closing restores synchronously -->
         <Grid x:Name="ClosingOverlay" Visibility="Collapsed" Background="{DynamicResource L.F209090B}">

@@ -44,7 +44,8 @@ public partial class MainWindow
         int delay = int.TryParse(Environment.GetEnvironmentVariable("ZB_UI_SNAPSHOT_DELAY"), out int d) ? d : 2500;
         string? size = Environment.GetEnvironmentVariable("ZB_UI_SIZE");
         if (size?.Split('x') is [var sw, var sh] && double.TryParse(sw, out double w0) && double.TryParse(sh, out double h0))
-            Loaded += (_, _) => { MaxHeight = double.PositiveInfinity; Width = w0; Height = h0; };
+            // also below the minimum size: layout review of small / highly scaled screens (FitToWorkArea lowers it there too)
+            Loaded += (_, _) => { MaxHeight = double.PositiveInfinity; MinWidth = Math.Min(MinWidth, w0); MinHeight = Math.Min(MinHeight, h0); Width = w0; Height = h0; };
         Loaded += (_, _) =>
         {
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(delay) };
@@ -108,6 +109,8 @@ public partial class MainWindow
     {
         ScheduleSnapshotFromEnvironment();
         ScheduleSettingsSelfTest();
+        ScheduleOnboardingSelfTest();
+        ScheduleZeroWasteSelfTest();
         string? theme = Environment.GetEnvironmentVariable("ZB_UI_THEME");
         if (!string.IsNullOrWhiteSpace(theme)) ThemeManager.Apply(theme, Environment.GetEnvironmentVariable("ZB_UI_ACCENT"));
         string? raw = Environment.GetEnvironmentVariable("ZB_UI_PREVIEW");
@@ -178,6 +181,20 @@ public partial class MainWindow
         if (modes.Contains("desktop-overlay")) Loaded += (_, _) => _vm.Overlay.DesktopPreview = true;
         if (modes.Contains("toast")) _vm.ShowPreviewToast(error: false);
         if (modes.Contains("toast-error")) _vm.ShowPreviewToast(error: true);
+
+        // First-launch onboarding: "onboarding" (page 1), "onboarding2", "onboarding3"; "onboarding-review" = opened from the
+        // settings. ZB_UI_ONBOARDING_EXPAND=1 opens the requirement cards and the first diagnosis card,
+        // ZB_UI_ONBOARDING_SCROLL=<dip> scrolls the page (screenshots). The preview never saves the completion.
+        string? onboarding = modes.FirstOrDefault(m => m.StartsWith("onboarding", StringComparison.OrdinalIgnoreCase));
+        if (onboarding is not null)
+        {
+            string o = onboarding.ToLowerInvariant();
+            int page = o.EndsWith('3') ? 2 : o.EndsWith('2') ? 1 : 0;
+            var mode = o.Contains("review") ? OnboardingMode.Review : OnboardingMode.FirstRun;
+            _vm.OpenOnboardingPreview(page, Environment.GetEnvironmentVariable("ZB_UI_ONBOARDING_EXPAND") == "1", mode);
+            if (double.TryParse(Environment.GetEnvironmentVariable("ZB_UI_ONBOARDING_SCROLL"), out double onbScroll))
+                Loaded += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() => OnboardingLayer.ScrollVisiblePage(onbScroll)));
+        }
 
         string? updateMode = modes.FirstOrDefault(m => m.StartsWith("update", StringComparison.OrdinalIgnoreCase));
         if (updateMode is null) return;

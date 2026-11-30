@@ -426,10 +426,10 @@ public sealed partial class BoosterConfig
             AppPaths.EnsureCreated();
             if (File.Exists(AppPaths.ConfigPath))
             {
-                var cfg = JsonSerializer.Deserialize<BoosterConfig>(File.ReadAllText(AppPaths.ConfigPath), JsonOpts);
-                if (cfg != null) return cfg.Sanitize();
+                var cfg = FromJson(File.ReadAllText(AppPaths.ConfigPath));
+                if (cfg != null) return cfg;
             }
-            var def = new BoosterConfig();
+            var def = CreateForFirstRun();
             def.Save();
             return def;
         }
@@ -440,7 +440,25 @@ public sealed partial class BoosterConfig
         }
     }
 
-    public void Save()
+    /// <summary>Parses config.json content (null for a JSON <c>null</c>); unknown properties are ignored, missing ones keep
+    /// their defaults. Throws on malformed JSON.</summary>
+    internal static BoosterConfig? FromJson(string json) => JsonSerializer.Deserialize<BoosterConfig>(json, JsonOpts)?.Sanitize();
+
+    internal string ToJson() => JsonSerializer.Serialize(this, JsonOpts);
+
+    /// <summary>
+    /// Defaults for the very first config.json of this Windows user: the first-launch onboarding is due. An unreadable or
+    /// migrated config never goes through here, so existing installations are never sent through the onboarding again.
+    /// </summary>
+    internal static BoosterConfig CreateForFirstRun()
+    {
+        var cfg = new BoosterConfig();
+        cfg.Settings.OnboardingCompleted = false;
+        return cfg;
+    }
+
+    /// <summary>Writes config.json atomically (write-through temp file, then rename). Returns false (and logs) on failure.</summary>
+    public bool Save()
     {
         try
         {
@@ -451,10 +469,15 @@ public sealed partial class BoosterConfig
             var tmp = AppPaths.ConfigPath + ".tmp";
             using (var fs = DataDirGuard.OpenWrite(pin, tmp, FileMode.Create, FileShare.None, writeThrough: true))
             using (var w = new StreamWriter(fs, new System.Text.UTF8Encoding(false)))
-                w.Write(JsonSerializer.Serialize(this, JsonOpts));
+                w.Write(ToJson());
             File.Move(tmp, AppPaths.ConfigPath, true);
+            return true;
         }
-        catch (Exception ex) { Log.Warn("Config", "config.json could not be saved", ex); }
+        catch (Exception ex)
+        {
+            Log.Warn("Config", "config.json could not be saved", ex);
+            return false;
+        }
     }
 
     private BoosterConfig Sanitize()

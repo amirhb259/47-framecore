@@ -5,7 +5,7 @@
     The app reads it at runtime via AppInfo.Version (AssemblyInformationalVersion without "+commit").
   -->
   <PropertyGroup>
-    <Version>2.5.1</Version>
+    <Version>2.6.0</Version>
     <Company>47 FRAMECORE</Company>
     <Product>47 FRAMECORE</Product>
     <Authors>amirhb259</Authors>

@@ -50,6 +50,19 @@ public sealed class AppSettings
     /// <summary>Accent of the Custom theme (#RRGGBB).</summary>
     public string CustomAccent { get; set; } = "#FF2038";
 
+    /// <summary>
+    /// First-launch onboarding. <c>false</c>: not finished yet – shown instead of the dashboard on every start until the user
+    /// clicks „47 FRAMECORE STARTEN“ (closing the app earlier keeps it <c>false</c>). <c>true</c>: finished.
+    /// <c>null</c> (property missing): the config was written by a version without the onboarding, i.e. an existing
+    /// installation – never forced by an update. Only <see cref="BoosterConfig.CreateForFirstRun"/> writes <c>false</c>,
+    /// when the very first config.json of this Windows user is created.
+    /// </summary>
+    public bool? OnboardingCompleted { get; set; }
+
+    /// <summary>The onboarding has to be shown instead of the dashboard (first launch, not finished yet).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsOnboardingPending => OnboardingCompleted == false;
+
     public AppSettings Sanitize()
     {
         Theme = string.IsNullOrWhiteSpace(Theme) ? "crimson" : Theme.Trim().ToLowerInvariant();

@@ -17,7 +17,9 @@ public static class DemoMode
     public static bool IsActive => false;
 #endif
 
-    // Neutral placeholders – the same everywhere (dashboard, overlay, system profile, findings).
+#if DEBUG
+    // Neutral placeholders – the same everywhere (dashboard, overlay, system profile, findings, onboarding screenshots).
+    // Debug builds only: a Release build contains no simulated hardware or performance data at all.
     public const string GpuName = "Dedizierte Grafikkarte (Demo)";
     public const string CpuName = "8-Core Prozessor (Demo)";
     /// <summary>Placeholder process id (not a real process).</summary>
@@ -37,4 +39,5 @@ public static class DemoMode
     {
         "Grafikkarte mit 16 GB VRAM", "8 Leistungskerne", "32 GB Arbeitsspeicher"
     };
+#endif
 }

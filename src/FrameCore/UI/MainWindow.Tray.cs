@@ -42,7 +42,9 @@ public partial class MainWindow
         {
             _tray.Dispose();
             _tray = null;
-            if (!IsVisible) RestoreFromTray();
+            // Tray mode switched off while hidden: bring the window back. Not when the window is closing – Show() on a
+            // closed window threw at every exit with tray mode on (unhandled exception + emergency restore).
+            if (!IsVisible && !_closed && !_restoreScheduled) RestoreFromTray();
         }
     }
 

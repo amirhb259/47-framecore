@@ -71,6 +71,7 @@ public partial class MainWindow : Window
         _updateSource.PropertyChanged += OnUpdatePropertyChanged;
         if (Application.Current is not null) Application.Current.SessionEnding += OnSessionEnding;
         InitOverlayEditor();
+        InitializeOnboarding();
 
 #if DEBUG
         ApplyDesignPreviewFromEnvironment();
@@ -168,15 +169,19 @@ public partial class MainWindow : Window
             // frozen embers would read as stray dots on the dashboard – hidden while a session runs
             Particles.Visibility = sessionRunning ? Visibility.Collapsed : Visibility.Visible;
             Motion.SetEnabled(this, full);
-            SetRunning(_searchSb, full && state == AppState.Searching);
-            SetRunning(_startSb, full && state == AppState.Ready);
+            // minimized / tray: the onboarding countdown stops redrawing too (its reading time keeps counting)
+            OnboardingLayer.SetSuspended(!visible);
+            // collapsed dashboard behind the onboarding: its storyboards pause
+            bool dashboardShown = !_onboardingShown;
+            SetRunning(_searchSb, full && dashboardShown && state == AppState.Searching);
+            SetRunning(_startSb, full && dashboardShown && state == AppState.Ready);
             // functional progress indicator (not decoration): only while it can be seen
             SetRunning(_spinSb, visible && state == AppState.Restoring);
             // Indicators reset to their resting pose instead of freezing mid-turn. The update spinner follows the ambient
             // rule as well: a download can take minutes, and a storyboard behind a running game would keep WPF's render
             // loop busy for nothing.
-            SetRunning(_updateSpinSb, full && _updateIsBusy(), stopInsteadOfPause: true);
-            _updateDotPulse.Set(ambient && _updateIsAvailable());
+            SetRunning(_updateSpinSb, full && dashboardShown && _updateIsBusy(), stopInsteadOfPause: true);
+            _updateDotPulse.Set(ambient && dashboardShown && _updateIsAvailable());
             // The editor preview refreshes only while the editor is open and the window can be seen.
             if (_editorPreviewTimer is not null)
             {
@@ -186,7 +191,7 @@ public partial class MainWindow : Window
 
             // While the update dialog covers the dashboard, it only needs the slow (1 Hz) refresh.
             _vm.SetViewActivity(!visible ? ViewActivity.Hidden
-                : IsActive && !_updateOverlayShown ? ViewActivity.Foreground
+                : IsActive && !_updateOverlayShown && dashboardShown ? ViewActivity.Foreground
                 : ViewActivity.Background);
         }
         catch (Exception ex)

@@ -30,8 +30,16 @@ docs/                     this file, DOWNLOADS.md (stable download interface)
   points, files opened without following links, hard links refused). Used by the logger, journal, config, GPU preference
   backup, session CSVs, kernel-logger marker and the updater's version floor.
 - Public methods log and return false/null instead of throwing unless documented otherwise. User-facing text is German.
-- Low self-load: UI updates ≤ 4 Hz, animations stop while minimized/hidden or while the game is in the foreground, kernel
-  tracing is duty-cycled.
+- Low self-load: UI updates ≤ 4 Hz in front, 1 Hz in the background, kernel tracing is duty-cycled. Measuring and
+  presenting are separate: session threads only publish the newest snapshot (`_pendingSnapshot` / `_pendingAdaptive`,
+  latest wins), the single UI timer (`MainViewModel._uiTimer`) turns it into bindings. While the window is minimized or
+  in the notification area that timer is stopped (`ViewActivity.Hidden`), all decoration (aurora, particles, pulses,
+  storyboards, onboarding countdown ring) is stopped, and the game search polls every 5 s; measuring, Adaptive Core,
+  ELITE, stabilizer, bottleneck analysis, the in-game overlay (own timer, reads the snapshot directly) and the watchdog
+  are unaffected. Showing the window again applies the newest snapshot in the same dispatcher turn and restarts the one
+  timer – no backlog, no second timer. Checked at runtime by `ZB_UI_ZEROWASTE_SELFTEST` (Debug).
+- Start screen (`UI/StartupSplash.cs`) runs on its own STA thread and only shows milestones `App.OnStartup` actually
+  reached; it closes when the main window has rendered (no minimum time).
 
 ## Data directory `%LOCALAPPDATA%\47FrameCore`
 

@@ -6,6 +6,44 @@ Der Abschnitt einer Version wird beim Release automatisch in das signierte Updat
 
 ## [Unreleased]
 
+## [2.6.0] – 2026-11-30
+
+Pre-Release: Der Gameplay-Test auf Zenkai RP steht noch aus. Der Auto-Updater bietet diese Version deshalb noch nicht an.
+
+### Neu
+- **Startbildschirm.** Schwarz mit roten Akzenten, animiertem 47-FRAMECORE-Logo und Ladebalken. Der Balken zeigt nur
+  echte Startschritte: Konfiguration und Änderungsjournal, Spielerkennung und Hardwareanalyse, Design, Oberfläche,
+  erste Darstellung. Der Startbildschirm läuft in einem eigenen Thread, bleibt also auch flüssig, während das
+  Hauptfenster aufgebaut wird. Er schließt, sobald das Hauptfenster gezeichnet ist; es gibt keine Mindestanzeigedauer
+  und keine künstliche Wartezeit. Danach blendet die Einführung oder das Dashboard weich ein. Beim Start im
+  Infobereich erscheint er nicht.
+- **Sparsamer Betrieb im Hintergrund.** Ist das Fenster minimiert oder im Infobereich, steht die gesamte Anzeige
+  still: kein UI-Timer, keine Aktualisierung von FPS-Zahlen, Messwerten und Frametime-Graph, keine Hintergrund-,
+  Partikel- oder Glow-Animationen, kein Countdown-Ring. Messung, Adaptive Core Engine, ELITE SYSTEM MODE,
+  SMART FPS STABILIZER, Engpassanalyse, Overlay und Watchdog laufen unverändert weiter. Beim Wiederherstellen erscheinen
+  sofort die aktuellen Werte, ohne aufgestaute Aktualisierungen.
+- **Einführung beim ersten Start.** Statt des Dashboards erscheinen drei Seiten: die Systemanforderungen laut Zenkai
+  (Minimum, Empfohlen, Oberklasse), Systemstabilität und Fehlerdiagnose mit Link zur offiziellen OCCT-Downloadseite und
+  Anleitungen für VRAM-, GPU-, RAM- und CPU-Tests sowie weitere Hilfe bei Hardware-, Windows- und Treiberproblemen.
+  „Weiter“ wird nach 10 bzw. 20 Sekunden frei. Die Wartezeit läuft auf einer monotonen Uhr. „47 FRAMECORE STARTEN“
+  öffnet das Dashboard.
+- Während der Einführung wird nichts am System geändert (START, Korrekturen und der automatische Boost warten) und es
+  werden keine Administratorrechte verlangt.
+- Der Abschluss wird atomar in `config.json` gespeichert. Wer vorher schließt, sieht die Einführung beim nächsten Start
+  wieder. Bestehende Installationen bekommen sie nach einem Update nicht aufgezwungen.
+- *Einstellungen → Allgemein → Einführung anzeigen* öffnet sie erneut, ohne Wartezeit. Während eines Boosts ist das
+  nicht möglich.
+- Tastatur (Tab, Leertaste/Enter, Alt+←/→, Esc beim erneuten Öffnen), kleine Fenster, DPI-Skalierung und
+  „Animationen in Windows anzeigen“ werden unterstützt.
+
+### Behoben
+- Beim Beenden mit eingeschaltetem „Minimiert im Infobereich starten“ entstand eine unbehandelte Ausnahme, und es
+  lief jedes Mal eine unnötige Notfall-Wiederherstellung. Jetzt beendet sich die App sauber.
+
+### Geändert
+- Demo-Modus und alle Beispieldaten werden nur noch in Debug-Builds kompiliert. Release-Builds enthalten keine
+  simulierten Hardware- oder Leistungswerte mehr; ein Test prüft das.
+
 ## [2.5.1] – 2026-11-30
 
 ### Geändert

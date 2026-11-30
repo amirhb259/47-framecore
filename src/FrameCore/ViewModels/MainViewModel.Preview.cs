@@ -58,7 +58,7 @@ public sealed partial class MainViewModel
         AddLog("Radeon Chill deaktiviert.");
         AddLog("Dienste pausiert: wuauserv, BITS, DoSvc.");
         AddLog("Adaptive Core: Energieplan „Höchstleistung“ behalten (+3,8 % FPS).");
-        _uiTimer.Start();
+        UpdatePresentationTimer(); // only while the dashboard can be seen
 
         _previewTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher) { Interval = TimeSpan.FromMilliseconds(250) };
         _previewTimer.Tick += (_, _) =>
@@ -92,6 +92,11 @@ public sealed partial class MainViewModel
             ShowError("Der Boost konnte nicht gestartet werden. Details stehen im Aktionsprotokoll und im Log-Ordner.");
         }
     }
+
+    /// <summary>Runtime checks (ZB_UI_ZEROWASTE_SELFTEST): the presentation timer and the measurement feed.</summary>
+    internal bool IsPresentationTimerRunning => _uiTimer.IsEnabled;
+    internal int MetricsVersion => Volatile.Read(ref _snapshotVersion);
+    internal MetricsSnapshot? LatestMetrics => Volatile.Read(ref _pendingSnapshot);
 
     internal void ShowPreviewToast(bool error)
     {

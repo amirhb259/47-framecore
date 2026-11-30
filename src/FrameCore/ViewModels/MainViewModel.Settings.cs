@@ -244,6 +244,7 @@ public sealed partial class MainViewModel
     private void TryAutoBoost()
     {
         if (!S.AutoBoostOnGameStart || !S.AutoBoostConsentGiven || !S.AutoDetectGame || _autoBoostTriedForCurrentGame) return;
+        if (IsOnboardingOpen) return; // retried by RefreshCommands once the onboarding is closed
         if (IsShutdown || IsBusy || State != AppState.Ready || _session is not null || _boostBlockedByUpdate) return;
         if (_game is not { IsReadyForBoost: true } || IsPreflightRunning) return;
         _autoBoostTriedForCurrentGame = true;
@@ -418,7 +419,8 @@ public sealed partial class MainViewModel
         ResetArmed = false;
         CancelSettingsCaptures();
         bool trayWas = S.StartMinimizedToTray;
-        _cfg.Settings = new AppSettings();
+        // the onboarding state is not a preference: a reset must neither repeat nor skip it
+        _cfg.Settings = new AppSettings { OnboardingCompleted = S.OnboardingCompleted };
         WindowsAutoStart.Set(false, false);
         Update.AutomaticChecks = S.CheckForUpdates;
         Update.InstallAutomatically = S.AutoInstallUpdates;

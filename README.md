@@ -35,6 +35,8 @@ aus und behält nur die, die nachweislich etwas bringen. STOP oder Spiel beenden
   limitiert.
 - **Zeigt, was los ist:** FPS, 1 % Low, Frametime-Stabilität, Auslastung und den aktuellen Engpass. Unter *Details*
   findest du die Messwerte, Temperaturen, jedes einzelne Experiment und das Protokoll.
+- **Sparsam im Hintergrund:** Ist das Fenster minimiert oder im Infobereich, läuft keine Anzeige und keine Animation.
+  Gemessen und optimiert wird trotzdem weiter.
 - **In-Game-Overlay** mit Editor: Position, Monitor, Farben und Werte frei wählbar, klick-durchlässig.
 - **Alles ist umkehrbar.** Jede Änderung wird vorher mit ihrem Originalwert gespeichert und beim Beenden, nach einem
   Absturz (Watchdog) oder nach einem Neustart zurückgesetzt.
@@ -62,8 +64,39 @@ limitiert das Spiel selbst, ändert das Tool nichts – und sagt dir das auch.
 
 1. [Installer herunterladen](https://github.com/amirhb259/47-framecore/releases/latest/download/47ZenkaiBooster-Setup-x64.exe)
    und ausführen (*für alle Benutzer* oder *nur für mich*).
-2. nanos world starten, dann 47 FRAMECORE öffnen.
-3. **START** drücken und die Windows-Abfrage nach Administratorrechten bestätigen.
+2. Beim ersten Start die kurze Einführung durchgehen (siehe unten).
+3. nanos world starten, dann 47 FRAMECORE öffnen.
+4. **START** drücken und die Windows-Abfrage nach Administratorrechten bestätigen.
+
+### Erster Start
+
+<p align="center">
+  <img src="docs/screenshots/splash.png" alt="Startbildschirm mit echtem Ladefortschritt" width="46%">
+</p>
+
+Beim Start zeigt ein kurzer Startbildschirm, welche Teile tatsächlich geladen sind. Er verschwindet, sobald das
+Hauptfenster bereit ist, und wartet nie künstlich.
+
+Beim allerersten Start zeigt 47 FRAMECORE statt des Dashboards eine Einführung in drei Schritten:
+
+1. **Systemanforderungen**: Minimum, Empfohlen und Oberklasse, so wie Zenkai sie veröffentlicht. Die FPS-Angaben
+   stammen von Zenkai und sind keine Leistungsgarantie von 47 FRAMECORE.
+2. **Systemstabilität und Fehlerdiagnose**: Hinweise zu Abstürzen, Black-Screens und Freezes, ein Link zur offiziellen
+   Downloadseite von [OCCT](https://www.ocbase.com/download-personal) und Schritt-für-Schritt-Anleitungen für VRAM-,
+   GPU-, RAM- und CPU-Tests. Die Tests sind freiwillig; 47 FRAMECORE installiert oder startet OCCT nicht.
+3. **Weitere Hilfe**: was bei Hardwarefehlern und bei Windows- oder Treiberproblemen zu tun ist. Danach öffnet
+   **47 FRAMECORE STARTEN** das Dashboard.
+
+„Weiter“ wird auf Seite 1 nach 10 Sekunden und auf Seite 2 nach 20 Sekunden frei. Während der Einführung ändert
+47 FRAMECORE nichts am System und braucht keine Administratorrechte. Wer die App vorher schließt, sieht die Einführung
+beim nächsten Start wieder. Bestehende Installationen bekommen sie nach einem Update nicht aufgezwungen. Erneut öffnen
+lässt sie sich unter *Einstellungen → Allgemein → Einführung anzeigen*.
+
+<p align="center">
+  <img src="docs/screenshots/onboarding-requirements.png" alt="Einführung, Schritt 1: Systemanforderungen laut Zenkai" width="32%">
+  <img src="docs/screenshots/onboarding-stability.png" alt="Einführung, Schritt 2: Stabilitätstests mit OCCT" width="32%">
+  <img src="docs/screenshots/onboarding-finish.png" alt="Einführung, Schritt 3: weitere Hilfe und Abschluss" width="32%">
+</p>
 
 Updates kommen über GitHub, sind signiert und werden erst nach deiner Zustimmung installiert. Deinstallieren geht
 über *Einstellungen → Apps*, offene Änderungen werden dabei zurückgesetzt.

@@ -184,6 +184,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         if (_journal.HasPendingEntries)
             AddLog("Hinweis: Das Änderungsprotokoll enthält noch offene Einträge aus einer früheren Sitzung.");
 
+#if DEBUG
         if (DemoMode.IsActive)
         {
             // Screenshot mode: no process scan – real PIDs, paths and windows of this PC are never read or shown.
@@ -192,6 +193,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             InitializeSettings();
             return;
         }
+#endif
+
+        // Before game detection: with the onboarding open nothing may be started (see MainViewModel.Onboarding.cs).
+        OpenOnboardingIfPending();
 
         try
         {
@@ -492,16 +497,39 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
 
     // ================================================================== view activity (called by the main window)
     /// <summary>
-    /// Tells the view model how visible the dashboard is. Hidden freezes dashboard bindings (the in-game overlay keeps
-    /// updating), Background refreshes at 1 Hz, Foreground at 4 Hz. Becoming more visible applies the latest data at once.
+    /// Tells the view model how visible the dashboard is. Foreground refreshes the dashboard at 4 Hz, Background at 1 Hz.
+    /// Hidden (minimized or in the notification area) stops the presentation pump completely: no UI timer, no binding
+    /// updates, no frametime graph. Measuring, the Adaptive Core Engine, the stabilizer, the bottleneck analysis, ELITE,
+    /// the watchdog and the in-game overlay run on their own threads/timers and are not affected – they only publish into
+    /// <c>_pendingSnapshot</c> / <c>_pendingAdaptive</c>. Becoming visible again applies the newest values in one pass (no
+    /// backlog: only the latest snapshot is kept) and restarts the single UI timer.
     /// </summary>
     public void SetViewActivity(ViewActivity activity)
     {
         if (activity == _viewActivity) return;
         bool moreVisible = activity > _viewActivity;
+        bool wasHidden = _viewActivity == ViewActivity.Hidden;
         _viewActivity = activity;
         if (moreVisible) _forceViewRefresh = true;
         SetDetectorIdle(activity == ViewActivity.Hidden);
+        UpdatePresentationTimer();
+        // shown again: the current values at once instead of up to one timer interval later
+        if (wasHidden && activity != ViewActivity.Hidden && _uiTimer.IsEnabled) OnUiTick(null, EventArgs.Empty);
+    }
+
+    /// <summary>The dashboard is visible (not minimized, not in the notification area).</summary>
+    public bool IsViewVisible => _viewActivity != ViewActivity.Hidden;
+
+    /// <summary>
+    /// The one presentation timer runs only while a boost runs and the dashboard can be seen. Idempotent – Start() on a
+    /// running DispatcherTimer does not add a second one.
+    /// </summary>
+    private void UpdatePresentationTimer()
+    {
+        bool run = !IsShutdown && State == AppState.Boosting && _viewActivity != ViewActivity.Hidden;
+        if (run == _uiTimer.IsEnabled) return;
+        if (run) _uiTimer.Start();
+        else _uiTimer.Stop();
     }
 
     /// <summary>
@@ -929,6 +957,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     private async Task FixAsync(DiagnosticFinding? finding)
     {
         if (IsShutdown || finding?.FixActionId is not string actionId || _game is null || IsBusy) return;
+        if (BlockedByOnboarding("Korrektur")) return;
         if (_isDesignPreview)
         {
             AddLog("Design-Vorschau – Korrekturen sind deaktiviert.");
@@ -998,6 +1027,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     private async Task StartBoostAsync(bool skipConsent)
     {
         if (IsShutdown || IsBusy || State != AppState.Ready || _game is null) return;
+        if (BlockedByOnboarding("Boost")) return;
         if (_boostBlockedByUpdate)
         {
             AddLog("Boost nicht gestartet – ein Update wird gerade installiert.");
@@ -1053,7 +1083,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         State = AppState.Boosting;
         StatusText = "Boost wird gestartet …";
         AddLog("Boost wird gestartet …");
-        _uiTimer.Start();
+        UpdatePresentationTimer(); // only while the dashboard can be seen
 
         try
         {
@@ -1671,6 +1701,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         FixCommand?.RaiseCanExecuteChanged();
         RecheckCommand?.RaiseCanExecuteChanged();
         DismissErrorCommand?.RaiseCanExecuteChanged();
+        _showOnboardingCommand?.RaiseCanExecuteChanged();
         // Einstellungen → automatischer Boost: deferred so it never runs inside a state transition.
         if (_cfg.Settings.AutoBoostOnGameStart && State == AppState.Ready) Post(TryAutoBoost);
     }

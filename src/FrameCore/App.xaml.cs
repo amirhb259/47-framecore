@@ -224,14 +224,24 @@ public partial class App : Application
 
         // 5./6. main window ---------------------------------------------------------------
         bool autoStart = HasArg(args, ArgElevatedStart) && Elevation.IsElevated;
+        // Tray start: autostart with --tray, or "Minimierter Start" for an ordinary start (never for elevated/update relaunches,
+        // never while the first-launch onboarding is still due – it has to be seen). A tray start shows no splash either.
+        bool startInTray = !relaunched && !Config.Settings.IsOnboardingPending &&
+                           (HasArg(args, UI.WindowsAutoStart.TrayArgument) || Config.Settings.StartMinimizedToTray);
+        // Splash: own thread, real milestones only, closed as soon as the main window has rendered (no minimum time).
+        UI.StartupSplash? splash = startInTray || uiSnapshot ? null : UI.StartupSplash.Show(SplashSteps, AppInfo.DisplayVersion);
+        splash?.Report("Konfiguration und Änderungsjournal geladen", 1);
         try
         {
             _viewModel = new MainViewModel(Config, Journal, autoStart);
+            splash?.Report(Config.Settings.AutoDetectGame ? "Spielerkennung und Hardwareanalyse gestartet" : "Hardwareanalyse gestartet", 2);
             // Theme before the first window: snapshot the original palette, then apply the saved theme.
             UI.ThemeManager.Initialize(Resources);
             UI.ThemeManager.Apply(Config.Settings.Theme, Config.Settings.CustomAccent);
+            splash?.Report($"Design „{UI.ThemeManager.Current.Name}“ angewendet", 3);
             var window = new UI.MainWindow(_viewModel);
             MainWindow = window;
+            splash?.Report("Oberfläche aufgebaut – erste Darstellung …", 4);
             var vm = _viewModel;
             string? postUpdateFrom = postUpdate && SemVer.TryParse(oldVersion ?? "", out _) ? oldVersion : null;
             string? updateFailure = updateFailed ? SanitizeReason(failReason) : null;
@@ -239,16 +249,23 @@ public partial class App : Application
             onRendered = (_, _) =>
             {
                 window.ContentRendered -= onRendered;
+                LogStartupTime();
+                if (splash is not null)
+                {
+                    splash.Complete(vm.IsOnboardingOpen ? "Bereit – Einführung wird geöffnet" : "Bereit");
+                    window.RevealAfterSplash();
+                }
                 OnMainWindowRendered(vm, postUpdate, postUpdateFrom, updateFailure, deferRecovery, explicitRecover);
             };
             window.ContentRendered += onRendered;
-            // Tray start: autostart with --tray, or "Minimierter Start" for an ordinary start (never for elevated/update relaunches).
-            window.StartHiddenInTray = !relaunched && (HasArg(args, UI.WindowsAutoStart.TrayArgument) || Config.Settings.StartMinimizedToTray);
+            window.StartHiddenInTray = startInTray;
+            if (splash is not null) window.PrepareRevealAfterSplash();
             window.Show();
             Log.Info(Src, autoStart ? "Hauptfenster geöffnet (Auto-Start nach Rechteerhöhung)" : "Hauptfenster geöffnet");
         }
         catch (Exception ex)
         {
+            splash?.Abort();
             Log.Error(Src, "Hauptfenster konnte nicht erstellt werden", ex);
             EmergencyRestore();
             ShowMessage($"Das Hauptfenster konnte nicht geöffnet werden:\n{ex.Message}\n\nDetails im Protokoll:\n{AppPaths.LogDir}",
@@ -414,6 +431,20 @@ public partial class App : Application
             Name = "FrameCoreUpdateHelper"
         };
         thread.Start();
+    }
+
+    /// <summary>Startup milestones shown by the splash: config + journal, engine, theme, window, first frame.</summary>
+    private const int SplashSteps = 5;
+
+    private static void LogStartupTime()
+    {
+        try
+        {
+            using var self = System.Diagnostics.Process.GetCurrentProcess();
+            var ms = (DateTime.Now - self.StartTime).TotalMilliseconds;
+            Log.Info(Src, string.Format(CultureInfo.InvariantCulture, "Start bis zur ersten Darstellung: {0:0} ms", ms));
+        }
+        catch (Exception ex) { Log.Debug(Src, "Startdauer nicht ermittelbar: " + ex.Message); }
     }
 
     /// <summary>Runs once after the main window has been rendered for the first time.</summary>
