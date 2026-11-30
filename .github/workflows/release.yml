@@ -22,6 +22,11 @@ on:
         description: 'Version ohne "v" (z. B. 2.0.1 oder 2.1.0-beta.1). Der Tag v<version> wird auf dem gewählten Commit erstellt.'
         required: true
         type: string
+      prerelease:
+        description: 'Als Pre-Release veröffentlichen (Auto-Updater und /releases/latest ignorieren es). Später unverändert freigeben: gh release edit v<version> --prerelease=false --latest'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -63,6 +68,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           $raw = if ($env:EVENT_NAME -eq 'workflow_dispatch') { $env:INPUT_VERSION } else { $env:REF_NAME }
@@ -89,13 +95,19 @@ jobs:
           if ($propsVersion -cne $v) {
             throw "Tag $tag passt nicht zu <Version>$propsVersion</Version> in Directory.Build.props – Release abgebrochen. Erst die Version anpassen und committen, dann taggen."
           }
-          $pre = if ($v.Contains('-')) { 'true' } else { 'false' }
+          # A SemVer suffix (2.1.0-beta.1) is always a pre-release on the beta channel. A plain version may be published
+          # as a GitHub pre-release on manual dispatch (release candidate awaiting a final runtime test): its signed manifest
+          # stays on the stable channel, so promoting it later (gh release edit --prerelease=false --latest) ships exactly
+          # the tested bits – until then the auto-updater ignores it, because it skips GitHub pre-releases.
+          $suffix = $v.Contains('-')
+          $manualPre = $env:EVENT_NAME -eq 'workflow_dispatch' -and $env:INPUT_PRERELEASE -eq 'true'
+          $pre = if ($suffix -or $manualPre) { 'true' } else { 'false' }
           "version=$v"    | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "tag=$tag"      | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "prerelease=$pre" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "VERSION=$v"    | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "TAG=$tag"      | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "CHANNEL=$(if ($pre -eq 'true') { 'beta' } else { 'stable' })" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CHANNEL=$(if ($suffix) { 'beta' } else { 'stable' })" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "Release $tag (Prerelease: $pre)"
 
       - name: Setup .NET 8
