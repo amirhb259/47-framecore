@@ -25,6 +25,10 @@
 
 ## Funktionen
 
+- **Ein START für alles** – ein einziger START-/STOP-Knopf. Adaptive Core Engine, ELITE SYSTEM MODE, SMART FPS
+  STABILIZER, Frame-Pacing, CPU-/GPU-/Speicher-/E/A-Optimierung, Hintergrundprozesse und Energieverwaltung laufen in
+  einer koordinierten Sitzung. Die Engine entscheidet anhand der Messwerte, was hilft. Ein kompakter Startdialog,
+  der Treiber-FPS-Limiter nur mit gesondertem Häkchen.
 - **SMART FPS STABILIZER** – erkennt Ruckler und deren Ursache aus zeitgleich gemessenen Systemsignalen (DPC/ISR,
   Auslagerung, VRAM, Datenträger, CPU- und GPU-Konkurrenz). Passende Maßnahmen werden per A/B/A an Ruckler-Rate und
   Frametime-Jitter geprüft, ein Wächter nimmt nachlassende Maßnahmen zurück, dazu gibt es Latenzhinweise und einen
@@ -32,7 +36,7 @@
   Details: [Funktionsweise](docs/FUNKTIONSWEISE.md#smart-fps-stabilizer-ab-24)
 - **ELITE SYSTEM MODE** – tiefgreifende Systemoptimierung auf Scheduler-, GPU-Scheduler- und Energieverwaltungsebene:
   GPU-Scheduling-Priorität für nanos world, Kern-Aufteilung zwischen Spiel und System abhängig von P-/E-Kernen,
-  3D-V-Cache-CCD und gemessener Interrupt-/DPC-Last, EPP/Boost/Kernparken. Nur nach ausdrücklicher Bestätigung, jede
+  3D-V-Cache-CCD und gemessener Interrupt-/DPC-Last, EPP/Boost/Kernparken. Teil des einen START (Zustimmung im Startdialog), jede
   Maßnahme A/B/A-gemessen, Notabschaltung und vollständige Rücknahme. [Details](docs/ELITE.md)
 - **Engpassgesteuerte Adaptive Core Engine** – erkennt, ob CPU, Game-Thread, GPU, RAM, VRAM, Datenträger, Hintergrundlast
   oder eine Taktbegrenzung bremst, testet nur dazu passende Maßnahmen im A/B/A-Verfahren und behält nur, was messbar hilft.

@@ -6,6 +6,33 @@ Der Abschnitt einer Version wird beim Release automatisch in das signierte Updat
 
 ## [Unreleased]
 
+## [2.5.0] – 2026-11-30
+
+### Neu
+- **Ein START für alles (Unified Boost Engine):** Es gibt nur noch einen START-/STOP-Knopf. Adaptive Core Engine,
+  ELITE SYSTEM MODE, SMART FPS STABILIZER, Frame-Pacing, CPU-, GPU-, Speicher-, E/A-, Hintergrund- und
+  Energieoptimierung laufen in einer koordinierten Sitzung. Nach dem Start ist nichts mehr einzuschalten.
+- **Ein kompakter Startdialog** fasst alle Sicherheitsbestätigungen zusammen. Der Treiber-FPS-Limiter braucht dort ein
+  eigenes, nie vorausgewähltes Häkchen und gilt nur für diesen Boost. Beim automatischen Boost bei Spielstart bleibt
+  er aus.
+- **Neues Dashboard:** eine klare Übersicht mit Spielstatus, Boost-Status in Alltagssprache („Testet: …“, „Optimiert –
+  3 Maßnahmen aktiv“), FPS, 1 % Low, Frametime-Stabilität (0–100), Auslastung, Hauptengpass, aktiven Optimierungen und
+  gemessenen Verbesserungen. Engpass-Analyse, Stabilizer-Metriken, Temperaturen, die Experimente der Adaptive Core
+  Engine und das Protokoll stehen in aufklappbaren Bereichen unter *Details*.
+- Großer START-Knopf mit Power-Symbol, einheitliche Vektor-Symbole, Abstände und Schriftgrößen in allen Themes,
+  zurückhaltende Animationen. Während des Boosts stehen Hintergrund- und Partikeleffekte still, damit das Fenster dem
+  Spiel keine Leistung nimmt.
+
+### Geändert
+- **ELITE SYSTEM MODE** hat keinen eigenen Aktivieren-Knopf mehr. Er wird beim Start automatisch einbezogen, wenn
+  dieser PC profitiert. Die Notabschaltung per Tastenkürzel bleibt.
+- **Engine-Koordination:** Energieplan-Wechsel und Elite-Prozessor-Energieverwaltung sowie CPU-Set-Begrenzung und
+  Elite-Kernaufteilung schreiben dieselben Einstellungen. Ist eine Maßnahme behalten, wird die andere nicht getestet.
+  Ändert sich der Systemzustand während einer Messung von außen (z. B. durch die Notabschaltung), wird das laufende
+  A/B/A-Experiment verworfen statt verfälscht ausgewertet.
+- Die Schalter für SMART FPS STABILIZER und Smart-Limiter im Dashboard entfallen. Der Stabilizer läuft immer mit, der
+  Limiter nur mit der Zustimmung im Startdialog. Live-Umschaltungen während einer Messung sind damit ausgeschlossen.
+
 ## [2.4.0] – 2026-11-30
 
 ### Neu

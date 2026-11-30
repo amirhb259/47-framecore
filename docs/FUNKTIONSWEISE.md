@@ -7,11 +7,11 @@ Technische Details zu Ablauf, Adaptive Core Engine, Updates und allen Systemänd
 1. App starten – sie wartet auf `NanosWorld-Win64-Shipping.exe`.
 2. Sobald das Spiel läuft: **Vorab-Diagnose** – welche GPU rendert das Spiel (iGPU-Falle), Windows-Grafikeinstellung,
    Energieplan, Treiber-FPS-Limits (AMD), Akkubetrieb, Speicherausbau und Laufwerkstyp. Kritisches lässt sich per Klick beheben.
-3. **START** → Warnhinweis bestätigen → UAC → die App startet mit Adminrechten neu und beginnt den Boost.
-4. Im Dashboard siehst du live FPS, Frametimes, 1 %/0,1 % Lows, CPU/GPU-Last, Temperaturen, die Engpass-Analyse und
-   die Arbeit der **Adaptive Core Engine**. FPS-Overlay im Spiel ein/aus: Schalter im Dashboard oder `Strg+O` im
+3. **START** (nur bei eindeutig erkanntem Spiel) → ein kompakter Startdialog mit einer Zustimmung für alles (Adaptive Core Engine, ELITE SYSTEM MODE, SMART FPS STABILIZER) und einem gesonderten Häkchen für den optionalen Treiber-FPS-Limiter → UAC → der Boost läuft. Weitere Schalter gibt es nicht.
+4. Die Übersicht zeigt FPS, 1 % Low, Frametime-Stabilität, Auslastung, den Hauptengpass, aktive Optimierungen und gemessene Verbesserungen. Unter *Details* stehen Engpass-Analyse, Stabilizer-Metriken, Temperaturen,
+   die Experimente der **Adaptive Core Engine** und das Protokoll. FPS-Overlay im Spiel ein/aus: Schalter in der Statuskarte oder `Strg+O` im
    Booster-Fenster (kein globaler Hotkey – solange das Spiel den Fokus hat, kommt `Strg+O` beim Spiel an).
-5. Spiel beenden oder **BOOST BEENDEN & WIEDERHERSTELLEN** → alles wird zurückgesetzt.
+5. Spiel beenden oder **STOP** → alles wird zurückgesetzt.
 
 ### Adaptive Core Engine
 
@@ -37,7 +37,7 @@ Technische Details zu Ablauf, Adaptive Core Engine, Updates und allen Systemänd
 ### SMART FPS STABILIZER (ab 2.4)
 
 Der Stabilizer ist Teil der Adaptive Core Engine, es gibt keinen zweiten Optimierer. Er nutzt dasselbe Journal und
-dieselben A/B/A-Experimente. Schalter: Dashboard → *SMART FPS STABILIZER* (Standard an), *Smart-Limiter* (Standard aus).
+dieselben A/B/A-Experimente. Er läuft in jedem Boost mit. Der Treiber-Limiter braucht das gesonderte Häkchen im Startdialog.
 
 - **Messen:** Ruckler pro Minute (Frame > 2× rollierender Median und ≥ 4 ms darüber), Jitter (mittlere Differenz
   aufeinanderfolgender Frametimes), P95/P99/P99,9 und 0,1 % Low über 60 s. 0,1 % Low und P99,9 erst ab 2.000 Frames.

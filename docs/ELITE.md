@@ -7,15 +7,26 @@ wie der Rest der App: **nur messbarer Nutzen, alles umkehrbar, nichts am Spiel s
 
 ## Aktivierung
 
-1. Boost starten (Administratorfreigabe per UAC), nanos world muss laufen und eindeutig erkannt sein
-   (mehrstufige Spielerkennung: Pfad, Unreal-Struktur, Dateimetadaten, Prozessidentität, Spielfenster).
-2. Im Dashboard bei **ELITE SYSTEM MODE** auf *Aktivieren …* klicken. Die App misst kurz die Interrupt-Verteilung und
-   liest Topologie und Energieplan.
-3. Ein Bestätigungsdialog zeigt die **Änderungsübersicht für genau diesen PC**: welche Maßnahmen geprüft werden, welche
-   übersprungen werden und warum. Erst nach dem Häkchen und *ELITE AKTIVIEREN* wird irgendetwas verändert.
+Ab 2.5 gibt es keine eigene Aktivierung mehr. Der Elite-Modus gehört zum einen **START** und wird automatisch
+einbezogen:
 
-Ausschalten: Schaltfläche *Deaktivieren*, **Notabschaltung `Strg+Umschalt+F12`** (systemweit, auch im Spiel; unter Einstellungen → Spiel & Boost änderbar), Boost
-beenden, Spiel schließen – jeweils mit sofortiger Rücknahme aller Elite-Änderungen.
+1. nanos world muss laufen und eindeutig erkannt sein (mehrstufige Spielerkennung: Pfad, Unreal-Struktur,
+   Dateimetadaten, Prozessidentität, Spielfenster). Erst dann ist START verfügbar.
+2. Der Startdialog nennt den Elite-Modus ausdrücklich. Die eine Zustimmung gilt für den gesamten Boost, danach
+   fragt Windows nach Administratorrechten (UAC).
+3. Beim Start misst die App kurz die Interrupt-Verteilung und liest Topologie und Energieplan. Bringt auf diesem PC
+   mindestens eine Elite-Maßnahme etwas, wird der Modus einbezogen. Jede Maßnahme muss sich wie alle anderen im
+   A/B/A-Test beweisen.
+
+Ausschalten: **Notabschaltung `Strg+Umschalt+F12`** (systemweit, auch im Spiel; unter Einstellungen → Spiel & Boost
+änderbar; der übrige Boost läuft weiter), STOP oder Spiel schließen – jeweils mit sofortiger Rücknahme aller
+Elite-Änderungen.
+
+**Koordination mit der übrigen Engine:** Elite-Prozessor-Energieverwaltung und Energieplan-Wechsel schreiben dieselben
+Energieeinstellungen. Elite-Kernaufteilung und CPU-Set-Begrenzung von Hintergrundprozessen setzen dieselben
+Standard-CPU-Sets. Beide Paare sind deshalb gegenseitig ausgeschlossen: Ist eine Maßnahme behalten, wird die andere
+nicht getestet. Eine Notabschaltung während einer Messung verwirft das laufende Experiment, weil sich der
+Systemzustand geändert hat.
 
 ## Maßnahmen
 
