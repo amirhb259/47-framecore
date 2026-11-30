@@ -1,12 +1,12 @@
 # Lizenzbedingungen – 47 ZENKAI BOOSTER
 
-**Proprietäre Freeware-Lizenz · Version 1.0 · Stand: 28. November 2026**
+**Proprietäre Freeware-Lizenz · Version 1.1 · Stand: 30. November 2026**
 
 Copyright © 2025-2026 amirhb259. Alle Rechte vorbehalten.
-Rechteinhaber ist der Entwickler von 47 ZENKAI BOOSTER (GitHub: `amirhb259`); die vollständige Anbieterkennzeichnung
-steht im Impressum der offiziellen Website.
+Rechteinhaber ist der Entwickler von 47 ZENKAI BOOSTER (GitHub: `amirhb259`); Kontakt über das GitHub-Repository
+`amirhb259/47-zenkai-booster`.
 
-> **Kurzfassung (nicht rechtsverbindlich):** Kostenlos nutzen – ja, dauerhaft. Weitergeben, verändern oder verkaufen – nein. Herunterladen nur von der offiziellen Website oder den GitHub Releases dieses Repositorys.
+> **Kurzfassung (nicht rechtsverbindlich):** Kostenlos nutzen – ja, dauerhaft. Weitergeben, verändern oder verkaufen – nein. Herunterladen nur über die GitHub Releases dieses Repositorys.
 
 ## 1. Geltungsbereich
 
@@ -46,9 +46,9 @@ Soweit gesetzlich zulässig und ohne vorherige schriftliche Zustimmung des Recht
 
 ## 5. Offizielle Bezugsquellen
 
-Offizielle Bezugsquellen sind ausschließlich die Website des Projekts und die GitHub Releases des Repositorys
+Offizielle Bezugsquelle sind ausschließlich die GitHub Releases des Repositorys
 `amirhb259/47-zenkai-booster`. Nur dort lassen sich Version, Prüfsumme und die kryptografische Signatur des Release-Manifests
-überprüfen. Links auf diese Quellen sind ausdrücklich erwünscht.
+überprüfen. Links auf diese Quelle sind ausdrücklich erwünscht.
 
 ## 6. Gesetzlich erlaubte Handlungen bleiben unberührt
 

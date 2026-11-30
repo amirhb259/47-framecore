@@ -2388,23 +2388,11 @@
                                         <!-- links -->
                                         <Border Style="{StaticResource Tile.Inner}" Margin="0,18,0,0" Padding="12,10">
                                             <StackPanel>
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <StackPanel VerticalAlignment="Center">
-                                                        <TextBlock Text="Offizielle Website" />
-                                                        <TextBlock Style="{StaticResource SettingsCaption}" Text="{Binding WebsiteDisplay, Mode=OneWay}" />
-                                                    </StackPanel>
-                                                    <Button Grid.Column="1" Style="{StaticResource Btn.Ghost}" Padding="12,7" VerticalAlignment="Center"
-                                                            Command="{Binding OpenLegalLinkCommand}" CommandParameter="website" Content="Website öffnen" />
-                                                </Grid>
+                                                <TextBlock Text="Offizielle Quelle: GitHub" />
+                                                <TextBlock Style="{StaticResource SettingsCaption}" Text="github.com/amirhb259/47-zenkai-booster – Releases, signierte Update-Manifeste, Sicherheitsrichtlinie." />
                                                 <WrapPanel Margin="0,10,0,0">
-                                                    <Button Style="{StaticResource Btn.Link}" Margin="0,0,16,4" Command="{Binding OpenLegalLinkCommand}" CommandParameter="lizenz" Content="Lizenzbedingungen" />
-                                                    <Button Style="{StaticResource Btn.Link}" Margin="0,0,16,4" Command="{Binding OpenLegalLinkCommand}" CommandParameter="datenschutz" Content="Datenschutz" />
-                                                    <Button Style="{StaticResource Btn.Link}" Margin="0,0,16,4" Command="{Binding OpenLegalLinkCommand}" CommandParameter="sicherheit" Content="Sicherheitshinweise" />
-                                                    <Button Style="{StaticResource Btn.Link}" Margin="0,0,16,4" Command="{Binding OpenLegalLinkCommand}" CommandParameter="impressum" Content="Impressum" />
+                                                    <Button Style="{StaticResource Btn.Link}" Margin="0,0,16,4" Command="{Binding OpenLegalLinkCommand}" CommandParameter="releases" Content="Releases" />
+                                                    <Button Style="{StaticResource Btn.Link}" Margin="0,0,16,4" Command="{Binding OpenLegalLinkCommand}" CommandParameter="sicherheit" Content="Sicherheitsrichtlinie" />
                                                     <Button Style="{StaticResource Btn.Link}" Margin="0,0,0,4" Command="{Binding OpenLegalLinkCommand}" CommandParameter="quellcode" Content="Quellcode" />
                                                 </WrapPanel>
                                             </StackPanel>

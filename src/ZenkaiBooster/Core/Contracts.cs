@@ -480,11 +480,8 @@ public static class AppInfo
     public const string GitHubOwner = "amirhb259";
     public const string GitHubRepo = "47-zenkai-booster";
 
-    /// <summary>
-    /// Official website (Cloudflare Pages). Must match the Pages project's subdomain / custom domain; the legal pages live
-    /// below it (impressum, datenschutz, lizenz, sicherheit).
-    /// </summary>
-    public const string WebsiteUrl = "https://47-zenkai-booster.pages.dev";
+    /// <summary>Public GitHub repository – the only official source (releases, license, security policy).</summary>
+    public const string RepoUrl = "https://github.com/" + GitHubOwner + "/" + GitHubRepo;
 
     /// <summary>Embedded copy of LICENSE.md (proprietary freeware terms) shown under Einstellungen → Rechtliches.</summary>
     public const string LicenseResourceName = "ZenkaiBooster.LICENSE.md";
@@ -496,7 +493,7 @@ public static class AppInfo
     private static string ReadLicense()
     {
         using var stream = typeof(AppInfo).Assembly.GetManifestResourceStream(LicenseResourceName);
-        if (stream is null) return $"Die Lizenzbedingungen sind unter {WebsiteUrl}/lizenz/ abrufbar.";
+        if (stream is null) return $"Die Lizenzbedingungen sind unter {RepoUrl}/blob/main/LICENSE.md abrufbar.";
         using var reader = new StreamReader(stream, System.Text.Encoding.UTF8);
         return reader.ReadToEnd();
     }

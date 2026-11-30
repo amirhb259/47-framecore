@@ -33,18 +33,34 @@ public class LegalInfoTests
     }
 
     [Fact]
-    public void Legal_links_are_fixed_https_targets_of_the_website_or_repository()
+    public void Legal_links_are_fixed_https_targets_of_the_github_repository()
     {
-        var website = new Uri(AppInfo.WebsiteUrl);
-        Assert.Equal("https", website.Scheme);
         foreach (var (key, url) in MainViewModel.LegalLinks)
         {
             var uri = new Uri(url);
             Assert.Equal("https", uri.Scheme);
-            Assert.True(uri.Host == website.Host || uri.Host == "github.com", $"{key}: {url}");
+            Assert.Equal("github.com", uri.Host);
+            Assert.StartsWith(AppInfo.RepoUrl, url);
         }
-        foreach (string required in new[] { "website", "lizenz", "datenschutz", "sicherheit", "impressum" })
+        foreach (string required in new[] { "releases", "sicherheit", "quellcode" })
             Assert.True(MainViewModel.LegalLinks.ContainsKey(required), required);
+    }
+
+    [Fact]
+    public void No_website_references_remain_in_app_installer_or_license()
+    {
+        string root = RepoRoot();
+        string[] files =
+        {
+            "LICENSE.md", "README.md", Path.Combine("installer", "Lizenz.rtf"), Path.Combine("installer", "ZenkaiBooster.iss"),
+            Path.Combine("src", "ZenkaiBooster", "UI", "MainWindow.xaml"), Path.Combine("src", "ZenkaiBooster", "Core", "Contracts.cs"),
+        };
+        foreach (string f in files)
+        {
+            string text = File.ReadAllText(Path.Combine(root, f));
+            Assert.DoesNotContain("pages.dev", text);
+            Assert.DoesNotContain("offiziellen Website", text);
+        }
     }
 
     [Fact]

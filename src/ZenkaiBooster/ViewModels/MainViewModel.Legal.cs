@@ -6,21 +6,18 @@ namespace ZenkaiBooster.ViewModels;
 
 /// <summary>
 /// Einstellungen → Rechtliches: license terms (embedded LICENSE.md), privacy and safety summary of the app, and links to
-/// the legal pages of the official website. Only the fixed URLs below can be opened – never text from config or network.
+/// links to the GitHub repository. Only the fixed URLs below can be opened – never text from config or network.
 /// </summary>
 public sealed partial class MainViewModel
 {
     public const string TabLegal = "legal";
 
-    /// <summary>Link targets (CommandParameter → URL). Fixed at compile time.</summary>
+    /// <summary>Link targets (CommandParameter → URL). Fixed at compile time; GitHub only.</summary>
     internal static readonly IReadOnlyDictionary<string, string> LegalLinks = new Dictionary<string, string>
     {
-        ["website"] = AppInfo.WebsiteUrl + "/",
-        ["lizenz"] = AppInfo.WebsiteUrl + "/lizenz/",
-        ["datenschutz"] = AppInfo.WebsiteUrl + "/datenschutz/",
-        ["sicherheit"] = AppInfo.WebsiteUrl + "/sicherheit/",
-        ["impressum"] = AppInfo.WebsiteUrl + "/impressum/",
-        ["quellcode"] = $"https://github.com/{AppInfo.GitHubOwner}/{AppInfo.GitHubRepo}",
+        ["releases"] = AppInfo.RepoUrl + "/releases",
+        ["sicherheit"] = AppInfo.RepoUrl + "/blob/main/SECURITY.md",
+        ["quellcode"] = AppInfo.RepoUrl,
     };
 
     private bool _isLicenseExpanded;
@@ -28,7 +25,6 @@ public sealed partial class MainViewModel
 
     public string LicenseMarkdown => AppInfo.LicenseText;
     public string LegalVersionLine => $"{AppInfo.ProductName} {AppInfo.DisplayVersion} · Proprietäre Freeware – kostenlos";
-    public string WebsiteDisplay => new Uri(AppInfo.WebsiteUrl).Host;
 
     public bool IsLicenseExpanded { get => _isLicenseExpanded; set => SetField(ref _isLicenseExpanded, value); }
 

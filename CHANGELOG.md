@@ -11,8 +11,9 @@ Der Abschnitt einer Version wird beim Release automatisch in das signierte Updat
   bleibt kostenlos; Weitergabe, Veränderung und kommerzielle Vermarktung sind ohne Zustimmung nicht gestattet.
 - **Zustimmung bei der Installation:** Der Installer zeigt die Lizenzbedingungen an; installiert wird erst nach „Ich akzeptiere
   die Vereinbarung“. Eine Kopie liegt als `LIZENZ.md` im Installationsordner.
-- **Einstellungen → Rechtliches:** Lizenzbedingungen im Volltext, Hinweise zu Datenschutz und Sicherheit sowie Links zu Website,
-  Impressum, Datenschutzerklärung und Sicherheitshinweisen. Links öffnen sich immer ohne Administratorrechte im Browser.
+- **Einstellungen → Rechtliches:** Lizenzbedingungen im Volltext, Hinweise zu Datenschutz und Sicherheit direkt in der App sowie
+  Links zu Releases, Sicherheitsrichtlinie und Quellcode auf GitHub. Links öffnen sich immer ohne Administratorrechte im Browser.
+  Einzige offizielle Bezugsquelle sind die GitHub Releases.
 
 ## [2.3.2] – 2026-11-28
 
