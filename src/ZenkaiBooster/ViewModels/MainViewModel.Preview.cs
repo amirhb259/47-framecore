@@ -34,6 +34,13 @@ public sealed partial class MainViewModel
                 "Chill begrenzt die Bildrate dynamisch – wird während des Boosts deaktiviert.", null));
             Findings.Add(new DiagnosticFinding("adapter", FindingSeverity.Ok, "Dedizierte Grafikkarte (Demo)",
                 "nanos world rendert auf der dedizierten Grafikkarte (Demo-Daten).", null));
+            if (Environment.GetEnvironmentVariable("ZB_UI_MANY_FINDINGS") == "1")
+            {
+                // layout review: a long list (scrolling inside the system check card)
+                for (int i = 1; i <= 6; i++)
+                    Findings.Add(new DiagnosticFinding("engine-ini-" + i, FindingSeverity.Warning, $"Engine.ini: Beispielhinweis {i} (Demo)",
+                        "Beispieltext für die Layoutprüfung – eine Einstellung in Engine.ini oder GameUserSettings.ini weicht vom empfohlenen Wert ab.", null));
+            }
             FindingsSummary = "1 Warnung(en)";
             StatusText = "Bereit für den Boost.";
             LastRestoreText = "7 Änderung(en) vollständig zurückgesetzt.";
@@ -43,6 +50,9 @@ public sealed partial class MainViewModel
         ResetMetrics();
         _boostStartedUtc = DateTime.UtcNow - TimeSpan.FromMinutes(12.4);
         GameAdapterText = "Dedizierte Grafikkarte (Demo)";
+        // Elite display only – the real OnEliteChanged would register the global emergency hotkey.
+        EliteActive = true;
+        EliteStatusText = "Aktiv";
         State = AppState.Boosting;
         StatusText = "Boost aktiv – die Adaptive Core Engine misst und optimiert nanos world.";
         AddLog("Radeon Chill deaktiviert.");
@@ -107,15 +117,36 @@ public sealed partial class MainViewModel
         for (int i = 0; i < cores.Length; i++)
             cores[i] = i == 2 ? 92 + _previewRng.NextDouble() * 6 : 18 + _previewRng.NextDouble() * (i < 8 ? 50 : 22);
 
+        // DEBUG design preview only – sample values (no real measurement).
         return new MetricsSnapshot(DateTime.Now,
-            new FrameStats(1000.0 / avg, avg, low1, low01, sorted[^1], 712, frames),
+            new FrameStats(1000.0 / avg, avg, low1, low01, sorted[^1], 712, frames) { SpikesPerMinute = 4.2, JitterMs = 0.62 },
             new CpuTelemetry(41 + _previewRng.NextDouble() * 4, 33 + _previewRng.NextDouble() * 3, 94 + _previewRng.NextDouble() * 4, 13512,
                 8.2, cores, 5050 - _previewRng.NextDouble() * 60),
             new GpuTelemetry(true, "ADLX", "Dedizierte Grafikkarte (Demo)", 96 + _previewRng.NextDouble() * 3, 2970, 2518, 62, 78, 287,
                 9830, 16304, false, false, null),
             Bottleneck.GpuBound,
-            "Die Grafikkarte ist voll ausgelastet – das ist das optimale Ziel. Mehr FPS nur über Grafikeinstellungen.");
+            "Die Grafikkarte ist voll ausgelastet – das ist das optimale Ziel. Mehr FPS nur über Grafikeinstellungen.")
+        {
+            Pressure = new SystemPressure(32604, 14210 - _previewRng.Next(0, 200), 21500, 37400, 2, 6, 0.4, "0 C:", 1.2, 0.3, 850, 100, 99, false),
+            Report = PreviewReport()
+        };
     }
+
+    /// <summary>DEBUG design preview only – sample bottleneck report for the "Engpass-Analyse" section.</summary>
+    private static BottleneckReport PreviewReport() => new(DateTime.Now, LimitKind.Gpu, "GPU-Limit (optimal)",
+        "Grafikkarte zu 97 % ausgelastet, Game-Thread bei 95 % eines Kerns – die FPS bestimmt die GPU.",
+        "Mehr FPS nur über Grafikeinstellungen, Auflösung oder Upscaling – CPU-seitige Änderungen bringen hier nichts.",
+        new[]
+        {
+            new LimitFinding(LimitKind.Gpu, "GPU-Limit", "GPU-Auslastung 97 % über 30 s.", 42),
+            new LimitFinding(LimitKind.BackgroundContention, "Hintergrundlast", "msedge.exe nimmt den Spiel-Kernen 21 ms/s.", 18)
+        },
+        new[]
+        {
+            new SignalStatus("GPU-Auslastung", true, "97 %", "ADLX"),
+            new SignalStatus("CPU-Temperatur", false, null, "Sensor nicht verfügbar")
+        },
+        4.2);
 
     /// <summary>Design preview: fixed Adaptive Core state instead of the demo experiments (layout review of edge cases).</summary>
     internal AdaptiveCoreStatus? PreviewAdaptiveOverride { get; set; }
@@ -155,6 +186,9 @@ public sealed partial class MainViewModel
             new ExperimentRecord("e3", "High-QoS für nanos world", "Ausnahme von der Energiedrosselung für Spiel und Threads",
                 now.AddMinutes(-6), ExperimentOutcome.Reverted, 146.4, 145.1, 108.0, 106.3, -0.9,
                 "Zurückgesetzt: kein messbarer Vorteil."),
+            new ExperimentRecord("e3b", "GPU-Scheduling-Priorität „Hoch“", "ELITE: GPU-Scheduler bevorzugt nanos world",
+                now.AddMinutes(-3), ExperimentOutcome.Kept, 145.2, 146.9, 106.1, 108.0, 1.2,
+                "Behalten: +1,2 % FPS, 1 % Low +1,8 %; Kontrolle fiel auf die Basislinie zurück."),
             new ExperimentRecord("e4", "EcoQoS für Hintergrundlast", "msedge, steamwebhelper → EcoQoS + niedrigere Priorität",
                 now.AddSeconds(-40), ExperimentOutcome.Running, 146.3, null, 107.9, null, null, "Messung läuft (9/15 s)")
         };
@@ -174,8 +208,14 @@ public sealed partial class MainViewModel
             latency, new[] { "Konkurrenten drosseln: Ruckler 11,2 → 4,1/min, Jitter −18,0 %, 1 % Low +3,1 %, Ø FPS +0,4 %" },
             "Aus (optional – senkt die Ø FPS bewusst für gleichmäßigere Frametimes)", 2);
 
+        // Same text format as AdaptiveCoreEngine.DescribeKept ("Name (+x,x %): Beschreibung").
         return new AdaptiveCoreStatus("Experiment 4: EcoQoS für Hintergrundlast – Messung 9/15 s", scheduler, experiments,
-            new[] { "Energieplan „Höchstleistung“ (100 % Prozessorzustand, Netzbetrieb)" }) { Stabilizer = stab };
+            new[]
+            {
+                "Energieplan Höchstleistung (+3,8 %): Höchstleistung + 100 % Prozessorzustand (Netzbetrieb)",
+                "Konkurrenten drosseln (+3,1 %): msedge, steamwebhelper → niedrigere Priorität während Rucklern",
+                "GPU-Scheduling-Priorität „Hoch“ (+1,2 %): ELITE – der GPU-Scheduler bevorzugt nanos world"
+            }) { Stabilizer = stab };
     }
 }
 #endif

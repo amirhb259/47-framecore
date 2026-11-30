@@ -34,3 +34,6 @@ Desktop.ini
 
 # local Claude Code worktrees / session data
 .claude/
+
+# UI review snapshots (local design review, not part of the build)
+.ui-review/

@@ -153,7 +153,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         StartCommand = new RelayCommand(() => _ = StartBoostAsync(skipConsent: false),
             () => State == AppState.Ready && !IsBusy && _game is { IsReadyForBoost: true } && !_boostBlockedByUpdate);
         StopCommand = new RelayCommand(() => _ = StopBoostAsync(gameExited: false),
-            () => State == AppState.Boosting && !IsBusy && _session is not null);
+            // The DEBUG design preview shows STOP enabled; StopBoostAsync is a no-op there (no session exists).
+            () => State == AppState.Boosting && !IsBusy && (_session is not null || _isDesignPreview));
         FixCommand = new RelayCommand(p => _ = FixAsync(p as DiagnosticFinding),
             p => p is DiagnosticFinding { FixActionId: not null } && State == AppState.Ready && !IsBusy);
         RecheckCommand = new RelayCommand(() => { if (_game is not null) StartPreflight(_game); },
@@ -346,7 +347,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     public string GameImagePath { get => _gameImagePath; private set => SetField(ref _gameImagePath, value); }
 
     private int _gamePid;
-    public int GamePid { get => _gamePid; private set => SetField(ref _gamePid, value); }
+    public int GamePid
+    {
+        get => _gamePid;
+        private set { if (SetField(ref _gamePid, value)) OnPropertyChanged(nameof(GameStatusLine)); }
+    }
 
     private bool _isPreflightRunning;
     public bool IsPreflightRunning
@@ -1082,6 +1087,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             _fullscreenHintShown = false;
             Overlay.OnSessionStarted();
             UpdateOverlayVisibility();
+            Post(RefreshDashboard);     // "Startet …" → current activity once IsBusy is cleared (finally block)
         }
         catch (Exception ex)
         {
@@ -1294,7 +1300,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     private void OnProgress(string message)
     {
         if (IsShutdown || string.IsNullOrWhiteSpace(message)) return;
-        if (State == AppState.Boosting) StatusText = message;
+        if (State == AppState.Boosting)
+        {
+            StatusText = message;
+            if (IsBusy) BoostSubline = message;
+        }
         AddLog(message);
     }
 
@@ -1347,16 +1357,20 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         };
         if (!refresh) return;
 
+        bool dashboardChanged = false;
         if (_dashboardStale && _lastSnapshot is not null)
         {
             _dashboardStale = false;
             ApplySnapshot(_lastSnapshot);
+            dashboardChanged = true;
         }
         if (_adaptivePanelStale)
         {
             _adaptivePanelStale = false;
             AdaptivePanel.Apply(Adaptive);
+            dashboardChanged = true;
         }
+        if (dashboardChanged) RefreshDashboard();
 
         var elapsed = now - _boostStartedUtc;
         if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
@@ -1499,6 +1513,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         Verdict = Bottleneck.Unknown;
         VerdictText = "Sammle Messdaten …";
         ApplyReport(null);
+        ResetDashboard();
     }
 
     // ================================================================== overlay

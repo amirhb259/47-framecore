@@ -12,7 +12,7 @@ namespace ZenkaiBooster.UI;
 
 /// <summary>
 /// DEBUG-only design preview:
-/// <c>ZB_UI_PREVIEW=ready|boost|adaptive|restoring|error|update|update-dl|update-error|toast|toast-error</c>
+/// <c>ZB_UI_PREVIEW=ready|boost|adaptive|details|restoring|error|update|update-dl|update-error|toast|toast-error|settings|sysprofile|elite|notes|consent|editor</c>
 /// (combinable with '+', e.g. <c>boost+update</c>). The update states are rendered from a stand-in object with the same
 /// bindable surface as UpdateViewModel, because the real updater cannot be put into those states without a release.
 /// Not compiled in Release builds.
@@ -112,9 +112,20 @@ public partial class MainWindow
         var modes = new HashSet<string>(raw.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
             StringComparer.OrdinalIgnoreCase);
 
-        bool boost = modes.Contains("boost") || modes.Contains("adaptive");
+        bool boost = modes.Contains("boost") || modes.Contains("adaptive") || modes.Contains("details");
         _vm.ApplyDesignPreview(ready: modes.Contains("ready"), boost: boost);
-        if (modes.Contains("adaptive")) AdaptiveTab.IsChecked = true;
+        // "adaptive": Details page with the Adaptive Core section open; "details": Details page with every section open.
+        if (modes.Contains("adaptive")) Loaded += (_, _) => ShowDetailsSection("SectionAdaptive");
+        if (modes.Contains("details"))
+            Loaded += (_, _) =>
+            {
+                foreach (var name in new[] { "SectionStability", "SectionHardware", "SectionAdaptive", "SectionLog" })
+                    if (FindName(name) is System.Windows.Controls.Expander x) x.IsExpanded = true;
+                DetailsTab.IsChecked = true;
+            };
+        // ZB_UI_DETAILS_SCROLL=<dip>: scrolls the Details page (layout review of the lower sections).
+        if (double.TryParse(Environment.GetEnvironmentVariable("ZB_UI_DETAILS_SCROLL"), out double scroll))
+            Loaded += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() => DetailsPage.ScrollToVerticalOffset(scroll)));
         if (modes.Contains("notes"))
         {
             // Reproduces the "Aktive Optimierungen" state with nothing kept but plan notes (GPU-bound) – the overlap case.

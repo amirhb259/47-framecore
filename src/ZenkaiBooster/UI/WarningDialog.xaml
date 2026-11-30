@@ -105,14 +105,12 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Grid Width="36" Height="36" VerticalAlignment="Center">
-                    <Ellipse Fill="{DynamicResource L.1FFF2038}" />
-                    <Path Data="M 18,10 L 27,26 L 9,26 Z" Fill="{DynamicResource B.Accent}" Stroke="{DynamicResource B.Accent}"
-                          StrokeThickness="2" StrokeLineJoin="Round" />
-                    <Path Data="M 18,15.5 L 18,20.5" Stroke="{DynamicResource B.OnAccent}" StrokeThickness="2" StrokeStartLineCap="Round"
-                          StrokeEndLineCap="Round" />
-                    <Ellipse Width="2.4" Height="2.4" Fill="{DynamicResource B.OnAccent}" Margin="0,11,0,0" />
-                </Grid>
+                <!-- same power glyph as the START button: this dialog is the second half of that one click -->
+                <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource L.1FFF2038}" BorderBrush="{DynamicResource L.55FF2038}"
+                        BorderThickness="1" VerticalAlignment="Center">
+                    <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Power}" Width="20" Height="20"
+                                    Foreground="{DynamicResource B.RedHot}" HorizontalAlignment="Center" />
+                </Border>
                 <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
                     <TextBlock x:Name="TitleText" Text="Boost starten?" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold"
                                FontSize="18" Foreground="{DynamicResource B.Text}" TextWrapping="Wrap" />
@@ -172,8 +170,16 @@
                 <!-- safety line (always visible) -->
                 <Border Margin="0,4,0,0" CornerRadius="10" Padding="12,9" Background="{DynamicResource B.OkSoft}" BorderBrush="{DynamicResource L.332BD67B}"
                         BorderThickness="1">
-                    <TextBlock x:Name="SafetyLine" Style="{StaticResource T.Body}" FontSize="12" Foreground="{DynamicResource B.Text}"
-                               Text="Vollständig umkehrbar – automatisch beim Beenden, bei Spielende, nach Absturz oder Neustart." />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Shield}" Width="16" Height="16" VerticalAlignment="Top"
+                                        Margin="0,1,10,0" Foreground="{DynamicResource B.Ok}" />
+                        <TextBlock Grid.Column="1" x:Name="SafetyLine" Style="{StaticResource T.Body}" FontSize="12" Foreground="{DynamicResource B.Text}"
+                                   Text="Vollständig umkehrbar – automatisch beim Beenden, bei Spielende, nach Absturz oder Neustart." />
+                    </Grid>
                 </Border>
 
                 <ToggleButton x:Name="DetailsToggle" Style="{StaticResource Dlg.Disclosure}" Margin="0,12,0,0" HorizontalAlignment="Left"

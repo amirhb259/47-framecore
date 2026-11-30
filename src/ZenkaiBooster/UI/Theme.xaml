@@ -995,4 +995,213 @@
         </Setter>
     </Style>
 
+    <!-- ============================================================ dashboard (v2.5 design system) -->
+    <!-- Type scale of the dashboard: 10.5 label (caps) · 11 caption · 12 dim · 13 body · 15 headline · 22 value · 40/52 KPI. -->
+    <Style x:Key="T.Headline" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource F.Display}" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
+    </Style>
+    <Style x:Key="T.Item" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource F.UI}" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+    </Style>
+    <Style x:Key="T.Num.Kpi" TargetType="TextBlock" BasedOn="{StaticResource T.Num.Big}">
+        <Setter Property="FontSize" Value="40" />
+        <Setter Property="LineHeight" Value="44" />
+    </Style>
+    <Style x:Key="T.Num.Hero" TargetType="TextBlock" BasedOn="{StaticResource T.Num.Big}">
+        <Setter Property="FontSize" Value="52" />
+        <Setter Property="LineHeight" Value="56" />
+    </Style>
+    <Style x:Key="Divider" TargetType="Border">
+        <Setter Property="Height" Value="1" />
+        <Setter Property="Background" Value="{DynamicResource L.12FFFFFF}" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- Icon set: outline icons on a 24-unit grid, drawn with round caps/joins in the element's foreground. -->
+    <Geometry x:Key="I.Power">M 12,3 V 11 M 6.34,6.34 A 8,8 0 1 0 17.66,6.34</Geometry>
+    <Geometry x:Key="I.Gauge">M 4.2,17.5 A 9,9 0 1 1 19.8,17.5 M 12,13.5 L 16,9 M 13.4,13.5 A 1.4,1.4 0 1 1 10.6,13.5 A 1.4,1.4 0 1 1 13.4,13.5 Z</Geometry>
+    <Geometry x:Key="I.LowFps">M 3,6 L 9,12 L 13,8 L 21,16 M 21,10 V 16 H 15</Geometry>
+    <Geometry x:Key="I.Pulse">M 2,12 H 6 L 9,5 L 14,19 L 17,12 H 22</Geometry>
+    <Geometry x:Key="I.Chip">M 8,7 H 16 A 1,1 0 0 1 17,8 V 16 A 1,1 0 0 1 16,17 H 8 A 1,1 0 0 1 7,16 V 8 A 1,1 0 0 1 8,7 Z M 10,3 V 7 M 14,3 V 7 M 10,17 V 21 M 14,17 V 21 M 3,10 H 7 M 3,14 H 7 M 17,10 H 21 M 17,14 H 21</Geometry>
+    <Geometry x:Key="I.Funnel">M 3.5,4.5 H 20.5 L 14,12.5 V 18.5 L 10,20.5 V 12.5 Z</Geometry>
+    <Geometry x:Key="I.Sliders">M 4,7 H 20 M 4,17 H 20 M 15,4 V 10 M 9,14 V 20</Geometry>
+    <Geometry x:Key="I.TrendUp">M 3,17 L 9,11 L 13,15 L 21,7 M 15,7 H 21 V 13</Geometry>
+    <Geometry x:Key="I.Monitor">M 4,4.5 H 20 A 1,1 0 0 1 21,5.5 V 15.5 A 1,1 0 0 1 20,16.5 H 4 A 1,1 0 0 1 3,15.5 V 5.5 A 1,1 0 0 1 4,4.5 Z M 8,20.5 H 16 M 12,16.5 V 20.5</Geometry>
+    <Geometry x:Key="I.Clock">M 21,12 A 9,9 0 1 1 3,12 A 9,9 0 1 1 21,12 Z M 12,7 V 12 L 15.5,14</Geometry>
+    <Geometry x:Key="I.Check">M 5,12.5 L 10,17.5 L 19,7</Geometry>
+    <Geometry x:Key="I.Game">M 7,7.5 H 17 A 4,4 0 0 1 21,11.5 V 14 A 3.5,3.5 0 0 1 14.9,16.3 L 14,15.5 H 10 L 9.1,16.3 A 3.5,3.5 0 0 1 3,14 V 11.5 A 4,4 0 0 1 7,7.5 Z M 7.5,10 V 13 M 6,11.5 H 9 M 15.5,10.5 V 10.51 M 17.5,12.5 V 12.51</Geometry>
+    <Geometry x:Key="I.Shield">M 12,3 L 19,6 V 11 C 19,15.5 16,19 12,21 C 8,19 5,15.5 5,11 V 6 Z M 9,12 L 11.2,14.2 L 15.5,9.8</Geometry>
+    <Geometry x:Key="I.Bolt">M 13,2.5 L 4.5,13.5 H 11 L 10,21.5 L 19.5,10.5 H 13 Z</Geometry>
+    <Geometry x:Key="I.Layers">M 12,3 L 21,8 L 12,13 L 3,8 Z M 3,12.5 L 12,17.5 L 21,12.5 M 3,16.5 L 12,21.5 L 21,16.5</Geometry>
+    <Geometry x:Key="I.List">M 9,6 H 20 M 9,12 H 20 M 9,18 H 20 M 4.5,6 V 6.01 M 4.5,12 V 12.01 M 4.5,18 V 18.01</Geometry>
+    <Geometry x:Key="I.Refresh">M 20,12 A 8,8 0 1 1 17.66,6.34 M 20,3.5 V 8 H 15.5</Geometry>
+    <Geometry x:Key="I.Limiter">M 12,21 A 9,9 0 1 1 12,3 M 12,3 A 9,9 0 0 1 21,12 M 3,12 H 6 M 12,12 L 17,8</Geometry>
+    <Geometry x:Key="I.ChevronRight">M 9,5.5 L 15.5,12 L 9,18.5</Geometry>
+
+    <!-- Icon host: <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.Gauge}" /> -->
+    <Style x:Key="Ico" TargetType="ContentControl">
+        <Setter Property="Width" Value="16" />
+        <Setter Property="Height" Value="16" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="SnapsToDevicePixels" Value="False" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{DynamicResource B.TextDim}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContentControl">
+                    <Viewbox>
+                        <Canvas Width="24" Height="24">
+                            <Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="{TemplateBinding Foreground}"
+                                  StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        </Canvas>
+                    </Viewbox>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- STOP: calm, unmistakable – accent outline + tinted face, never a pulsing call to action. -->
+    <Style x:Key="Btn.Stop" TargetType="Button">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
+        <Setter Property="Background" Value="{DynamicResource L.1FFF2038}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource L.70FF2038}" />
+        <Setter Property="FontFamily" Value="{StaticResource F.Display}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Height" Value="46" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+        <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+        <Setter Property="RenderTransform">
+            <Setter.Value>
+                <ScaleTransform ScaleX="1" ScaleY="1" />
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="12" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="1.5">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource L.33FF2038}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource B.RedHot}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource L.55FF2038}" />
+                            <Setter Property="RenderTransform">
+                                <Setter.Value>
+                                    <ScaleTransform ScaleX="0.98" ScaleY="0.98" />
+                                </Setter.Value>
+                            </Setter>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- small text button with chevron ("Details →") -->
+    <Style x:Key="Btn.More" TargetType="Button" BasedOn="{StaticResource Btn.Link}">
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="ContentTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+                        <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.ChevronRight}" Width="12" Height="12" Margin="3,1,0,0"
+                                        Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                    </StackPanel>
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- collapsible "Details" section: header (Tag = icon geometry) + chevron, body only while expanded -->
+    <Style x:Key="Expander.HeaderToggle" TargetType="ToggleButton">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Bd" Background="Transparent" CornerRadius="14" Padding="18,13">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ContentControl x:Name="Icon" Style="{StaticResource Ico}" Tag="{TemplateBinding Tag}" Margin="0,0,12,0" />
+                            <ContentPresenter Grid.Column="1" VerticalAlignment="Center" />
+                            <Path x:Name="Chevron" Grid.Column="2" Data="M 0,0 L 5,5 L 10,0" Stroke="{DynamicResource B.TextDim}" StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"
+                                  Margin="14,0,2,0" RenderTransformOrigin="0.5,0.5">
+                                <Path.RenderTransform>
+                                    <RotateTransform Angle="0" />
+                                </Path.RenderTransform>
+                            </Path>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource L.0AFFFFFF}" />
+                            <Setter TargetName="Chevron" Property="Stroke" Value="{DynamicResource B.Text}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource B.RedHot}" />
+                            <Setter TargetName="Chevron" Property="RenderTransform">
+                                <Setter.Value>
+                                    <RotateTransform Angle="180" />
+                                </Setter.Value>
+                            </Setter>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="Expander.Section" TargetType="Expander">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
+        <Setter Property="Margin" Value="0,0,0,10" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Expander">
+                    <Border Background="{DynamicResource B.SurfaceGlass}" BorderBrush="{DynamicResource B.TileStroke}" BorderThickness="1" CornerRadius="14">
+                        <DockPanel>
+                            <ToggleButton DockPanel.Dock="Top" Style="{StaticResource Expander.HeaderToggle}" Tag="{TemplateBinding Tag}"
+                                          Content="{TemplateBinding Header}"
+                                          IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          AutomationProperties.Name="{TemplateBinding AutomationProperties.Name}" />
+                            <ContentPresenter x:Name="Body" Margin="18,0,18,18" Visibility="Collapsed" />
+                        </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsExpanded" Value="True">
+                            <Setter TargetName="Body" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
 </ResourceDictionary>

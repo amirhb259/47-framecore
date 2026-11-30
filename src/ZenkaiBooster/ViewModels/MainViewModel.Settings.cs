@@ -319,6 +319,7 @@ public sealed partial class MainViewModel
         SaveSettings($"Elite-Notabschaltung {g.Value.DisplayText}");
         if (EliteActive) { DisposeEliteHotkey(); RegisterEliteHotkey(); }   // an active mode switches to the new key at once
         OnPropertyChanged(nameof(EliteHotkeyText));
+        OnPropertyChanged(nameof(EmergencyHotkeyText));
         OnPropertyChanged(nameof(IsCapturingEliteHotkey));
         return true;
     }
@@ -426,7 +427,7 @@ public sealed partial class MainViewModel
         SaveSettings("Alle Einstellungen zurückgesetzt");
         foreach (var name in new[] { nameof(StartWithWindows), nameof(StartMinimizedToTray), nameof(Notifications), nameof(AutoDetectGame),
                      nameof(AutoBoostOnGameStart), nameof(ExitAfterGameEnd), nameof(CheckForUpdates), nameof(AutoInstallUpdates),
-                     nameof(EliteHotkeyText) })
+                     nameof(EliteHotkeyText), nameof(EmergencyHotkeyText) })
             OnPropertyChanged(name);
         if (trayWas) TrayModeChanged?.Invoke(false);
         if (S.AutoDetectGame) StartGameSearch();

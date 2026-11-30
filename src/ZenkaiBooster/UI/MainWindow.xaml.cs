@@ -24,7 +24,6 @@ public partial class MainWindow : Window
     private readonly Storyboard _searchSb;
     private readonly Storyboard _startSb;
     private readonly Storyboard _spinSb;
-    private readonly ClockPulse _livePulse;
     private readonly ClockPulse _updateDotPulse;
     private readonly Storyboard _updateSpinSb;
     private readonly Dictionary<Storyboard, AnimState> _anim = new();
@@ -40,23 +39,15 @@ public partial class MainWindow : Window
     private bool _allowClose;
     private bool _closed;
 
-    /// <summary>Below this window height (DIP) the right column drops the Adaptive Core summary card.</summary>
-    private const double CompactHeight = 700;
-
     public MainWindow(MainViewModel vm)
     {
         _vm = vm ?? throw new ArgumentNullException(nameof(vm));
         InitializeComponent();
         DataContext = vm;
-        // Low windows (minimum size, 1080p at 150 % scaling): the Adaptive Core summary card duplicates the Adaptive Core tab –
-        // it gives its height to the action log instead of squeezing the log to a single cut-off line.
-        SizeChanged += (_, e) =>
-            AdaptiveSummaryCard.Visibility = e.NewSize.Height < CompactHeight ? Visibility.Collapsed : Visibility.Visible;
         _searchSb = (Storyboard)FindResource("SearchStoryboard");
         _startSb = (Storyboard)FindResource("StartStoryboard");
         _spinSb = (Storyboard)FindResource("SpinStoryboard");
         _updateSpinSb = (Storyboard)FindResource("UpdateSpinStoryboard");
-        _livePulse = new ClockPulse(LiveRing, LiveRingScale, periodSeconds: 1.6, fromScale: 0.6, toScale: 2.2, maxOpacity: 0.9);
         _updateDotPulse = new ClockPulse(UpdateDotPulse, UpdateDotScale, periodSeconds: 1.8, fromScale: 1, toScale: 2.6, maxOpacity: 0.9);
 
         var update = vm.Update;
@@ -148,11 +139,13 @@ public partial class MainWindow : Window
 
     // ------------------------------------------------------------------ animation control
     /// <summary>
-    /// Ambient animations (background, radar, START rings, pulses) run only while the window is visible and not
+    /// Ambient animations (background, radar, START arc, pulses) run only while the window is visible and not
     /// minimized; once a game is running they also pause whenever the window is not the active one (the game is in
-    /// front), so the booster never competes for frames. Idle in the background (visible, not active, no game) is the
-    /// reduced mode: only the aurora keeps drifting, on a 4 fps clock; particles, radar/START storyboards (which run at the
-    /// full render rate) and templated motion pause. The dashboard refresh rate follows the same signal.
+    /// front), so the booster never competes for frames. While a boost runs (or is being restored) the decoration stays
+    /// paused even with the window in front – the background keeps its last still frame and only data-driven updates
+    /// repaint. Idle in the background (visible, not active, no game) is the reduced mode: only the aurora keeps
+    /// drifting, on a 4 fps clock. With "Animationen in Windows anzeigen" switched off nothing decorative moves at all.
+    /// The dashboard refresh rate follows the same visibility signal.
     /// </summary>
     private void UpdateAnimations()
     {
@@ -163,18 +156,21 @@ public partial class MainWindow : Window
         {
             var state = _vm.State;
             bool visible = IsVisible && WindowState != WindowState.Minimized;
-            bool gameRunning = _vm.GamePid != 0 || state is AppState.Boosting or AppState.Restoring;
-            bool ambient = visible && (IsActive || !gameRunning);
+            bool sessionRunning = state is AppState.Boosting or AppState.Restoring;
+            bool gameRunning = _vm.GamePid != 0 || sessionRunning;
+            bool ambient = visible && AnimationsAllowed && !sessionRunning && (IsActive || !gameRunning);
             bool reduced = ambient && !IsActive && !gameRunning;
             bool full = ambient && !reduced;
 
             AmbientClock.SetReduced(reduced);
             Aurora.IsRunning = ambient;
             Particles.IsRunning = full;
+            // frozen embers would read as stray dots on the dashboard – hidden while a session runs
+            Particles.Visibility = sessionRunning ? Visibility.Collapsed : Visibility.Visible;
             Motion.SetEnabled(this, full);
             SetRunning(_searchSb, full && state == AppState.Searching);
             SetRunning(_startSb, full && state == AppState.Ready);
-            _livePulse.Set(ambient && state == AppState.Boosting);
+            // functional progress indicator (not decoration): only while it can be seen
             SetRunning(_spinSb, visible && state == AppState.Restoring);
             // Indicators reset to their resting pose instead of freezing mid-turn. The update spinner follows the ambient
             // rule as well: a download can take minutes, and a storyboard behind a running game would keep WPF's render
@@ -275,7 +271,6 @@ public partial class MainWindow : Window
 
     private void StopAllAnimations()
     {
-        _livePulse.Set(false);
         _updateDotPulse.Set(false);
         AmbientClock.SetReduced(false);
         Particles.IsRunning = false;
@@ -289,10 +284,26 @@ public partial class MainWindow : Window
         _anim.Clear();
     }
 
+    /// <summary>"Animationen in Windows anzeigen" (SystemParameters.ClientAreaAnimation); read live, never throws.</summary>
+    private static bool AnimationsAllowed
+    {
+        get
+        {
+            try { return SystemParameters.ClientAreaAnimation; }
+            catch (Exception) { return true; }
+        }
+    }
+
     /// <summary>One-shot entrance: fade + short slide (≤ 300 ms). Nothing keeps running afterwards.</summary>
     private void AnimateIn(FrameworkElement? element, double fromX = 0, double fromY = 14)
     {
         if (element is null || _closed || !IsLoaded) return;
+        if (!AnimationsAllowed)
+        {
+            element.BeginAnimation(OpacityProperty, null);
+            element.Opacity = 1;
+            return;
+        }
         try
         {
             element.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, EnterDuration) { EasingFunction = EaseOut });
@@ -311,11 +322,31 @@ public partial class MainWindow : Window
     private void DashboardTab_Checked(object sender, RoutedEventArgs e)
     {
         // Also raised while InitializeComponent applies IsChecked – the pages may not exist yet.
-        if (PerfPage is null || AdaptivePage is null) return;
-        AnimateIn(ReferenceEquals(sender, AdaptiveTab) ? AdaptivePage : PerfPage, fromY: 8);
+        if (OverviewPage is null || DetailsPage is null) return;
+        AnimateIn(ReferenceEquals(sender, DetailsTab) ? DetailsPage : OverviewPage, fromY: 8);
     }
 
-    private void ShowAdaptivePage_Click(object sender, RoutedEventArgs e) => AdaptiveTab.IsChecked = true;
+    /// <summary>"Details" links of the overview: opens the Details page with the named section (Button.Tag) expanded.</summary>
+    private void ShowDetails_Click(object sender, RoutedEventArgs e) =>
+        ShowDetailsSection((sender as FrameworkElement)?.Tag as string);
+
+    private void ShowDetailsSection(string? sectionName)
+    {
+        DetailsTab.IsChecked = true;
+        if (sectionName is null || FindName(sectionName) is not Expander section) return;
+        section.IsExpanded = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (!_closed && section.IsVisible) section.BringIntoView();
+        }));
+    }
+
+    /// <summary>Details sections: the body fades in when opened (skipped with Windows animations off).</summary>
+    private void Section_Expanded(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || !AnimationsAllowed || sender is not Expander { Content: UIElement body }) return;
+        body.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, new Duration(TimeSpan.FromMilliseconds(180))) { EasingFunction = EaseOut });
+    }
 
     // ------------------------------------------------------------------ update overlay
     private void SyncUpdateOverlay(bool animate)
