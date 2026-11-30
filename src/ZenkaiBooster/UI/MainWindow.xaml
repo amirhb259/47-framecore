@@ -1411,13 +1411,17 @@
                         <!-- SMART FPS STABILIZER (part of the Adaptive Core Engine) + action log share row 6 -->
                         <Grid Grid.Row="6">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="1.6*" MinHeight="96" />
                                 <RowDefinition Height="12" />
-                                <RowDefinition Height="*" MinHeight="70" />
+                                <RowDefinition Height="*" MinHeight="64" />
                             </Grid.RowDefinitions>
-                        <Border x:Name="StabilizerCard" Style="{StaticResource Tile}" Padding="16,12,12,12" CacheMode="{StaticResource ContentCache}">
-                            <StackPanel>
-                                <Grid>
+                        <Border x:Name="StabilizerCard" Style="{StaticResource Tile}" Padding="16,12,6,10" CacheMode="{StaticResource ContentCache}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Grid Margin="0,0,6,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
@@ -1453,10 +1457,10 @@
                                                   IsChecked="{Binding StabilizerEnabled, Mode=TwoWay}"
                                                   ToolTip="Erkennt Ruckler und ihre Ursache und prüft passende Maßnahmen per A/B/A-Messung – behalten wird nur, was die Frametimes messbar glättet. Keine Grafikänderung." />
                                 </Grid>
-                                <StackPanel Margin="20,8,0,0" Visibility="{Binding StabilizerEnabled, Converter={StaticResource BoolToVis}}">
-                                    <TextBlock Text="{Binding StabilizerMetricsText}" Style="{StaticResource T.Caption}" FontWeight="Normal"
-                                               TextWrapping="Wrap" ToolTip="Gemessen über die letzten 60 s (DXGI-Present-Ereignisse des Spiels). 0,1 % Low und P99,9 erst ab 2.000 Frames." />
-                                    <StackPanel Margin="0,8,0,0" Visibility="{Binding StabilizerHasCause, Converter={StaticResource BoolToVis}}"
+                                <ScrollViewer Grid.Row="1" Style="{StaticResource SV.Slim}" Margin="0,8,0,0"
+                                              Visibility="{Binding StabilizerEnabled, Converter={StaticResource BoolToVis}}">
+                                <StackPanel Margin="20,0,8,0">
+                                    <StackPanel Margin="0,0,0,8" Visibility="{Binding StabilizerHasCause, Converter={StaticResource BoolToVis}}"
                                                 ToolTip="{Binding StabilizerCauseDetail}">
                                         <TextBlock Text="{Binding StabilizerCauseTitle}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource B.Warn}"
                                                    TextWrapping="Wrap" />
@@ -1472,6 +1476,8 @@
                                         <TextBlock Text="{Binding StabilizerCauseDetail}" Style="{StaticResource T.Caption}" FontWeight="Normal"
                                                    TextWrapping="Wrap" MaxHeight="48" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
                                     </StackPanel>
+                                    <TextBlock Text="{Binding StabilizerMetricsText}" Style="{StaticResource T.Caption}" FontWeight="Normal"
+                                               TextWrapping="Wrap" ToolTip="Gemessen über die letzten 60 s (DXGI-Present-Ereignisse des Spiels). 0,1 % Low und P99,9 erst ab 2.000 Frames." />
                                     <StackPanel Margin="0,8,0,0" Visibility="{Binding StabilizerHasImprovements, Converter={StaticResource BoolToVis}}">
                                         <TextBlock Text="GEMESSENE VERBESSERUNGEN" Style="{StaticResource T.Label}" />
                                         <ItemsControl ItemsSource="{Binding StabilizerImprovements}" Focusable="False" Margin="0,3,0,0">
@@ -1495,7 +1501,8 @@
                                         </StackPanel>
                                     </ToggleButton>
                                 </StackPanel>
-                            </StackPanel>
+                                </ScrollViewer>
+                            </Grid>
                         </Border>
 
                         <!-- action log -->

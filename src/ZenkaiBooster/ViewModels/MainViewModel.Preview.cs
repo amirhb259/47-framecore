@@ -159,8 +159,23 @@ public sealed partial class MainViewModel
                 now.AddSeconds(-40), ExperimentOutcome.Running, 146.3, null, 107.9, null, null, "Messung läuft (9/15 s)")
         };
 
+        // DEBUG design preview only – sample values for the SMART FPS STABILIZER card layout.
+        var stutter = Monitoring.StutterReport.Empty with
+        {
+            Active = true, Cause = Monitoring.StutterCause.CpuContention, Confidence = 0.72, SpikesPerMinute = 9.4,
+            Title = Monitoring.StutterAnalyzer.Title(Monitoring.StutterCause.CpuContention),
+            Evidence = "9,4 Ruckler/min. CPU-Last im Hintergrund bei 71 % der Ruckler erhöht, sonst nur 8 %.",
+            Advice = Monitoring.StutterAnalyzer.Advice(Monitoring.StutterCause.CpuContention), FixableBySystem = true
+        };
+        var longStats = new FrameStats(146.3, 6.84, 107.9, 88.2, 31.0, 8778, Array.Empty<double>())
+        { SpikesPerMinute = 9.4, JitterMs = 0.91, P95FrameTimeMs = 8.6, P99FrameTimeMs = 11.9, P999FrameTimeMs = 24.3, TailReliable = true };
+        var latency = new Monitoring.LatencyReport("Randloses Vollbild · VSync aus · 165 Hz · VRR aktiv", Array.Empty<string>());
+        var stab = new Adaptive.StabilizerStatus(true, false, "Ruckler erkannt – passende Maßnahmen werden geprüft", stutter, longStats,
+            latency, new[] { "Konkurrenten drosseln: Ruckler 11,2 → 4,1/min, Jitter −18,0 %, 1 % Low +3,1 %, Ø FPS +0,4 %" },
+            "Aus (optional – senkt die Ø FPS bewusst für gleichmäßigere Frametimes)", 2);
+
         return new AdaptiveCoreStatus("Experiment 4: EcoQoS für Hintergrundlast – Messung 9/15 s", scheduler, experiments,
-            new[] { "Energieplan „Höchstleistung“ (100 % Prozessorzustand, Netzbetrieb)" });
+            new[] { "Energieplan „Höchstleistung“ (100 % Prozessorzustand, Netzbetrieb)" }) { Stabilizer = stab };
     }
 }
 #endif

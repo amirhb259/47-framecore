@@ -34,6 +34,33 @@ Technische Details zu Ablauf, Adaptive Core Engine, Updates und allen Systemänd
   Hintergrundprozesse per CPU Sets auf wenige Kerne begrenzen (nur mit `UseCpuSetsForBackground`, Standard aus).
 - **Nachprüfen:** Behaltene Änderungen werden alle 10 Minuten erneut geprüft und zurückgenommen, wenn sie nicht mehr helfen.
 
+### SMART FPS STABILIZER (ab 2.4)
+
+Der Stabilizer ist Teil der Adaptive Core Engine, es gibt keinen zweiten Optimierer. Er nutzt dasselbe Journal und
+dieselben A/B/A-Experimente. Schalter: Dashboard → *SMART FPS STABILIZER* (Standard an), *Smart-Limiter* (Standard aus).
+
+- **Messen:** Ruckler pro Minute (Frame > 2× rollierender Median und ≥ 4 ms darüber), Jitter (mittlere Differenz
+  aufeinanderfolgender Frametimes), P95/P99/P99,9 und 0,1 % Low über 60 s. 0,1 % Low und P99,9 erst ab 2.000 Frames.
+- **Ursache finden:** Jede Sekunde werden die Ruckler mit den im selben Takt gemessenen Signalen abgeglichen: DPC/ISR je
+  Kern, harte Seitenfehler, VRAM, Datenträgerlast und -latenz, Leserate des Spiels, CPU-Last im Hintergrund, GPU-Last
+  anderer Programme. Als Ursache gilt ein Signal, das bei mindestens 35 % der Ruckler erhöht ist und deutlich seltener
+  ohne Ruckler. Bei einer Ruckler-Häufung (≥ 3 in 5 s) kommt eine 3-s-Kernel-Messung dazu, höchstens alle 20 s und
+  höchstens 6-mal in 5 Minuten. Eine neue Ursache wird erst nach 15 s angezeigt.
+- **Bewerten:** Bei aktiven Rucklern messen die Experimente 30/30/20 s. Behalten wird, wenn die Ruckler-Rate um
+  ≥ 25 % sinkt und das statistisch signifikant ist (Poisson-Vergleich, z ≥ 2, mindestens 8 Ruckler in der Basislinie)
+  oder der Jitter um ≥ 10 % sinkt. Dabei dürfen Ø FPS höchstens 1 % und 1 % Low höchstens 2 % schlechter werden. Die
+  Kontrollmessung muss den Effekt wieder verlieren. Sonst gelten die normalen FPS-Regeln.
+- **Wächter:** Behaltene Maßnahmen werden laufend mit ihrer eigenen Testphase verglichen. Bei 60 s Verschlechterung
+  folgt eine sofortige Neuprüfung, bei deutlichem Einbruch über 30 s die sofortige Rücknahme.
+- **Smart-Limiter (opt-in):** Treiber-Bildratenlimit über AMD ADLX (FRTC), NVIDIA NVAPI (Profileinstellung
+  „Max Frame Rate“) oder Intel IGCL (Frame Limiter). Ziel bei GPU-Limit: 5 % unter Ø FPS, sonst die Rate, die 95 % der
+  Frames halten. Bei VRR bleibt das Limit einige FPS unter der Bildwiederholrate, ohne VRR nie darüber. Es kostet
+  höchstens 20 % der darstellbaren Bildrate und wird nur über die Stabilität bewertet. Bleibt die Bildrate in der
+  Testphase über dem Limit, übernimmt der Treiber es erst nach einem Spielneustart; das wird angezeigt und nicht erneut
+  versucht. Ein eigenes Treiber-Limit hat immer Vorrang.
+- **Nicht behebbar:** Ruckler durch vollen Grafikspeicher oder aus dem Spiel selbst (Shader-Kompilierung, Streaming)
+  werden benannt, aber nicht „behandelt“. Es wird keine wirkungslose Maßnahme getestet.
+
 ## Updates
 
 - Die App prüft 10 Sekunden nach dem Start und danach alle 6 Stunden über die GitHub-Releases-API, ob es eine neue
@@ -55,6 +82,8 @@ Technische Details zu Ablauf, Adaptive Core Engine, Updates und allen Systemänd
 | Spiel-CPU | Priorität „Höher als normal“, High-QoS für Prozess und Threads | nur wenn messbar besser | `SetPriorityClass`, `SetProcessInformation`/`SetThreadInformation` |
 | OneDrive | Beenden während der Sitzung, danach Neustart ohne Administratorrechte (nur mit `CloseOneDriveDuringSession`, Standard aus) | ab Boost-Start | Desktop-Shell (`OneDrive.exe /shutdown`) |
 | Hintergrund | EcoQoS + „Niedriger als normal“ bzw. (optional) CPU Sets für Prozesse, die dem Spiel Rechenzeit wegnehmen | nur wenn messbar besser | `SetProcessInformation`, `SetProcessDefaultCpuSets` |
+| Hintergrund (GPU) | EcoQoS + „Niedriger als normal“ für Programme mit gemessener GPU-Last (SMART FPS STABILIZER) | nur wenn messbar besser | `SetProcessInformation`, `SetPriorityClass` |
+| Bildratenlimit | Smart-Limiter (nur mit Opt-in): Treiber-Limit knapp unter der stabil erreichbaren Bildrate | nur wenn messbar stabiler | AMD ADLX FRTC, NVIDIA NVAPI DRS, Intel IGCL |
 | Messung | Frametimes (DXGI-Present-Events wie PresentMon), Scheduler/DPC/ISR (Kernel-ETW), CPU/GPU-Telemetrie | während des Boosts | ETW, PDH, ADLX |
 
 **Dauerhaft nur auf ausdrücklichen Klick:** Windows-Grafikeinstellung „Hohe Leistung“ für das Spiel (dasselbe wie

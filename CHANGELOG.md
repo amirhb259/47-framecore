@@ -6,7 +6,42 @@ Der Abschnitt einer Version wird beim Release automatisch in das signierte Updat
 
 ## [Unreleased]
 
+## [2.4.0] – 2026-11-30
+
 ### Neu
+- **SMART FPS STABILIZER** – Teil der Adaptive Core Engine, keine zweite Engine. Schalter im Dashboard mit Live-Status,
+  erkannter Ruckler-Ursache und den tatsächlich gemessenen Verbesserungen.
+  - **Stabilitätsanalyse:** Ruckler pro Minute, Frametime-Jitter, P95/P99/P99,9 und 0,1 % Low über 60 s. 0,1 % Low und
+    P99,9 werden erst ab 2.000 Frames angezeigt, darunter ist die Stichprobe zu klein.
+  - **Ursachenanalyse:** Jeder Ruckler wird zeitlich mit DPC/ISR-Last je Kern, harten Seitenfehlern, Grafikspeicher,
+    Datenträgerlast und -latenz, Leserate des Spiels sowie CPU- und GPU-Last anderer Programme abgeglichen. Genannt wird
+    nur ein Signal, das bei Rucklern deutlich häufiger erhöht ist als sonst. Fällt kein Signal mit den Rucklern zusammen,
+    lautet die Diagnose ehrlich: im Spiel selbst (vermutlich Shader-Kompilierung oder Streaming), von außen nicht behebbar.
+  - **Kernel-Messung bei Rucklern:** Bei einer Ruckler-Häufung startet sofort eine 3-s-Kernel-Messung, die den
+    verursachenden Treiber oder Prozess zeigt. Höchstens alle 20 s und höchstens 6-mal in 5 Minuten, nie während einer
+    Messphase.
+  - **A/B/A-Messung nach Stabilität:** Bei aktiven Rucklern wird jede Maßnahme zuerst an Ruckler-Rate (statistisch
+    signifikant) und Jitter gemessen, in längeren Messfenstern (30/30/20 s). Die Ø-FPS-Regeln bleiben als Rückfallebene.
+  - **Ruckler zählen jetzt mit:** Ein einzelner Hänger über 250 ms macht eine Messung nicht mehr ungültig. Verworfen wird
+    nur noch, wenn Hänger mehr als 5 % der Messung ausmachen (Ladevorgang).
+  - **Passende Maßnahmen je Ursache**, alle über die bestehenden, A/B/A-geprüften Hebel: DPC → Priorität/QoS des Spiels
+    (ELITE: Kernaufteilung); Auslagerung → Speicherpriorität; Datenträger und Streaming → Drosselung der
+    Datenträger-Konkurrenten; CPU-Konkurrenz → EcoQoS/CPU Sets; GPU-Konkurrenz → neue Drosselung von Programmen mit
+    GPU-Last. Die bisher ungenutzte GPU-Messung pro Prozess ist damit aktiv, aber nur bei hoher GPU-Last oder aktiven
+    Rucklern.
+  - **Wächter für behaltene Maßnahmen:** Verschlechtern sich 1 % Low und Ruckler 60 s lang gegenüber dem Wert beim
+    Behalten, wird die Maßnahme sofort per A/B/A neu geprüft. Bei deutlichem Einbruch (30 s) wird sie sofort
+    zurückgenommen. Höchstens einmal je 5 Minuten pro Maßnahme, nicht während eines Engpasswechsels.
+  - **Präsentationsmodus und Latenz:** Anzeigemodus, VSync, Tearing-Flag (Flip-Modell), Bildwiederholrate und VRR
+    werden erkannt, dazu Hinweise auf systembedingte Latenz (Fenstermodus, VSync ohne VRR, GPU dauerhaft am Limit,
+    DPC-Last, Ready-Latenz). Es werden nur Hinweise gegeben, nichts wird geändert.
+- **Smart-Limiter (optional, standardmäßig aus):** Begrenzt die Bildrate über den Treiber knapp unter die stabil
+  erreichbare Rate. Bei VRR bleibt das Limit einige FPS unter der Bildwiederholrate, ohne VRR nie darüber. Schnittstellen:
+  AMD Frame Rate Target Control (ADLX), NVIDIA Max Frame Rate (NVAPI-Profil), Intel Frame Limiter (IGCL). Keine
+  Injection, keine Grafikänderung. Behalten wird das Limit nur bei messbar ruhigeren Frametimes. Übernimmt der Treiber
+  das Limit nicht im laufenden Spiel, wird das erkannt und angezeigt. Ein selbst gesetztes Treiber-Limit hat immer
+  Vorrang. Das Limit wird wie jede Änderung im Journal gesichert und beim Beenden, nach Abstürzen und bei der
+  Deinstallation zurückgesetzt.
 - **Lizenzbedingungen:** 47 ZENKAI BOOSTER steht unter einer proprietären Freeware-Lizenz (`LICENSE.md`) – die Nutzung ist und
   bleibt kostenlos; Weitergabe, Veränderung und kommerzielle Vermarktung sind ohne Zustimmung nicht gestattet.
 - **Zustimmung bei der Installation:** Der Installer zeigt die Lizenzbedingungen an; installiert wird erst nach „Ich akzeptiere

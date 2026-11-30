@@ -797,7 +797,7 @@ public sealed class BoostSession : IDisposable
     // Helpers
     // =====================================================================================================
     [MemberNotNull(nameof(_power), nameof(_cpu), nameof(_bg), nameof(_kernel), nameof(_core), nameof(_frames), nameof(_system),
-        nameof(_pressure), nameof(_classifier), nameof(_report), nameof(_elite))]
+        nameof(_pressure), nameof(_classifier), nameof(_report), nameof(_stabilizer), nameof(_elite))]
     private void CreateComponents()
     {
         _power = new PowerManager(_cfg);

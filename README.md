@@ -25,6 +25,11 @@
 
 ## Funktionen
 
+- **SMART FPS STABILIZER** – erkennt Ruckler und deren Ursache aus zeitgleich gemessenen Systemsignalen (DPC/ISR,
+  Auslagerung, VRAM, Datenträger, CPU- und GPU-Konkurrenz). Passende Maßnahmen werden per A/B/A an Ruckler-Rate und
+  Frametime-Jitter geprüft, ein Wächter nimmt nachlassende Maßnahmen zurück, dazu gibt es Latenzhinweise und einen
+  optionalen Smart-Limiter über die Treiber von AMD, NVIDIA und Intel. Ohne Grafikänderung und ohne Injection.
+  Details: [Funktionsweise](docs/FUNKTIONSWEISE.md#smart-fps-stabilizer-ab-24)
 - **ELITE SYSTEM MODE** – tiefgreifende Systemoptimierung auf Scheduler-, GPU-Scheduler- und Energieverwaltungsebene:
   GPU-Scheduling-Priorität für nanos world, Kern-Aufteilung zwischen Spiel und System abhängig von P-/E-Kernen,
   3D-V-Cache-CCD und gemessener Interrupt-/DPC-Last, EPP/Boost/Kernparken. Nur nach ausdrücklicher Bestätigung, jede
