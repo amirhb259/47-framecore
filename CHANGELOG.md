@@ -6,6 +6,17 @@ Der Abschnitt einer Version wird beim Release automatisch in das signierte Updat
 
 ## [Unreleased]
 
+### Neu
+- **Overlay über RTSS (optional):** Unter *Einstellungen → Overlay* lässt sich die Ausgabe über RivaTuner Statistics
+  Server einschalten. Läuft RTSS, zeichnet RTSS die Werte direkt im Spiel, auch im echten exklusiven Vollbild.
+  47 FRAMECORE übergibt nur den Text über die dokumentierte Shared-Memory-Schnittstelle von RTSS und greift selbst nicht in
+  das Spiel ein. RTSS wird nie installiert oder gestartet; standardmäßig ist die Option aus.
+  - Gleiche Messwerte, Reihenfolge, Farben und Layout wie das Overlay-Fenster (ohne Frametime-Diagramm). Position und Größe
+    stellst du in RTSS ein.
+  - Läuft RTSS nicht oder wird es beendet, übernimmt sofort wieder das Overlay-Fenster.
+  - Nach einem Absturz von 47 FRAMECORE entfernen Watchdog bzw. der nächste Start den verwaisten RTSS-Eintrag.
+  - Gemessen: rund 15 µs CPU-Zeit pro Aktualisierung, kein dauerhaft belegter Speicher.
+
 ## [2.7.0] – 2026-11-30
 
 Pre-Release: Der Gameplay-Test auf Zenkai RP steht noch aus. Der Auto-Updater bietet diese Version deshalb noch nicht an.

@@ -78,6 +78,11 @@ public sealed class OverlaySettings
     public int RefreshIntervalMs { get; set; } = 500;
     public string ToggleHotkey { get; set; } = "Ctrl+Shift+F10";
     public string EditHotkey { get; set; } = "Ctrl+Shift+F11";
+    /// <summary>
+    /// Opt-in: hand the overlay text to a running RivaTuner Statistics Server (RTSS), which draws it inside the game – also
+    /// in true exclusive full screen. Off by default; 47 FRAMECORE never installs or starts RTSS.
+    /// </summary>
+    public bool UseRtss { get; set; }
 
     public static List<OverlayMetric> DefaultMetrics() => new()
     {

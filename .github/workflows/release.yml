@@ -348,7 +348,21 @@ jobs:
           test "$(jq -r .installer.sha256 update-manifest.json)" = "$(sha256sum "$LEGACY_SETUP_NAME" | cut -d' ' -f1)" \
             || { echo "::error::Installer-SHA-256 weicht vom Manifest ab."; exit 1; }
 
-          args=(--repo "$GITHUB_REPOSITORY" --title "47 FRAMECORE $TAG" --notes-file release-notes.md --draft)
+          # Release page body: a short, fixed intro (what the tool is, where the installer is) above the changelog
+          # section. Only the page text – the signed manifest keeps the plain changelog from the build job.
+          {
+            echo "**47 FRAMECORE** ist ein kostenloser FPS- und Performance-Booster für Zenkai RP auf nanos world (Windows 10/11)."
+            echo "*Free FPS booster for Zenkai RP (nanos world) – measures, tests each tweak A/B/A and keeps only what helps.*"
+            echo ""
+            echo "**Download:** \`$SETUP_NAME\` unten unter *Assets*. Wie viel es bringt, hängt von deinem System ab – keine garantierte FPS-Steigerung."
+            echo "Unabhängiges Community-Projekt ohne Verbindung zu Zenkai RP oder nanos world."
+            echo ""
+            echo "---"
+            echo ""
+            cat release-notes.md
+          } > release-body.md
+
+          args=(--repo "$GITHUB_REPOSITORY" --title "47 FRAMECORE $TAG" --notes-file release-body.md --draft)
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then args+=(--target "$GITHUB_SHA"); else args+=(--verify-tag); fi
           if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
 

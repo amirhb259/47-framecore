@@ -271,17 +271,19 @@ public sealed class OverlayView : Border
         return line;
     }
 
-    private IEnumerable<OverlayMetric> OrderedRows()
+    private IEnumerable<OverlayMetric> OrderedRows() => RowOrder.Where(_settings.Shows);
+
+    /// <summary>Fixed, readable order of the value rows; FPS and Ø FPS live in the headline.</summary>
+    internal static readonly OverlayMetric[] RowOrder =
     {
-        // Fixed, readable order; FPS and Ø FPS live in the headline.
-        OverlayMetric[] order =
-        {
-            OverlayMetric.OnePercentLow, OverlayMetric.PointOnePercentLow, OverlayMetric.FrameTime, OverlayMetric.FrameTimeGraph,
-            OverlayMetric.CpuUsage, OverlayMetric.GpuUsage, OverlayMetric.CpuTemperature, OverlayMetric.GpuTemperature,
-            OverlayMetric.CpuClock, OverlayMetric.GpuClock, OverlayMetric.RamUsage, OverlayMetric.VramUsage, OverlayMetric.BoostStatus
-        };
-        return order.Where(_settings.Shows);
-    }
+        OverlayMetric.OnePercentLow, OverlayMetric.PointOnePercentLow, OverlayMetric.FrameTime, OverlayMetric.FrameTimeGraph,
+        OverlayMetric.CpuUsage, OverlayMetric.GpuUsage, OverlayMetric.CpuTemperature, OverlayMetric.GpuTemperature,
+        OverlayMetric.CpuClock, OverlayMetric.GpuClock, OverlayMetric.RamUsage, OverlayMetric.VramUsage, OverlayMetric.BoostStatus
+    };
+
+    /// <summary>Headline metrics first, then the value rows – the order every overlay output uses.</summary>
+    internal static IEnumerable<OverlayMetric> Order(OverlaySettings s) =>
+        new[] { OverlayMetric.Fps, OverlayMetric.AverageFps }.Concat(RowOrder).Where(s.Shows);
 
     public static string Label(OverlayMetric m, bool compact) => m switch
     {
@@ -303,7 +305,7 @@ public sealed class OverlayView : Border
         _ => m.ToString()
     };
 
-    private static string Unit(OverlayMetric m) => m switch
+    internal static string Unit(OverlayMetric m) => m switch
     {
         OverlayMetric.OnePercentLow or OverlayMetric.PointOnePercentLow => "FPS",
         OverlayMetric.FrameTime => "ms",

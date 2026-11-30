@@ -47,6 +47,12 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
     private IntPtr _locationHook;          // game window moved/resized/mode change (hooked per game process)
     private int _locationHookPid;
     private bool _locationPending;
+    private readonly RtssOsdClient _rtss = new();
+    private bool _rtssFeeding;             // our text is currently in RTSS' OSD slot
+    private bool? _rtssAvailable;          // cached availability (re-checked every RtssProbeInterval)
+    private DateTime _rtssProbeUtc;
+    private string? _rtssLastText;
+    private static readonly TimeSpan RtssProbeInterval = TimeSpan.FromSeconds(3);
 
     public OverlayController(BoosterConfig cfg, Func<MetricsSnapshot?> snapshot, Func<bool> boostActive, Func<int> gamePid)
     {
@@ -80,6 +86,8 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         _monitors = DisplayMonitors.Enumerate();
         RegisterHotkeys();
+        // A previous instance that crashed may have left its text in RTSS' OSD – free only our own slot.
+        if (_rtss.Release()) Log.Info(Src, "Verwaisten RTSS-Overlay-Eintrag einer früheren Sitzung entfernt.");
         Refresh();
     }
 
@@ -187,7 +195,9 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
     {
         var s = settings.Clone().Sanitize();
         bool hotkeysChanged = s.ToggleHotkey != _settings.ToggleHotkey || s.EditHotkey != _settings.EditHotkey;
+        bool rtssChanged = s.UseRtss != _settings.UseRtss;
         _settings = s;
+        _rtssLastText = null;   // colours/metrics may have changed → rewrite the RTSS text on the next refresh
         _tick.Interval = TimeSpan.FromMilliseconds(s.RefreshIntervalMs);
         if (_window is not null)
         {
@@ -196,6 +206,14 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
             if (_isVisible) Render();
         }
         if (hotkeysChanged) RegisterHotkeys();
+        if (rtssChanged)
+        {
+            if (s.UseRtss) RtssAvailable(force: true);
+            Log.Info(Src, s.UseRtss ? "RTSS-Overlay eingeschaltet." : "RTSS-Overlay ausgeschaltet.");
+            Refresh();
+            Raise(nameof(RtssStatusText));
+        }
+        else if (_rtssFeeding) FeedRtss();
         Place(force: true);
         _saveTimer.Stop();
         _saveTimer.Start();
@@ -229,6 +247,7 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
         if (_editMode || _desktopPreview) return true;
         if (!_boostActive()) return false;
         game = ReadGameWindow();
+        if (ShouldFeedRtss()) return false;   // RTSS draws inside the game – no second overlay window on top
         if (game is not { IsForeground: true, IsMinimized: false }) return false;
         // true exclusive full screen without a second monitor: showing a window would only make the game leave its mode
         return _displayMode != GameDisplayMode.ExclusiveFullscreen || ExclusiveFallbackMonitor() is not null;
@@ -240,37 +259,139 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
         if (_disposed) return;
         bool show = ShouldShow(out var game);
         if (game is not null) UpdateDisplayMode(game, force: false);
+        bool feed = ShouldFeedRtss();
+        if (feed)
+        {
+            FeedRtss();
+            feed = ShouldFeedRtss();   // a failed write marks RTSS unavailable → window overlay right away
+        }
+        if (!feed) StopRtss();
+        if (!feed && !show && _settings.UseRtss)
+            show = ShouldShow(out _);
 
         if (show)
         {
             EnsureWindow();
-            if (_window is null) return;
-            if (!_window.IsVisible) _window.Show();
-            Render();
-            Place(force: true);
-            _window.BringToTop();
-            if (!_tick.IsEnabled) _tick.Start();
+            if (_window is not null)
+            {
+                if (!_window.IsVisible) _window.Show();
+                Render();
+                Place(force: true);
+                _window.BringToTop();
+            }
+            else show = false;
         }
-        else
-        {
-            _tick.Stop();
-            if (_window is { IsVisible: true }) _window.Hide();
-        }
-        IsOverlayVisible = show;
+        else if (_window is { IsVisible: true }) _window.Hide();
+
+        // One timer for both outputs; it only runs while something is shown.
+        if (show || feed) { if (!_tick.IsEnabled) _tick.Start(); }
+        else _tick.Stop();
+        IsOverlayVisible = show || feed;
     }
 
     private void OnTick()
     {
-        if (!ShouldShow(out var game))
+        bool show = ShouldShow(out var game);
+        bool feed = ShouldFeedRtss();
+        // (feed while not yet written = RTSS was busy – just retry below; only a stopped feed needs a full refresh)
+        if ((!show && !feed) || show != (_window?.IsVisible == true) || (!feed && _rtssFeeding))
         {
             Refresh();
             return;
         }
         if (game is not null) UpdateDisplayMode(game, force: false);
+        if (feed)
+        {
+            FeedRtss();
+            if (!ShouldFeedRtss()) { Refresh(); return; }   // RTSS went away → window overlay
+        }
+        if (!show) return;
         Render();
         Place(force: false);
         if (game is { IsForeground: true }) _window?.BringToTop();
     }
+
+    // ================================================================== RTSS (optional, opt-in)
+    /// <summary>
+    /// RTSS gets the overlay text while: the overlay is on, the user opted in, a boost measures the running game, nobody
+    /// edits or previews the overlay (that uses the window) and RTSS is running.
+    /// </summary>
+    private bool ShouldFeedRtss()
+    {
+        if (_disposed || !_enabled || !_settings.UseRtss || _editMode || _desktopPreview) return false;
+        if (!_boostActive() || _gamePid() <= 0) return false;
+        return RtssAvailable();
+    }
+
+    /// <summary>Cheap probe (open + close of RTSS' shared memory), cached for a few seconds.</summary>
+    private bool RtssAvailable(bool force = false)
+    {
+        var now = DateTime.UtcNow;
+        if (!force && _rtssAvailable is bool known && now - _rtssProbeUtc < RtssProbeInterval) return known;
+        _rtssProbeUtc = now;
+        bool available = _rtss.IsAvailable();
+        if (_rtssAvailable != available)
+        {
+            _rtssAvailable = available;
+            Log.Info(Src, available ? "RivaTuner Statistics Server erkannt." : "RivaTuner Statistics Server läuft nicht.");
+            Raise(nameof(RtssStatusText));
+        }
+        return available;
+    }
+
+    private DateTime _rtssWriteUtc;
+
+    private void FeedRtss()
+    {
+        var d = _data.Read(_settings, _gameVideo?.FrameGeneration);
+        string text = RtssOsdFormatter.Format(d, _settings);
+        var now = DateTime.UtcNow;
+        // Unchanged text: rewrite only every few seconds (re-claims the slot if RTSS was restarted meanwhile).
+        if (_rtssFeeding && text == _rtssLastText && now - _rtssWriteUtc < RtssProbeInterval) return;
+        switch (_rtss.Write(text))
+        {
+            case RtssWriteResult.Written:
+                _rtssLastText = text;
+                _rtssWriteUtc = now;
+                SetRtssFeeding(true);
+                break;
+            case RtssWriteResult.Busy:
+                break;   // RTSS holds its lock – next refresh
+            default:
+                _rtssAvailable = false;
+                _rtssProbeUtc = now;
+                SetRtssFeeding(false);
+                Raise(nameof(RtssStatusText));
+                break;
+        }
+    }
+
+    private void StopRtss()
+    {
+        if (!_rtssFeeding) return;
+        _rtss.Release();
+        _rtssLastText = null;
+        SetRtssFeeding(false);
+    }
+
+    private void SetRtssFeeding(bool value)
+    {
+        if (_rtssFeeding == value) return;
+        _rtssFeeding = value;
+        Log.Info(Src, value ? "Overlay wird über RTSS im Spiel angezeigt." : "RTSS-Overlay beendet.");
+        Raise(nameof(IsRtssActive));
+        Raise(nameof(RtssStatusText));
+        Raise(nameof(DisplayModeEffectText));
+    }
+
+    /// <summary>State of the optional RTSS output (settings and editor).</summary>
+    public string RtssStatusText =>
+        !_settings.UseRtss ? "Aus – das Overlay-Fenster von 47 FRAMECORE wird verwendet."
+        : _rtssFeeding ? "Verbunden – RTSS zeichnet das Overlay im Spiel."
+        : _rtssAvailable == true ? "RTSS läuft – das Overlay erscheint dort, sobald ein Boost misst."
+        : "RTSS läuft nicht – bis dahin wird das Overlay-Fenster von 47 FRAMECORE verwendet.";
+
+    public bool IsRtssActive => _rtssFeeding;
 
     private void Render()
     {
@@ -382,6 +503,8 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
     /// <summary>What the overlay does in the current display mode (dashboard / editor text).</summary>
     public string DisplayModeEffectText => _displayMode switch
     {
+        GameDisplayMode.ExclusiveFullscreen when _rtssFeeding =>
+            "Echtes exklusives Vollbild: RTSS zeichnet das Overlay im Spiel.",
         GameDisplayMode.ExclusiveFullscreen when ExclusiveFallbackMonitor() is { } m =>
             $"Echtes exklusives Vollbild: Das Overlay erscheint auf {m.Label}, nicht über dem Spiel.",
         GameDisplayMode.ExclusiveFullscreen =>
@@ -585,6 +708,7 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
         if (_disposed) return;
         _disposed = true;
         _tick.Stop();
+        try { StopRtss(); } catch (Exception ex) { Log.Warn(Src, "RTSS-Overlay konnte nicht freigegeben werden.", ex); }
         if (_saveTimer.IsEnabled) { _saveTimer.Stop(); SaveNow(); }
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         if (_foregroundHook != IntPtr.Zero) OverlayNative.UnhookWinEvent(_foregroundHook);

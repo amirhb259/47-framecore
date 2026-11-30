@@ -2218,7 +2218,7 @@
                                         <StackPanel>
                                             <TextBlock Text="{Binding DisplayModeEffectText}" FontWeight="SemiBold" Foreground="{DynamicResource B.Warn}" TextWrapping="Wrap" />
                                             <TextBlock Style="{StaticResource T.Dim}" Margin="0,3,0,0"
-                                                       Text="Für nanos world sind die Windows-Vollbildoptimierungen abgeschaltet. Dann gibt Windows die Anzeige direkt an das Spiel ab – kein externes Overlay kann darüber erscheinen, ohne in das Spiel einzugreifen (was 47 FRAMECORE nie tut). Abhilfe: in nanos world unter Einstellungen → Grafik „Randloses Vollbild“ wählen oder in den Eigenschaften von NanosWorld-Win64-Shipping.exe unter Kompatibilität den Haken „Vollbildoptimierungen deaktivieren“ entfernen." />
+                                                       Text="Für nanos world sind die Windows-Vollbildoptimierungen abgeschaltet. Dann gibt Windows die Anzeige direkt an das Spiel ab – kein externes Overlay kann darüber erscheinen, ohne in das Spiel einzugreifen (was 47 FRAMECORE nie tut). Abhilfe: in nanos world unter Einstellungen → Grafik „Randloses Vollbild“ wählen, in den Eigenschaften von NanosWorld-Win64-Shipping.exe unter Kompatibilität den Haken „Vollbildoptimierungen deaktivieren“ entfernen oder unter Einstellungen → Overlay die Ausgabe über RTSS einschalten (RTSS muss installiert sein und laufen)." />
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
@@ -2560,7 +2560,16 @@
                                         <ToggleButton Style="{StaticResource SettingsRow}" IsChecked="{Binding IsOverlayEnabled, Mode=TwoWay}">
                                             <StackPanel>
                                                 <TextBlock Text="In-Game-Overlay" />
-                                                <TextBlock Style="{StaticResource SettingsCaption}" Text="Klick-durchlässige Anzeige über nanos world während des Boosts – im echten exklusiven Vollbild auf einem zweiten Bildschirm oder ausgeblendet." />
+                                                <TextBlock Style="{StaticResource SettingsCaption}" Text="Klick-durchlässige Anzeige über nanos world während des Boosts – im echten exklusiven Vollbild über RTSS (siehe unten), auf einem zweiten Bildschirm oder ausgeblendet." />
+                                            </StackPanel>
+                                        </ToggleButton>
+
+                                        <ToggleButton Style="{StaticResource SettingsRow}" IsChecked="{Binding OverlayEditor.UseRtss, Mode=TwoWay}" Margin="0,8,0,0"
+                                                      AutomationProperties.Name="Overlay über RivaTuner Statistics Server">
+                                            <StackPanel>
+                                                <TextBlock Text="Overlay über RivaTuner Statistics Server (RTSS)" />
+                                                <TextBlock Style="{StaticResource SettingsCaption}" Text="Für echtes exklusives Vollbild. Läuft RTSS, zeichnet RTSS die Werte direkt im Spiel – 47 FRAMECORE übergibt nur den Text und greift selbst nicht in das Spiel ein. RTSS ist ein separates Programm, das du selbst installierst und startest; 47 FRAMECORE installiert oder startet es nie. Position und Größe stellst du in RTSS ein. Ob der Server, auf dem du spielst, Overlays wie RTSS erlaubt, prüfst du bitte selbst." />
+                                                <TextBlock Style="{StaticResource SettingsCaption}" Text="{Binding OverlayEditor.RtssStatusText}" Foreground="{DynamicResource B.Text}" Margin="0,4,0,0" />
                                             </StackPanel>
                                         </ToggleButton>
 

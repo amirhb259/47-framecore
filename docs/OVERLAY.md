@@ -2,7 +2,8 @@
 
 Das FPS-Overlay von 47 FRAMECORE ist ein **externes** Overlay: ein eigenes, kleines Fenster, das Windows über dem
 Spiel darstellt. Es gibt **keine** DLL-Injection, keine Grafik-Hooks, keinen Zugriff auf den Speicher von nanos world und
-keine Eingriffe in Anti-Cheat-Software.
+keine Eingriffe in Anti-Cheat-Software. Für echtes exklusives Vollbild gibt es zusätzlich eine
+[optionale Ausgabe über RTSS](#echtes-exklusives-vollbild-optionale-ausgabe-über-rtss).
 
 ## Bedienung
 
@@ -113,9 +114,62 @@ Seit Version 2.7:
 | Fenster, auch maximiert | über dem Spiel |
 | Randloses Vollbild (DirectX 11 und 12, auch HDR und hohe Bildwiederholraten) | über dem Spiel – vom Desktop Window Manager zusammengesetzt |
 | Vollbild mit Windows-Vollbildoptimierung (Standard) | über dem Spiel |
-| Echtes exklusives Vollbild (Vollbildoptimierung aus) | auf einem zweiten Monitor, sonst ausgeblendet – mit Hinweis |
+| Echtes exklusives Vollbild (Vollbildoptimierung aus) | über RTSS im Spiel, falls eingeschaltet und RTSS läuft; sonst auf einem zweiten Monitor oder ausgeblendet – mit Hinweis |
 
-Keine DLL-Injection, keine Grafik-Hooks, kein Eingriff in nanos world oder Anti-Cheat – das gilt für alle Modi.
+Keine DLL-Injection, keine Grafik-Hooks, kein Eingriff in nanos world oder Anti-Cheat durch 47 FRAMECORE – das gilt für
+alle Modi.
+
+## Echtes exklusives Vollbild: optionale Ausgabe über RTSS
+
+### Welche Wege es gibt
+
+| Weg | Funktioniert im exklusiven Vollbild | Bewertung |
+|---|---|---|
+| Externes Fenster (bisher) | nein | Windows setzt im exklusiven Modus kein anderes Fenster über das Spiel |
+| Eigener DirectX-11/12-Hook (`Present` abfangen, per DLL in nanos world) | ja | **ausgeschlossen:** greift in den Spielprozess ein. nanos world plant laut Roadmap ein Anti-Cheat (Easy Anti-Cheat); ein selbst gebauter Hook würde früher oder später als Manipulation gelten. |
+| Overlays der Grafiktreiber (AMD Adrenalin, NVIDIA App, Intel Graphics Software) | ja | haben keine Schnittstelle, über die ein anderes Programm eigene Werte einblenden kann |
+| Xbox Game Bar Widget | nicht geprüft | bräuchte ein eigenes Widget-Paket aus dem Microsoft Store; nicht weiter verfolgt |
+| **RivaTuner Statistics Server (RTSS)** | ja | verbreitetes, eigenständiges Overlay-Programm mit dokumentierter Schnittstelle für fremde Texte (genutzt u. a. von MSI Afterburner, HWiNFO, AIDA64). Hook und Darstellung übernimmt RTSS, nicht 47 FRAMECORE. |
+
+47 FRAMECORE nutzt deshalb RTSS als **optionale** Ausgabe.
+
+### So funktioniert es
+
+- Einschalten unter *Einstellungen → Overlay → Overlay über RivaTuner Statistics Server (RTSS)*. Standardmäßig aus.
+- RTSS installierst und startest du selbst (offizielle Quelle: [Guru3D](https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download/)).
+  47 FRAMECORE installiert, startet oder konfiguriert RTSS nie.
+- Läuft ein Boost und läuft RTSS, schreibt 47 FRAMECORE seinen Overlay-Text in einen eigenen Eintrag der Shared Memory
+  `RTSSSharedMemoryV2` (RTSS-SDK). RTSS zeichnet ihn im Spiel – in allen Anzeigemodi, nicht nur im exklusiven Vollbild.
+  Das Overlay-Fenster bleibt dann ausgeblendet, damit die Werte nicht doppelt erscheinen.
+- Messwerte, Reihenfolge, Farben, kompakte/ausführliche Ansicht und vertikales/horizontales Layout kommen aus dem
+  Overlay-Editor. Das Frametime-Diagramm gibt es nur im Fenster. **Position und Größe** stellst du in RTSS ein
+  (On-Screen-Display-Position und Zoom).
+- Läuft RTSS nicht oder wird es beendet, übernimmt sofort wieder das Overlay-Fenster. Editor, Positionsbearbeitung und
+  Desktop-Vorschau nutzen immer das Fenster.
+- Boost-Ende, Overlay aus, Notabschaltung oder Beenden entfernen den Eintrag sofort. Nach einem Absturz von
+  47 FRAMECORE entfernt ihn der Watchdog, spätestens der nächste Start. Es wird nur der eigene Eintrag (`47FrameCore`)
+  angefasst.
+- Aufwand: Die Shared Memory wird pro Aktualisierung kurz geöffnet und wieder geschlossen (wie im RTSS-SDK). Gemessen
+  rund 15 µs CPU-Zeit pro Aktualisierung, also etwa 0,003 % eines Kerns bei zwei Aktualisierungen pro Sekunde. Der Text
+  wird nur neu geschrieben, wenn er sich ändert. Ohne Boost oder mit ausgeschalteter Option läuft nichts.
+
+### Wichtig vor dem Einschalten
+
+- RTSS hängt sich selbst in die Grafikausgabe von Spielen ein. Das ist bei vielen Anti-Cheat-Systemen erlaubt, aber nicht
+  bei allen. Ein Anti-Cheat ist für nanos world laut Roadmap geplant (Stand November 2026), aber noch nicht aktiv. Ob Zenkai RP Overlays wie
+  RTSS erlaubt, konnten wir nicht verbindlich klären: In öffentlich zugänglichen Quellen fanden sich keine Regeln dazu.
+  Prüfe das Regelwerk des Servers oder frag im Support nach, bevor du RTSS dort nutzt.
+- RTSS kann mit anderen Overlays (Discord, Steam, Treiber-Overlays) kollidieren. Das ist Sache von RTSS; abschalten lässt es
+  sich jederzeit über den Schalter oder durch Beenden von RTSS.
+
+### Getestet
+
+- Automatisierte Tests gegen eine nachgebildete RTSS-Shared-Memory: freien Eintrag belegen, Eintrag 0 und fremde Einträge
+  nie anfassen, Text nur im eigenen Eintrag, Sperre (`dwBusy`) beachten, alte RTSS-Versionen (256 Zeichen), unbekannte
+  Layouts ignorieren, Freigabe nach Absturz, Textformat.
+- **Noch nicht getestet:** die Darstellung mit echtem RTSS im laufenden nanos world, im exklusiven Vollbild, auf mehreren
+  Monitoren und mit Alt-Tab. Auf dem Entwicklungsrechner ist RTSS nicht installiert. Bis dieser Test erfolgt ist, gilt die
+  RTSS-Ausgabe als ungeprüft.
 
 > Hinweis: Diese Tabelle beschreibt das Verhalten von Windows. Getestet wurde mit automatisierten Tests (Platzierung,
 > DPI, Monitorwahl, Erkennung des Anzeigemodus und der Vollbildoptimierung, Tastenkürzel) und zur Laufzeit auf einem

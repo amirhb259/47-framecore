@@ -196,6 +196,8 @@ public sealed class OverlayEditorViewModel : INotifyPropertyChanged
             case nameof(OverlayController.TargetMonitorText): Raise(nameof(TargetMonitorText)); break;
             case nameof(OverlayController.FrameGeneration): Raise(nameof(FrameGenerationText)); break;
             case nameof(OverlayController.Monitors): RebuildMonitors(); break;
+            case nameof(OverlayController.RtssStatusText): Raise(nameof(RtssStatusText)); break;
+            case nameof(OverlayController.IsRtssActive): Raise(nameof(IsRtssActive)); break;
         }
     }
 
@@ -255,6 +257,12 @@ public sealed class OverlayEditorViewModel : INotifyPropertyChanged
     public double OffsetY { get => _s.OffsetY; set => Change(s => s.OffsetY = Math.Round(value, 1)); }
     public bool SnapToEdges { get => _s.SnapToEdges; set => Change(s => s.SnapToEdges = value); }
     public bool Locked { get => _s.Locked; set => Change(s => s.Locked = value); }
+
+    // ------------------------------------------------------------------ RTSS (optional)
+    /// <summary>Opt-in: overlay text through a running RivaTuner Statistics Server (also in exclusive full screen).</summary>
+    public bool UseRtss { get => _s.UseRtss; set => Change(s => s.UseRtss = value); }
+    public string RtssStatusText => _ctl.RtssStatusText;
+    public bool IsRtssActive => _ctl.IsRtssActive;
 
     // ------------------------------------------------------------------ look
     public double Scale { get => _s.Scale; set => Change(s => s.Scale = Math.Round(value, 2)); }

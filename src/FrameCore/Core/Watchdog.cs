@@ -334,6 +334,13 @@ public static class Watchdog
     private static int RestoreAfterParentExit(int parentPid, long parentStartTime, IChangeJournal journal,
         Func<IEnumerable<IRestoreHandler>> handlerFactory)
     {
+        // The app is gone: if it showed its overlay through RTSS, take the text out of RTSS' OSD (our slot only).
+        try
+        {
+            if (new FrameCore.Overlay.RtssOsdClient().Release()) Log.Info(Src, "RTSS-Overlay-Eintrag der beendeten App entfernt");
+        }
+        catch (Exception ex) { Log.Warn(Src, "RTSS-Overlay-Eintrag konnte nicht entfernt werden", ex); }
+
         var scoped = new ParentScopedJournal(journal, parentPid, parentStartTime);
         scoped.Reload();
         if (!scoped.HasPendingEntries)
