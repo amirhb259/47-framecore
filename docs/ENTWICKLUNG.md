@@ -6,14 +6,14 @@ Voraussetzungen: Windows 10/11 x64, [.NET 8 SDK](https://dotnet.microsoft.com/do
 `global.json`), für den Installer [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 
 ```powershell
-dotnet build ZenkaiBooster.sln -c Release
-dotnet test  ZenkaiBooster.sln -c Release
+dotnet build FrameCore.sln -c Release
+dotnet test  FrameCore.sln -c Release
 
 # eigenständige Version (ohne installierte .NET-Laufzeit) nach artifacts\publish
-dotnet publish src\ZenkaiBooster\ZenkaiBooster.csproj -c Release -r win-x64 --self-contained true -o artifacts\publish
+dotnet publish src\FrameCore\FrameCore.csproj -c Release -r win-x64 --self-contained true -o artifacts\publish
 
 # Installer nach artifacts\installer
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=2.1.0 "/DSourceDir=$PWD\artifacts\publish" "/O$PWD\artifacts\installer" installer\ZenkaiBooster.iss
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=2.1.0 "/DSourceDir=$PWD\artifacts\publish" "/O$PWD\artifacts\installer" installer\FrameCore.iss
 ```
 
 Die Versionsnummer steht einzig in `Directory.Build.props` und wird von App, Installer und Update-Manifest übernommen.
@@ -40,7 +40,7 @@ Benötigte Repository-Secrets: `UPDATE_SIGNING_KEY` (Pflicht, siehe [SECURITY.md
 ## Projektstruktur
 
 ```
-src/ZenkaiBooster/         App (WPF, .NET 8)
+src/FrameCore/         App (WPF, .NET 8)
   Core/                    Journal, Konfiguration, Wiederherstellung, Watchdog
   Engine/                  Spielerkennung, Boost-Sitzung, Vorab-Diagnose
   Adaptive/                Adaptive Core Engine (Kernel-ETW, A/B/A-Experimente)
@@ -51,7 +51,7 @@ src/ZenkaiBooster/         App (WPF, .NET 8)
   Overlay/                 In-Game-Overlay (Fenster, Platzierung, Anzeigemodus, Tastenkürzel)
   Update/                  signierter Auto-Updater mit Rollback
   UI/, ViewModels/         Oberfläche
-tests/ZenkaiBooster.Tests  xUnit-Tests
+tests/FrameCore.Tests  xUnit-Tests
 tools/ManifestSigner/      erstellt, signiert und prüft das Update-Manifest
 installer/                 Inno-Setup-Skript und Signier-Hilfe
 .github/workflows/         CI und Release

@@ -6,6 +6,31 @@ Der Abschnitt einer Version wird beim Release automatisch in das signierte Updat
 
 ## [Unreleased]
 
+## [2.5.1] – 2026-11-30
+
+### Geändert
+- **Neuer Name: 47 FRAMECORE.** Untertitel *Independent Performance Engine for Zenkai RP*, Slogan *ONE ENGINE. MAXIMUM
+  PERFORMANCE.* Umbenannt sind Programm (`47FrameCore.exe`), Installer, Verknüpfungen, Repository (`47-framecore`),
+  Datenordner, Overlay, Tray, Benachrichtigungen, Lizenz und Dokumentation.
+- **Unabhängiges Community-Projekt:** Zenkai RP und nanos world beschreiben nur noch, für welches Spiel die Software
+  gemacht ist. Sie gehören nicht zur Produktidentität, und es besteht keine Verbindung zu deren Betreibern.
+- An den Optimierungen hat sich nichts geändert.
+
+### Migration bestehender Installationen
+- **Keine zweite Installation:** Das Update ersetzt „47 ZENKAI BOOSTER“ an Ort und Stelle (gleiche Installations-ID,
+  bestehender Installationsordner). Alte Verknüpfungen werden durch neue ersetzt.
+- **Einstellungen, Update-Schutz und GPU-Sicherung** werden aus `%LOCALAPPDATA%\47ZenkaiBooster` übernommen, ohne
+  Vorhandenes zu überschreiben. Sitzungsprotokolle werden mitkopiert.
+- **Offene Wiederherstellungsdaten** wandern Eintrag für Eintrag ins neue Änderungsjournal und werden wie gewohnt
+  zurückgesetzt. Mit Administratorrechten geschieht das über den Schutz gegen Ordnerverknüpfungen. Alte
+  Autostart- und Wiederherstellungs-Einträge werden entfernt, sobald nichts mehr offen ist.
+- **Automatisches Update von 2.4.0/2.5.0:** `47ZenkaiBooster.exe` bleibt als kleiner Kompatibilitätsstarter erhalten
+  und startet `47FrameCore.exe`. Ältere Update-Helfer, Autostart- und Neustart-Einträge funktionieren damit weiter.
+  Das signierte Manifest nennt in der Übergangszeit den alten Installer-Namen, der Installer liegt unter beiden Namen
+  bei.
+- Eine noch laufende alte Version verhindert den Start der neuen; verwaiste ETW-Sitzungen der alten Version werden
+  aufgeräumt.
+
 ## [2.5.0] – 2026-11-30
 
 ### Neu

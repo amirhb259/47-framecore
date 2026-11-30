@@ -32,7 +32,7 @@ if (-not $signtool) { throw 'signtool.exe (Windows SDK) wurde nicht gefunden.' }
 $attempt = 0
 while ($true) {
     $attempt++
-    & $signtool.FullName sign /fd sha256 /td sha256 /tr $timestamp /f $pfx /p $env:CODESIGN_PASSWORD /d '47 ZENKAI BOOSTER' $File | Out-Host
+    & $signtool.FullName sign /fd sha256 /td sha256 /tr $timestamp /f $pfx /p $env:CODESIGN_PASSWORD /d '47 FRAMECORE' $File | Out-Host
     if ($LASTEXITCODE -eq 0) { break }
     # Timestamp servers are occasionally unavailable - retry a few times before failing the release.
     if ($attempt -ge 4) { throw "signtool ist fehlgeschlagen (Exit-Code $LASTEXITCODE) fuer $File" }

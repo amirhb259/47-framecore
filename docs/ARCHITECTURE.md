@@ -1,13 +1,13 @@
-# 47 ZENKAI BOOSTER – Architecture
+# 47 FRAMECORE – Architecture
 
-.NET 8 WPF app for Windows 10 (19041+) / 11, x64 (`src/ZenkaiBooster`, `net8.0-windows10.0.19041.0`, C# 12, nullable).
+.NET 8 WPF app for Windows 10 (19041+) / 11, x64 (`src/FrameCore`, `net8.0-windows10.0.19041.0`, C# 12, nullable).
 Only NuGet dependency of the app: `Microsoft.Diagnostics.Tracing.TraceEvent` (ETW). Everything else is documented
 Win32 / DXGI / PDH / AMD ADLX. Version: single source `Directory.Build.props` (`<Version>`), read at runtime through
 `AppInfo.Version`. Shared types (paths, logging, journal, config, telemetry records) live in `Core/Contracts.cs`.
 
 ```
-src/ZenkaiBooster/        the app (modules below)
-tests/ZenkaiBooster.Tests xUnit tests (app + ManifestSigner)
+src/FrameCore/        the app (modules below)
+tests/FrameCore.Tests xUnit tests (app + ManifestSigner)
 tools/ManifestSigner      builds, signs and verifies the update manifest (release workflow)
 installer/                Inno Setup 6 script + Authenticode hook
 .github/workflows         ci.yml (build, test, installer smoke test), release.yml (tag → signed release)
@@ -33,7 +33,7 @@ docs/                     this file, DOWNLOADS.md (stable download interface)
 - Low self-load: UI updates ≤ 4 Hz, animations stop while minimized/hidden or while the game is in the foreground, kernel
   tracing is duty-cycled.
 
-## Data directory `%LOCALAPPDATA%\47ZenkaiBooster`
+## Data directory `%LOCALAPPDATA%\47FrameCore`
 
 | Path | Owner | Survives update / uninstall |
 |---|---|---|
@@ -48,7 +48,7 @@ Setup and update only ever replace files inside the install directory; the unins
 
 ## Process modes (`App.xaml.cs`)
 
-- normal: single instance (`Local\47ZenkaiBooster.App`), crash recovery of a previous session, main window.
+- normal: single instance (`Local\47FrameCore.App`), crash recovery of a previous session, main window.
   `--elevated-start --consented-game <pid>:<start>` (relaunched elevated after consent, auto-start once within 60 s),
   `--recover` (elevated recovery), `--post-update <old>` (writes the health marker once the window is rendered),
   `--update-failed "<reason>"`.
@@ -59,7 +59,7 @@ Setup and update only ever replace files inside the install directory; the unins
 ## Modules
 
 **Core** – `ChangeJournal` (atomic, write-through persistence, corrupt file quarantined), `RestoreCoordinator`
-(`RestoreAll` / `RestoreEntries`: owner-checked restore mutex `Global\47ZenkaiBooster.Restore.<SID>`, reverse creation
+(`RestoreAll` / `RestoreEntries`: owner-checked restore mutex `Global\47FrameCore.Restore.<SID>`, reverse creation
 order, failed entries kept), `Watchdog`, `Elevation`, `FileLogger` (daily files, 14 kept), `DataDirGuard`.
 
 **Engine** – `GameDetector` (polls for configured game processes), `Preflight` (findings such as game on the iGPU,
@@ -68,7 +68,7 @@ duplicate kinds), `BoostSession`: watchdog → GPU driver settings (Chill off) �
 frame monitor → monitoring loop + Adaptive Core Engine. Stop cancels and awaits both before restoring. A process-wide
 activation gate keeps a late restore from reverting a newer session.
 
-**Adaptive** – `KernelSchedulerMonitor` (own kernel ETW session `47ZenkaiBooster-Kernel`, 3 s capture windows: context
+**Adaptive** – `KernelSchedulerMonitor` (own kernel ETW session `47FrameCore-Kernel`, 3 s capture windows: context
 switches, involuntary preemptions, ready latency p50/p99, DPC/ISR share, top contenders and drivers),
 `AdaptiveCoreEngine` and `ExperimentDecision`: candidates `power-plan`, `game-priority`, `game-qos`, `contender-ecoqos`,
 `contender-cpusets` (the last two only when enabled in the config) are tried one at a time with an A/B/A protocol
@@ -99,14 +99,14 @@ preference (`GpuPreferenceStore`, backed up before the first change).
 ```
 GitHub release vX.Y.Z ─ update-manifest.json      version, publishedAt, channel, installer{name,url,size,sha256}, changelog, minimumVersion
                       ─ update-manifest.json.sig  ECDSA P-256 / SHA-256, base64 DER, over the exact manifest bytes
-                      ─ 47ZenkaiBooster-Setup-x64.exe
+                      ─ 47FrameCore-Setup-x64.exe
 ```
 
 1. **Check** (`UpdateService.CheckAsync`, 10 s after start, then every 6 h; unauthenticated GitHub API with ETag
    cache): latest release → refuse a tag below the recorded version floor (freeze/replay) → nothing to do when not newer
    than the installed version → download manifest + signature → signature must verify with **any** key of
    `ManifestVerifier.TrustedPublicKeys` → parse → `UpdatePolicy.EnsureAcceptable`: strictly newer than installed, installer
-   name and URL exactly `https://github.com/amirhb259/47-zenkai-booster/releases/download/v{version}/47ZenkaiBooster-Setup-x64.exe`,
+   name and URL exactly `https://github.com/amirhb259/47-framecore/releases/download/v{version}/47FrameCore-Setup-x64.exe`,
    not below the highest version seen → `VersionFloorStore.Raise(version)`.
 2. **Download** (only after the user clicks "Jetzt installieren"): HTTPS from `github.com`,
    `objects.githubusercontent.com` or `release-assets.githubusercontent.com` only (every redirect checked), streamed to
@@ -134,7 +134,7 @@ interface for third parties in `docs/DOWNLOADS.md`.
 - `release.yml` (tag `vX.Y.Z` or manual dispatch): the tag must equal `<Version>` in `Directory.Build.props` (fails
   before building) → build + tests (also a CHANGELOG gate) → self-contained publish → optional Authenticode signing →
   Inno Setup → install/uninstall smoke test → manifest (`ManifestSigner make`) → signature with the secret
-  `UPDATE_SIGNING_KEY` → `ManifestSigner verify --trust-source src/ZenkaiBooster/Update/ManifestVerifier.cs` (must verify
+  `UPDATE_SIGNING_KEY` → `ManifestSigner verify --trust-source src/FrameCore/Update/ManifestVerifier.cs` (must verify
   with one of the keys the app trusts) → publish job (the only job with `contents: write`): draft → upload exactly the
   three assets → asset check → publish. Existing releases are never overwritten.
 - `.github/dependabot.yml`: weekly updates for GitHub Actions and NuGet.

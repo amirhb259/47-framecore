@@ -1,5 +1,5 @@
-# Regenerates assets/47ZenkaiBooster.ico (black/red "47" tile, PNG-compressed sizes 16-256).
-# Usage: powershell -NoProfile -File tools/New-AppIcon.ps1 -OutIco assets/47ZenkaiBooster.ico [-PreviewPng preview.png]
+# Regenerates assets/47FrameCore.ico (black/red "47" tile, PNG-compressed sizes 16-256).
+# Usage: powershell -NoProfile -File tools/New-AppIcon.ps1 -OutIco assets/47FrameCore.ico [-PreviewPng preview.png]
 param([string]$OutIco, [string]$PreviewPng)
 Add-Type -AssemblyName System.Drawing
 $ErrorActionPreference = 'Stop'

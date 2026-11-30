@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace ZenkaiBooster.Tools.ManifestSigner;
+namespace FrameCore.Tools.ManifestSigner;
 
 /// <summary>
 /// ECDSA P-256 / SHA-256 signatures over the exact manifest file bytes. The signature is the base64 of the DER encoding

@@ -1,19 +1,24 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="47 ZENKAI BOOSTER – Adaptiver Performance-Booster für nanos world" width="100%">
+  <img src="assets/banner.svg" alt="47 FRAMECORE – Independent Performance Engine for Zenkai RP" width="100%">
 </p>
 
 <p align="center">
-  <b>Adaptiver Performance-Booster für nanos world.</b><br>
-  Intelligente Systemoptimierung, Echtzeit-Leistungsanalyse und ein individuell konfigurierbares In-Game-Overlay.
+  <b>Independent Performance Engine for Zenkai RP</b><br>
+  <b>ONE ENGINE. MAXIMUM PERFORMANCE.</b><br>
+  Adaptive Systemoptimierung, Echtzeit-Leistungsanalyse und ein konfigurierbares In-Game-Overlay für Spieler auf
+  Zenkai RP (nanos world).
+</p>
+
+> **Unabhängiges Community-Projekt.** 47 FRAMECORE wird weder von Zenkai RP noch von nanos world entwickelt, geprüft
+> oder unterstützt. Die Namen beschreiben ausschließlich, für welches Spiel die Software gemacht ist.
+
+<p align="center">
+  <a href="https://github.com/amirhb259/47-framecore/releases/latest/download/47ZenkaiBooster-Setup-x64.exe"><img alt="Installer herunterladen" src="https://img.shields.io/badge/Download-Installer%20f%C3%BCr%20Windows-FF2038?style=for-the-badge&logo=windows&logoColor=white"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/amirhb259/47-zenkai-booster/releases/latest/download/47ZenkaiBooster-Setup-x64.exe"><img alt="Installer herunterladen" src="https://img.shields.io/badge/Download-Installer%20f%C3%BCr%20Windows-FF2038?style=for-the-badge&logo=windows&logoColor=white"></a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/amirhb259/47-zenkai-booster/releases/latest"><img alt="Version" src="https://img.shields.io/github/v/release/amirhb259/47-zenkai-booster?label=Version&color=FF2038&labelColor=111114"></a>
-  <a href="https://github.com/amirhb259/47-zenkai-booster/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/amirhb259/47-zenkai-booster/ci.yml?branch=main&label=Build&labelColor=111114"></a>
+  <a href="https://github.com/amirhb259/47-framecore/releases/latest"><img alt="Version" src="https://img.shields.io/github/v/release/amirhb259/47-framecore?label=Version&color=FF2038&labelColor=111114"></a>
+  <a href="https://github.com/amirhb259/47-framecore/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/amirhb259/47-framecore/ci.yml?branch=main&label=Build&labelColor=111114"></a>
   <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-A1A1AA?labelColor=111114">
 </p>
 
@@ -79,15 +84,21 @@ Eine .NET-Installation ist nicht nötig.
 
 ## Installation
 
-1. [**Installer herunterladen**](https://github.com/amirhb259/47-zenkai-booster/releases/latest/download/47ZenkaiBooster-Setup-x64.exe) und starten.
+1. [**Installer herunterladen**](https://github.com/amirhb259/47-framecore/releases/latest/download/47ZenkaiBooster-Setup-x64.exe) und starten.
 2. *Für alle Benutzer* oder *Nur für mich* wählen.
-3. 47 ZENKAI BOOSTER starten, nanos world öffnen, **START** drücken.
+3. 47 FRAMECORE starten, nanos world öffnen, **START** drücken.
 
 Updates installiert die App selbst – nach deiner Zustimmung. Deinstallation über *Einstellungen → Apps*; offene
 Systemänderungen werden dabei zurückgesetzt.
 
 > **Realistisch bleiben:** Wie viel ein Boost bringt, hängt vom System, vom Server und von der Map ab. Oft sind es
 > stabilere Frametimes statt höherer Durchschnitts-FPS – und manchmal gar nichts. Dann behält der Booster auch nichts bei.
+
+## Umbenennung
+
+Bis Version 2.5.0 hieß das Projekt „47 ZENKAI BOOSTER“. Bestehende Installationen werden beim Update übernommen:
+Einstellungen, Update-Schutz und offene Wiederherstellungsdaten wandern automatisch nach `%LOCALAPPDATA%\47FrameCore`.
+Der Installationsordner bleibt, eine zweite Installation entsteht nicht. Details: [Changelog](CHANGELOG.md).
 
 ## Lizenz
 

@@ -10,9 +10,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>12</LangVersion>
-    <RootNamespace>ZenkaiBooster.Tools.ManifestSigner</RootNamespace>
+    <RootNamespace>FrameCore.Tools.ManifestSigner</RootNamespace>
     <AssemblyName>ManifestSigner</AssemblyName>
-    <AssemblyTitle>47 ZENKAI BOOSTER – Manifest Signer</AssemblyTitle>
+    <AssemblyTitle>47 FRAMECORE – Manifest Signer</AssemblyTitle>
     <InvariantGlobalization>true</InvariantGlobalization>
     <IsPackable>false</IsPackable>
   </PropertyGroup>

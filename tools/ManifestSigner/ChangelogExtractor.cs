@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace ZenkaiBooster.Tools.ManifestSigner;
+namespace FrameCore.Tools.ManifestSigner;
 
 /// <summary>
 /// Extracts the notes of one version from a "Keep a Changelog"-style CHANGELOG.md, i.e. everything below the heading

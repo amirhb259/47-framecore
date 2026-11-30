@@ -2,8 +2,9 @@
 # → test → self-contained publish → optional Authenticode → Inno Setup installer → signed update manifest (self-verified
 # against the trusted keys compiled into the app) → GitHub release (draft → upload → publish, never overwritten).
 #
-# A release contains exactly three assets with stable names (see docs/DOWNLOADS.md):
-#   47ZenkaiBooster-Setup-x64.exe, update-manifest.json, update-manifest.json.sig
+# A release contains exactly four assets with stable names (see docs/DOWNLOADS.md):
+#   47FrameCore-Setup-x64.exe, 47ZenkaiBooster-Setup-x64.exe (identical, for the updater of versions ≤ 2.5.0),
+#   update-manifest.json, update-manifest.json.sig
 #
 # Third-party actions are pinned to full commit SHAs (version in the comment); Dependabot proposes updates.
 #
@@ -40,7 +41,11 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
   NUGET_XMLDOC_MODE: skip
-  SETUP_NAME: 47ZenkaiBooster-Setup-x64.exe
+  SETUP_NAME: 47FrameCore-Setup-x64.exe
+  # Rebranding transition: the identical installer under the old name + the old repository path for the signed manifest
+  # (clients up to 2.5.0 "47 ZENKAI BOOSTER" accept only that form; GitHub redirects the renamed repository).
+  LEGACY_SETUP_NAME: 47ZenkaiBooster-Setup-x64.exe
+  LEGACY_REPOSITORY: amirhb259/47-zenkai-booster
 
 jobs:
   build:
@@ -116,14 +121,14 @@ jobs:
           global-json-file: global.json
 
       - name: Restore
-        run: dotnet restore ZenkaiBooster.sln
+        run: dotnet restore FrameCore.sln
 
       - name: Build
-        run: dotnet build ZenkaiBooster.sln -c Release --no-restore "-p:Version=$env:VERSION"
+        run: dotnet build FrameCore.sln -c Release --no-restore "-p:Version=$env:VERSION"
 
       # Also a release gate: the tests fail when CHANGELOG.md has no section for this version.
       - name: Test
-        run: dotnet test ZenkaiBooster.sln -c Release --no-build --logger "trx;LogFileName=tests.trx" --results-directory TestResults
+        run: dotnet test FrameCore.sln -c Release --no-build --logger "trx;LogFileName=tests.trx" --results-directory TestResults
 
       # Skipped (hardware/game-dependent) tests are listed as not verified – never counted as passed.
       - name: Report skipped tests
@@ -145,10 +150,16 @@ jobs:
 
       - name: Publish (self-contained win-x64)
         run: |
-          dotnet publish src/ZenkaiBooster/ZenkaiBooster.csproj -c Release -r win-x64 --self-contained true "-p:Version=$env:VERSION" -o artifacts/publish
+          dotnet publish src/FrameCore/FrameCore.csproj -c Release -r win-x64 --self-contained true "-p:Version=$env:VERSION" -o artifacts/publish
           if ($LASTEXITCODE -ne 0) { throw "dotnet publish exit $LASTEXITCODE" }
-          $fv = (Get-Item artifacts/publish/47ZenkaiBooster.exe).VersionInfo.ProductVersion
-          if (-not $fv.StartsWith($env:VERSION)) { throw "Publizierte EXE hat Version '$fv', erwartet $env:VERSION." }
+          # Compatibility launcher 47ZenkaiBooster.exe (installations and update helpers of "47 ZENKAI BOOSTER" start this
+          # name). Same self-contained folder – it shares the runtime files of the app.
+          dotnet publish src/LegacyLauncher/LegacyLauncher.csproj -c Release -r win-x64 --self-contained true "-p:Version=$env:VERSION" -o artifacts/publish
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish (LegacyLauncher) exit $LASTEXITCODE" }
+          foreach ($exe in '47FrameCore.exe', '47ZenkaiBooster.exe') {
+            $fv = (Get-Item "artifacts/publish/$exe").VersionInfo.ProductVersion
+            if (-not $fv.StartsWith($env:VERSION)) { throw "Publizierte $exe hat Version '$fv', erwartet $env:VERSION." }
+          }
           New-Item -ItemType Directory -Force artifacts/release | Out-Null
 
       - name: Prepare Authenticode certificate (optional)
@@ -171,7 +182,7 @@ jobs:
         if: steps.codesign.outputs.enabled == 'true'
         env:
           CODESIGN_PASSWORD: ${{ secrets.CODESIGN_PASSWORD }}
-        run: ./installer/sign.ps1 artifacts/publish/47ZenkaiBooster.exe
+        run: ./installer/sign.ps1 artifacts/publish/47FrameCore.exe
 
       - name: Ensure Inno Setup 6
         run: |
@@ -204,11 +215,13 @@ jobs:
             $script = Join-Path $PWD 'installer\sign.ps1'
             if ($script -match '[\s"]') { throw "Pfad mit Leerzeichen/Anführungszeichen wird für den SignTool-Aufruf nicht unterstützt: $script" }
             $isccArgs += '/DUseSignTool'
-            $isccArgs += "/Szenkaisign=powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script `$f"
+            $isccArgs += "/Sframecoresign=powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script `$f"
           }
-          & $env:ISCC @isccArgs installer\ZenkaiBooster.iss
+          & $env:ISCC @isccArgs installer\FrameCore.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC exit $LASTEXITCODE" }
           Copy-Item "artifacts/installer/$env:SETUP_NAME" "artifacts/release/$env:SETUP_NAME"
+          # Identical bytes under the old asset name: the signed manifest names this one, so clients up to 2.5.0 update too.
+          Copy-Item "artifacts/installer/$env:SETUP_NAME" "artifacts/release/$env:LEGACY_SETUP_NAME"
 
       - name: Remove certificate
         if: always() && steps.codesign.outputs.enabled == 'true'
@@ -221,13 +234,15 @@ jobs:
           $p = Start-Process $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=`"$dir`"", "/LOG=`"$env:RUNNER_TEMP\install.log`"") -PassThru
           if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'Setup hat sich nicht beendet.' }
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\install.log" -Tail 40; throw "Setup exit $($p.ExitCode)" }
-          $installed = (Get-Item "$dir\47ZenkaiBooster.exe").VersionInfo.ProductVersion
-          if (-not $installed.StartsWith($env:VERSION)) { throw "Installierte Version '$installed' ≠ $env:VERSION" }
+          foreach ($exe in '47FrameCore.exe', '47ZenkaiBooster.exe') {
+            $installed = (Get-Item "$dir\$exe").VersionInfo.ProductVersion
+            if (-not $installed.StartsWith($env:VERSION)) { throw "Installierte $exe hat Version '$installed' ≠ $env:VERSION" }
+          }
           $u = Start-Process "$dir\unins000.exe" -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$env:RUNNER_TEMP\uninstall.log`"") -PassThru
           if (-not $u.WaitForExit(300000)) { $u.Kill(); throw 'Deinstallation (inkl. --restore-all) hat sich nicht beendet.' }
           $deadline = (Get-Date).AddMinutes(3)
-          while ((Test-Path "$dir\47ZenkaiBooster.exe") -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
-          if (Test-Path "$dir\47ZenkaiBooster.exe") { Get-Content "$env:RUNNER_TEMP\uninstall.log" -Tail 40 -ErrorAction SilentlyContinue; throw 'Deinstallation hat die Dateien nicht entfernt.' }
+          while ((Test-Path "$dir\47FrameCore.exe") -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+          if (Test-Path "$dir\47FrameCore.exe") { Get-Content "$env:RUNNER_TEMP\uninstall.log" -Tail 40 -ErrorAction SilentlyContinue; throw 'Deinstallation hat die Dateien nicht entfernt.' }
           'Installer-Smoke-Test OK'
 
       - name: Release notes from CHANGELOG.md
@@ -236,12 +251,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'CHANGELOG.md enthält keinen Abschnitt für diese Version.' }
 
       - name: Create update manifest
-        env:
-          REPOSITORY: ${{ github.repository }}
         run: |
-          $url = "https://github.com/$env:REPOSITORY/releases/download/$env:TAG/$env:SETUP_NAME"
+          # Transition form (rebranding 2.5.1): old repository path + old asset name – the only form clients up to 2.5.0
+          # accept (GitHub redirects the old repository URL); 2.5.1+ accept both forms (UpdatePolicy).
+          $url = "https://github.com/$env:LEGACY_REPOSITORY/releases/download/$env:TAG/$env:LEGACY_SETUP_NAME"
           dotnet tools/ManifestSigner/bin/Release/net8.0/ManifestSigner.dll make --version $env:VERSION --channel $env:CHANNEL `
-            --installer "artifacts/release/$env:SETUP_NAME" --url $url --changelog artifacts/release-notes.md `
+            --installer "artifacts/release/$env:LEGACY_SETUP_NAME" --url $url --changelog artifacts/release-notes.md `
             --out artifacts/release/update-manifest.json
           if ($LASTEXITCODE -ne 0) { throw "ManifestSigner make exit $LASTEXITCODE" }
 
@@ -261,11 +276,14 @@ jobs:
       - name: Self-verify against the app's trusted keys
         run: |
           dotnet tools/ManifestSigner/bin/Release/net8.0/ManifestSigner.dll verify --manifest artifacts/release/update-manifest.json `
-            --sig artifacts/release/update-manifest.json.sig --trust-source src/ZenkaiBooster/Update/ManifestVerifier.cs `
-            --installer "artifacts/release/$env:SETUP_NAME"
+            --sig artifacts/release/update-manifest.json.sig --trust-source src/FrameCore/Update/ManifestVerifier.cs `
+            --installer "artifacts/release/$env:LEGACY_SETUP_NAME"
           if ($LASTEXITCODE -ne 0) { throw 'UPDATE_SIGNING_KEY passt zu keinem Schlüssel in ManifestVerifier.TrustedPublicKeySpkis – Release abgebrochen.' }
+          if ((Get-FileHash "artifacts/release/$env:SETUP_NAME").Hash -ne (Get-FileHash "artifacts/release/$env:LEGACY_SETUP_NAME").Hash) {
+            throw 'Die beiden Installer-Assets sind nicht identisch.'
+          }
           $names = @(Get-ChildItem artifacts/release -File | ForEach-Object Name | Sort-Object)
-          $expected = @($env:SETUP_NAME, 'update-manifest.json', 'update-manifest.json.sig' | Sort-Object)
+          $expected = @($env:SETUP_NAME, $env:LEGACY_SETUP_NAME, 'update-manifest.json', 'update-manifest.json.sig' | Sort-Object)
           if (Compare-Object $names $expected) { throw "Unerwartete Release-Dateien: $($names -join ', ')" }
           # Release notes travel with the artifact but are the release body, not an asset.
           Copy-Item artifacts/release-notes.md artifacts/release/release-notes.md
@@ -320,28 +338,29 @@ jobs:
           # The artifact must still match the signed (and in the build job verified) manifest.
           test "$(jq -r .version update-manifest.json)" = "$VERSION" \
             || { echo "::error::Manifest-Version passt nicht zu $VERSION."; exit 1; }
-          test "$(jq -r .installer.name update-manifest.json)" = "$SETUP_NAME" \
-            || { echo "::error::Installer-Name im Manifest ist nicht $SETUP_NAME."; exit 1; }
-          test "$(jq -r .installer.url update-manifest.json)" = "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$SETUP_NAME" \
+          test "$(jq -r .installer.name update-manifest.json)" = "$LEGACY_SETUP_NAME" \
+            || { echo "::error::Installer-Name im Manifest ist nicht $LEGACY_SETUP_NAME."; exit 1; }
+          test "$(jq -r .installer.url update-manifest.json)" = "https://github.com/$LEGACY_REPOSITORY/releases/download/$TAG/$LEGACY_SETUP_NAME" \
             || { echo "::error::Installer-URL im Manifest passt nicht zu diesem Release."; exit 1; }
-          test "$(jq -r .installer.size update-manifest.json)" = "$(stat -c %s "$SETUP_NAME")" \
+          cmp -s "$SETUP_NAME" "$LEGACY_SETUP_NAME" || { echo "::error::Installer-Assets nicht identisch."; exit 1; }
+          test "$(jq -r .installer.size update-manifest.json)" = "$(stat -c %s "$LEGACY_SETUP_NAME")" \
             || { echo "::error::Installer-Größe weicht vom Manifest ab."; exit 1; }
-          test "$(jq -r .installer.sha256 update-manifest.json)" = "$(sha256sum "$SETUP_NAME" | cut -d' ' -f1)" \
+          test "$(jq -r .installer.sha256 update-manifest.json)" = "$(sha256sum "$LEGACY_SETUP_NAME" | cut -d' ' -f1)" \
             || { echo "::error::Installer-SHA-256 weicht vom Manifest ab."; exit 1; }
 
-          args=(--repo "$GITHUB_REPOSITORY" --title "47 ZENKAI BOOSTER $TAG" --notes-file release-notes.md --draft)
+          args=(--repo "$GITHUB_REPOSITORY" --title "47 FRAMECORE $TAG" --notes-file release-notes.md --draft)
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then args+=(--target "$GITHUB_SHA"); else args+=(--verify-tag); fi
           if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
 
           # Draft first: clients (auto-updater, /releases/latest links) never see a release with missing assets.
-          # Exactly these three assets – nothing else is ever uploaded.
+          # Exactly these four assets – nothing else is ever uploaded.
           gh release create "$TAG" "${args[@]}" \
-            "$SETUP_NAME" update-manifest.json update-manifest.json.sig
+            "$SETUP_NAME" "$LEGACY_SETUP_NAME" update-manifest.json update-manifest.json.sig
 
           assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | sort | join(",")')
-          expected=$(printf '%s\n' "$SETUP_NAME" update-manifest.json update-manifest.json.sig | sort | paste -sd, -)
+          expected=$(printf '%s\n' "$SETUP_NAME" "$LEGACY_SETUP_NAME" update-manifest.json update-manifest.json.sig | sort | paste -sd, -)
           if [ "$assets" != "$expected" ]; then
-            echo "::error::Erwartet genau 3 Assets ($expected), gefunden: $assets – Entwurf bleibt unveröffentlicht."
+            echo "::error::Erwartet genau 4 Assets ($expected), gefunden: $assets – Entwurf bleibt unveröffentlicht."
             exit 1
           fi
 
@@ -352,7 +371,7 @@ jobs:
           fi
           echo "Veröffentlicht: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
           {
-            echo "### 47 ZENKAI BOOSTER $TAG"
+            echo "### 47 FRAMECORE $TAG"
             echo ""
             echo "- Installer: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$SETUP_NAME"
             echo "- Update-Manifest: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/update-manifest.json (+ .sig)"

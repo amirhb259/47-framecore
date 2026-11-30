@@ -1,4 +1,4 @@
-# So funktioniert 47 ZENKAI BOOSTER
+# So funktioniert 47 FRAMECORE
 
 Technische Details zu Ablauf, Adaptive Core Engine, Updates und allen Systemänderungen. Kurzüberblick: [README](../README.md).
 
@@ -95,13 +95,13 @@ Dienst-Starttypen, Eingriffe in Anti-Cheat, Windows Defender oder System-Kernpro
 Spiels. (Nur der bestätigte [ELITE SYSTEM MODE](ELITE.md) setzt dem Spiel weiche Standard-CPU-Sets – A/B/A-geprüft und
 vollständig umkehrbar.)
 
-**Zurücksetzen:** Jede Änderung steht **vor** dem Anwenden in `%LOCALAPPDATA%\47ZenkaiBooster\journal.json`. Beim
+**Zurücksetzen:** Jede Änderung steht **vor** dem Anwenden in `%LOCALAPPDATA%\47FrameCore\journal.json`. Beim
 Beenden des Boosts, durch einen Watchdog-Prozess nach einem Absturz, beim nächsten App-Start und bei der Deinstallation
 wird alles wiederhergestellt.
 
 ### Dateien
 
-| Pfad (`%LOCALAPPDATA%\47ZenkaiBooster\…`) | Inhalt |
+| Pfad (`%LOCALAPPDATA%\47FrameCore\…`) | Inhalt |
 |---|---|
 | `logs\` | Protokolle (14 Tage) |
 | `sessions\` | Messdaten je Boost als CSV |

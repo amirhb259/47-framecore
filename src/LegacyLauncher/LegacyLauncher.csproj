@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Compatibility launcher "47ZenkaiBooster.exe" (rebranding 2.5.1): installed next to 47FrameCore.exe and published into
+    the same self-contained folder (it shares the runtime files). Older versions' update helpers, Windows Run/RunOnce
+    values and shortcuts start this name; it forwards every argument to 47FrameCore.exe. No UI, no own logic.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>12</LangVersion>
+    <AssemblyName>47ZenkaiBooster</AssemblyName>
+    <RootNamespace>FrameCore.LegacyLauncher</RootNamespace>
+    <AssemblyTitle>47 FRAMECORE (Kompatibilitätsstarter)</AssemblyTitle>
+    <Description>Startet 47FrameCore.exe – Kompatibilität mit Installationen von „47 ZENKAI BOOSTER“.</Description>
+    <ApplicationIcon>..\..\assets\47FrameCore.ico</ApplicationIcon>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>embedded</DebugType>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(_IsPublishing)' == 'true'">
+    <SelfContained>true</SelfContained>
+    <PublishTrimmed>false</PublishTrimmed>
+    <PublishSingleFile>false</PublishSingleFile>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+</Project>

@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace ZenkaiBooster.Tools.ManifestSigner;
+namespace FrameCore.Tools.ManifestSigner;
 
 /// <summary>
 /// Command line front end. Exit codes: 0 = success, 1 = verification failed / operation failed, 2 = usage error.
@@ -12,7 +12,7 @@ public static class Program
     public const string SigningKeyEnvironmentVariable = "UPDATE_SIGNING_KEY";
 
     private const string Usage = """
-        47 ZENKAI BOOSTER – Manifest Signer
+        47 FRAMECORE – Manifest Signer
 
         Befehle:
           make      --version <v> --installer <datei> --url <download-url> --changelog <md-datei>

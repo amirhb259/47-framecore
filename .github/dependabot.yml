@@ -1,5 +1,5 @@
 # Weekly update proposals. GitHub Actions are pinned to commit SHAs in the workflows; Dependabot updates the SHA and
-# the version comment together. NuGet covers the app, the tests and tools/ManifestSigner (all in ZenkaiBooster.sln).
+# the version comment together. NuGet covers the app, the tests and tools/ManifestSigner (all in FrameCore.sln).
 version: 2
 updates:
   - package-ecosystem: github-actions

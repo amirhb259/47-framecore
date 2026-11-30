@@ -4,13 +4,13 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace ZenkaiBooster.Tools.ManifestSigner;
+namespace FrameCore.Tools.ManifestSigner;
 
 /// <summary>Installer entry of the update manifest. <see cref="Sha256"/> is lowercase hex.</summary>
 public sealed record ManifestInstaller(string Name, string Url, long Size, string Sha256);
 
 /// <summary>
-/// The update manifest exactly as consumed by the app (<c>ZenkaiBooster.Update.UpdateManifest.Parse</c>):
+/// The update manifest exactly as consumed by the app (<c>FrameCore.Update.UpdateManifest.Parse</c>):
 /// camelCase properties <c>version, publishedAt, channel, installer{name,url,size,sha256}, changelog, minimumVersion</c>.
 /// </summary>
 public sealed record ManifestDocument(
@@ -30,10 +30,10 @@ public static partial class ManifestFormat
     };
 
     /// <summary>The only repository the app accepts releases from (AppInfo.GitHubOwner/GitHubRepo).</summary>
-    public const string Repository = "amirhb259/47-zenkai-booster";
+    public const string Repository = "amirhb259/47-framecore";
 
     /// <summary>Stable asset name of the installer (also the only installer name the app accepts).</summary>
-    public const string InstallerAssetName = "47ZenkaiBooster-Setup-x64.exe";
+    public const string InstallerAssetName = "47FrameCore-Setup-x64.exe";
 
     /// <summary>
     /// The exact installer URL the app accepts for <paramref name="version"/> (repository, tag <c>v&lt;version&gt;</c> and
@@ -41,6 +41,17 @@ public static partial class ManifestFormat
     /// </summary>
     public static string ExpectedInstallerUrl(string version) =>
         $"https://github.com/{Repository}/releases/download/v{version}/{InstallerAssetName}";
+
+    /// <summary>
+    /// Transition form after the rebranding (2.5.1): clients up to 2.5.0 ("47 ZENKAI BOOSTER") only accept the old
+    /// repository path and asset name. Releases carry the identical installer under both names and the manifest names the
+    /// old one; the app (UpdatePolicy) accepts both pairs. GitHub redirects the old repository URL.
+    /// </summary>
+    public const string LegacyRepository = "amirhb259/47-zenkai-booster";
+    public const string LegacyInstallerAssetName = "47ZenkaiBooster-Setup-x64.exe";
+
+    public static string LegacyInstallerUrl(string version) =>
+        $"https://github.com/{LegacyRepository}/releases/download/v{version}/{LegacyInstallerAssetName}";
 
     [GeneratedRegex(@"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$")]
     private static partial Regex SemVerRegex();
@@ -144,9 +155,10 @@ public static partial class ManifestFormat
         if (!Sha256Regex().IsMatch(m.Installer.Sha256))
             throw new FormatException("sha256 muss 64 Hex-Zeichen in Kleinbuchstaben enthalten.");
         ValidateDownloadUrl(m.Installer.Url);
-        if (!string.Equals(m.Installer.Name, InstallerAssetName, StringComparison.Ordinal))
+        bool legacy = string.Equals(m.Installer.Name, LegacyInstallerAssetName, StringComparison.Ordinal);
+        if (!legacy && !string.Equals(m.Installer.Name, InstallerAssetName, StringComparison.Ordinal))
             throw new FormatException($"Installer muss '{InstallerAssetName}' heißen (ist '{m.Installer.Name}').");
-        string expected = ExpectedInstallerUrl(m.Version);
+        string expected = legacy ? LegacyInstallerUrl(m.Version) : ExpectedInstallerUrl(m.Version);
         if (!string.Equals(m.Installer.Url, expected, StringComparison.Ordinal))
             throw new FormatException($"Installer-URL muss exakt '{expected}' sein (ist '{m.Installer.Url}') – andere Adressen lehnt der Updater ab.");
         if (m.Changelog is null) throw new FormatException("Feld 'changelog' fehlt.");

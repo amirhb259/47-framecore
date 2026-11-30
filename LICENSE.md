@@ -1,16 +1,16 @@
-# Lizenzbedingungen – 47 ZENKAI BOOSTER
+# Lizenzbedingungen – 47 FRAMECORE
 
 **Proprietäre Freeware-Lizenz · Version 1.1 · Stand: 30. November 2026**
 
 Copyright © 2025-2026 amirhb259. Alle Rechte vorbehalten.
-Rechteinhaber ist der Entwickler von 47 ZENKAI BOOSTER (GitHub: `amirhb259`); Kontakt über das GitHub-Repository
-`amirhb259/47-zenkai-booster`.
+Rechteinhaber ist der Entwickler von 47 FRAMECORE (GitHub: `amirhb259`); Kontakt über das GitHub-Repository
+`amirhb259/47-framecore`.
 
 > **Kurzfassung (nicht rechtsverbindlich):** Kostenlos nutzen – ja, dauerhaft. Weitergeben, verändern oder verkaufen – nein. Herunterladen nur über die GitHub Releases dieses Repositorys.
 
 ## 1. Geltungsbereich
 
-Diese Lizenzbedingungen gelten für die Software „47 ZENKAI BOOSTER“ einschließlich Installer, Updates,
+Diese Lizenzbedingungen gelten für die Software „47 FRAMECORE“ einschließlich Installer, Updates,
 Begleitdateien und Dokumentation (nachfolgend „Software“). Die Software ist urheberrechtlich geschützt. Alle Rechte, die in
 diesen Bedingungen nicht ausdrücklich eingeräumt werden, bleiben dem Rechteinhaber vorbehalten.
 
@@ -47,7 +47,7 @@ Soweit gesetzlich zulässig und ohne vorherige schriftliche Zustimmung des Recht
 ## 5. Offizielle Bezugsquellen
 
 Offizielle Bezugsquelle sind ausschließlich die GitHub Releases des Repositorys
-`amirhb259/47-zenkai-booster`. Nur dort lassen sich Version, Prüfsumme und die kryptografische Signatur des Release-Manifests
+`amirhb259/47-framecore`. Nur dort lassen sich Version, Prüfsumme und die kryptografische Signatur des Release-Manifests
 überprüfen. Links auf diese Quelle sind ausdrücklich erwünscht.
 
 ## 6. Gesetzlich erlaubte Handlungen bleiben unberührt
@@ -69,7 +69,7 @@ verbreitet werden.
 
 Screenshots, Videos und Streams, die die Nutzung der Software zeigen, sowie Tests und Berichte über die Software dürfen
 veröffentlicht werden – auch auf monetarisierten Kanälen –, solange nicht der Eindruck einer offiziellen Verbindung zum
-Rechteinhaber, zu nanos world oder zu Zenkai entsteht und keine Kopie der Software verbreitet wird.
+Rechteinhaber, zu nanos world oder zu Zenkai RP entsteht und keine Kopie der Software verbreitet wird.
 
 ## 9. Eigenverantwortliche Nutzung
 
@@ -92,7 +92,7 @@ insbesondere auf Unterlassung (§ 97 UrhG), bleiben vorbehalten.
 
 ## 12. Unabhängigkeit und Marken
 
-Die Software ist ein unabhängiges Drittanbieterprojekt. Sie wird weder von nanos world noch von Zenkai entwickelt,
+Die Software ist ein unabhängiges Community-Projekt. Sie wird weder von nanos world noch von Zenkai RP entwickelt,
 geprüft, unterstützt oder autorisiert. Genannte Marken gehören ihren jeweiligen Inhabern.
 
 ## 13. Drittkomponenten

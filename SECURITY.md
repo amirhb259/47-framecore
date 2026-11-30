@@ -1,6 +1,6 @@
 # Sicherheit
 
-47 ZENKAI BOOSTER läuft während eines Boosts mit Administratorrechten und installiert Updates selbstständig (nach
+47 FRAMECORE läuft während eines Boosts mit Administratorrechten und installiert Updates selbstständig (nach
 deiner Zustimmung). Deshalb nehmen wir Sicherheitsprobleme sehr ernst.
 
 ## Unterstützte Versionen
@@ -13,11 +13,11 @@ deiner Zustimmung). Deshalb nehmen wir Sicherheitsprobleme sehr ernst.
 ## Schwachstelle melden
 
 **Bitte keine öffentlichen Issues für Sicherheitslücken.** Melde sie vertraulich über
-[GitHub Private Vulnerability Reporting](https://github.com/amirhb259/47-zenkai-booster/security/advisories/new)
+[GitHub Private Vulnerability Reporting](https://github.com/amirhb259/47-framecore/security/advisories/new)
 (Repository → *Security* → *Report a vulnerability*).
 
 Hilfreich sind: betroffene Version (`vX.Y.Z` unten im Fenster), Windows-Build, Schritte zur Reproduktion, erwartetes und
-tatsächliches Verhalten, gegebenenfalls Auszüge aus `%LOCALAPPDATA%\47ZenkaiBooster\logs` (bitte persönliche Daten
+tatsächliches Verhalten, gegebenenfalls Auszüge aus `%LOCALAPPDATA%\47FrameCore\logs` (bitte persönliche Daten
 entfernen).
 
 Ablauf: Eingangsbestätigung innerhalb von 72 Stunden, erste Einschätzung innerhalb von 7 Tagen. Bestätigte Lücken werden
@@ -35,11 +35,11 @@ Jedes Release enthält genau drei Dateien (stabile Namen, siehe [docs/DOWNLOADS.
 ```
 GitHub Release vX.Y.Z ──► update-manifest.json      (Version, Installer-URL, Größe, SHA-256, Changelog)
                       ──► update-manifest.json.sig  (ECDSA-P-256-Signatur über die exakten Manifest-Bytes)
-                      ──► 47ZenkaiBooster-Setup-x64.exe
+                      ──► 47FrameCore-Setup-x64.exe
 ```
 
 1. **Vertrauensanker:** Die öffentlichen Schlüssel sind fest in der App kompiliert – als geordnete Liste
-   `TrustedPublicKeySpkis` in `src/ZenkaiBooster/Update/ManifestVerifier.cs` (öffentlich lesbar als
+   `TrustedPublicKeySpkis` in `src/FrameCore/Update/ManifestVerifier.cs` (öffentlich lesbar als
    `ManifestVerifier.TrustedPublicKeys`, SubjectPublicKeyInfo Base64, aktueller Signaturschlüssel zuerst). Ein Manifest
    ist gültig, wenn **einer** dieser Schlüssel die Signatur bestätigt. Derzeit ist genau ein Schlüssel hinterlegt:
 
@@ -60,7 +60,7 @@ GitHub Release vX.Y.Z ──► update-manifest.json      (Version, Installer-UR
 4. **Zustimmung und Rollback:** Installiert wird erst nach einem Klick auf „Jetzt installieren“. Vorher wird ein aktiver
    Boost vollständig zurückgesetzt. Der Update-Helfer sichert die bisherige Installation und stellt sie wieder her, wenn
    die Installation fehlschlägt oder die neue Version nicht innerhalb von 45 Sekunden sauber startet. Einstellungen,
-   Journal und Protokolle in `%LOCALAPPDATA%\47ZenkaiBooster` werden dabei nie verändert.
+   Journal und Protokolle in `%LOCALAPPDATA%\47FrameCore` werden dabei nie verändert.
 5. **Keine Zugangsdaten in der App:** Die App nutzt die öffentliche, nicht authentifizierte GitHub-API (60 Anfragen pro
    Stunde und IP). Es sind weder Tokens noch private Schlüssel eingebettet.
 
@@ -73,11 +73,11 @@ altes, korrekt signiertes Manifest nicht erneut ausgespielt werden kann, gelten 
   vor dem Start des Installers die Version der installierten EXE erneut und bricht ab (ohne etwas zu verändern), wenn
   sie nicht älter ist als die zu installierende.
 - **Feste Installer-Adresse:** `installer.url` muss exakt
-  `https://github.com/amirhb259/47-zenkai-booster/releases/download/v{version}/47ZenkaiBooster-Setup-x64.exe` lauten –
+  `https://github.com/amirhb259/47-framecore/releases/download/v{version}/47FrameCore-Setup-x64.exe` lauten –
   dieses Repository, der Tag der Manifest-Version und der feste Dateiname. Ein Manifest kann also nie auf die Datei
   eines anderen Releases oder Repositorys zeigen. `ManifestSigner make` erzeugt nichts anderes.
 - **Höchste gesehene Version:** Die höchste Version aus einem vollständig geprüften Manifest wird in
-  `%LOCALAPPDATA%\47ZenkaiBooster\update-version-floor.json` gespeichert (wie die anderen Dateien dort über
+  `%LOCALAPPDATA%\47FrameCore\update-version-floor.json` gespeichert (wie die anderen Dateien dort über
   `DataDirGuard` geschrieben). Nichts darunter wird angeboten, und meldet GitHub als „latest“ eine niedrigere Version,
   zeigt die App einen Fehler statt „aktuell“ (Schutz gegen eingefrorene oder wiederholte API-Antworten).
 
@@ -94,7 +94,7 @@ fehlerhafte Release gesehen haben, würden sonst nichts Niedrigeres mehr annehme
   zusätzlich offline gesichert. `ManifestSigner sign` liest ihn ausschließlich aus dieser Umgebungsvariable; es gibt
   absichtlich keine Option, ihn aus einer Datei zu lesen. `*.pem`, `*.key`, `*.pfx` sind in `.gitignore`.
 - Der Release-Workflow prüft jede erzeugte Signatur mit
-  `ManifestSigner verify --trust-source src/ZenkaiBooster/Update/ManifestVerifier.cs`: Das Werkzeug liest genau die Liste
+  `ManifestSigner verify --trust-source src/FrameCore/Update/ManifestVerifier.cs`: Das Werkzeug liest genau die Liste
   `TrustedPublicKeySpkis` aus dem Quelltext (strenger Parser – nur einfache String-Literale, sonst Abbruch; ein Test stellt
   sicher, dass das Ergebnis der kompilierten Liste entspricht). Bestätigt keiner dieser Schlüssel die Signatur, bricht
   das Release ab – ein Release, das die App ablehnen würde, wird nie veröffentlicht.
@@ -152,13 +152,13 @@ Windows SmartScreen zeigt beim ersten Start eine Warnung. Die Integrität ist tr
 
 ## Was die App mit Administratorrechten tut – und was nie
 
-- Jede Systemänderung wird **vor** dem Anwenden in ein Journal geschrieben (`%LOCALAPPDATA%\47ZenkaiBooster\journal.json`)
+- Jede Systemänderung wird **vor** dem Anwenden in ein Journal geschrieben (`%LOCALAPPDATA%\47FrameCore\journal.json`)
   und beim Beenden, durch den Watchdog-Prozess nach einem Absturz, beim nächsten Start oder bei der Deinstallation
   zurückgesetzt.
 - Nur dokumentierte Windows-, AMD-, NVIDIA- und Intel-Schnittstellen. **Keine** Kernel-Treiber, keine Kernel-Patches,
   keine Echtzeit-Priorität (weder CPU noch GPU), kein Übertakten/Undervolting/Power-Limit, keine Änderung von
   Dienst-Starttypen, keine Eingriffe in Anti-Cheat, Spielspeicher, Windows Defender oder System-Kernprozesse.
-- Kernel-ETW wird nur lesend in kurzen Messfenstern genutzt (eigene Sitzung `47ZenkaiBooster-Kernel`).
+- Kernel-ETW wird nur lesend in kurzen Messfenstern genutzt (eigene Sitzung `47FrameCore-Kernel`).
 
 ### Einstellungen
 

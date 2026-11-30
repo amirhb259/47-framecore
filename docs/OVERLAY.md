@@ -1,6 +1,6 @@
 # In-Game-Overlay
 
-Das FPS-Overlay von 47 ZENKAI BOOSTER ist ein **externes** Overlay: ein eigenes, kleines Fenster, das Windows über dem
+Das FPS-Overlay von 47 FRAMECORE ist ein **externes** Overlay: ein eigenes, kleines Fenster, das Windows über dem
 Spiel darstellt. Es gibt **keine** DLL-Injection, keine Grafik-Hooks, keinen Zugriff auf den Speicher von nanos world und
 keine Eingriffe in Anti-Cheat-Software.
 
@@ -38,7 +38,7 @@ Ohne Live-Messung zeigt die Vorschau gekennzeichnete **Beispielwerte** – im Sp
   CPU-/GPU-Auslastung, CPU-/GPU-Temperatur, CPU-/GPU-Takt, RAM, VRAM, Boost-Status.
 - **Leistung:** Aktualisierung zwischen 0,5- und 4-mal pro Sekunde.
 
-Alle Einstellungen werden pro Windows-Benutzer in `%LOCALAPPDATA%\47ZenkaiBooster\config.json` (Abschnitt `Overlay`)
+Alle Einstellungen werden pro Windows-Benutzer in `%LOCALAPPDATA%\47FrameCore\config.json` (Abschnitt `Overlay`)
 gespeichert und bleiben bei Updates erhalten.
 
 ## Woher die Werte kommen

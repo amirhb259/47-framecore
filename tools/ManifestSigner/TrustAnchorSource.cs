@@ -1,10 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace ZenkaiBooster.Tools.ManifestSigner;
+namespace FrameCore.Tools.ManifestSigner;
 
 /// <summary>
-/// Reads the trusted release keys straight from the app's source (<c>src/ZenkaiBooster/Update/ManifestVerifier.cs</c>),
+/// Reads the trusted release keys straight from the app's source (<c>src/FrameCore/Update/ManifestVerifier.cs</c>),
 /// so the release workflow verifies every signature against exactly the keys the shipped updater accepts.
 /// <para>
 /// Expected shape (comments and whitespace anywhere are fine):
