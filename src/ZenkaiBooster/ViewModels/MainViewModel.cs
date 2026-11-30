@@ -1316,6 +1316,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             _lastAdaptiveApplyUtc = now;
             Adaptive = Volatile.Read(ref _pendingAdaptive);
             _adaptivePanelStale = true;
+            ApplyStabilizer(Adaptive?.Stabilizer);
         }
 
         // 2b. render GPU: unknown at boost start (e.g. loading screen) → the session keeps probing; show it once found
@@ -1468,6 +1469,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         _adaptivePanelStale = false;
         Adaptive = null;
         AdaptivePanel.Reset();
+        ApplyStabilizer(null);
 
         Fps = 0;
         FpsText = OnePercentLowText = PointOnePercentLowText = FrameTimeText = Dash;

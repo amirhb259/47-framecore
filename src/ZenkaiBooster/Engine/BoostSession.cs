@@ -44,6 +44,7 @@ public sealed class BoostSession : IDisposable
     private SystemPressureSampler _pressure;
     private BottleneckClassifier _classifier;
     private ReportHolder _report;
+    private StabilizerContext _stabilizer;
     private ZenkaiBooster.Elite.EliteSystemMode _elite;
     private CsvSessionLogger? _csv;
     private bool _componentsUsed;
@@ -235,7 +236,7 @@ public sealed class BoostSession : IDisposable
             _loopCts = new CancellationTokenSource();
             var loopToken = _loopCts.Token;
             // The loop works on the components of THIS session (captured), never on ones recreated by a later start.
-            var loopComponents = new LoopComponents(_frames, _system, _pressure, _classifier, _report, _core);
+            var loopComponents = new LoopComponents(_frames, _system, _pressure, _stabilizer, _classifier, _report, _core);
             var monitorTask = Task.Run(() => MonitorLoopAsync(game, loopComponents, loopToken), CancellationToken.None);
             var core = _core;
             var coreTask = Task.Run(() => core.RunAsync(game, loopToken), CancellationToken.None);
@@ -371,7 +372,7 @@ public sealed class BoostSession : IDisposable
     // =====================================================================================================
     // Monitoring loop
     // =====================================================================================================
-    private sealed record LoopComponents(FrameMonitor Frames, SystemMonitor System, SystemPressureSampler Pressure,
+    private sealed record LoopComponents(FrameMonitor Frames, SystemMonitor System, SystemPressureSampler Pressure, StabilizerContext Stabilizer,
         BottleneckClassifier Classifier, ReportHolder Report, AdaptiveCoreEngine Core);
 
     /// <summary>Latest bottleneck report of one session (written by the monitoring loop, read by the Adaptive Core Engine).</summary>
@@ -455,6 +456,11 @@ public sealed class BoostSession : IDisposable
                         c.Core.LastScheduler, adapterNow, dedicatedPresent));
                     c.Report.Value = alive ? report : null;
 
+                    // SMART FPS STABILIZER: time-aligned stutter correlation, 60-s stability statistics, latency diagnosis.
+                    if (adapterNow != null && !c.Stabilizer.LimiterProbed) UpdateLimiter(c.Stabilizer, adapterNow);
+                    c.Stabilizer.Tick(now, c.Frames, _framesRunning, intervalMs, cpu, gpu, pressure, game, alive,
+                        c.Core.LastScheduler, c.Core.OwnLimiterActive);
+
                     var snapshot = new MetricsSnapshot(now, frames, cpu, gpu, verdict, text ?? "") { Report = report, Pressure = pressure };
                     if (token.IsCancellationRequested) break;
 
@@ -486,6 +492,36 @@ public sealed class BoostSession : IDisposable
             Log.Error(Src, "Messschleife unerwartet beendet", ex);
         }
     }
+
+    // =====================================================================================================
+    // SMART FPS STABILIZER
+    // =====================================================================================================
+    /// <summary>Switches the stabilizer live (persisting is the caller's job via the settings).</summary>
+    public void SetSmartStabilizer(bool on)
+    {
+        _cfg.EnableSmartStabilizer = on;
+        try { _core.SetStabilizerEnabled(on); }
+        catch (Exception ex) { Log.Warn(Src, "SMART FPS STABILIZER konnte nicht umgeschaltet werden", ex); }
+    }
+
+    /// <summary>Allows / forbids the opt-in SMART limiter live; off takes a kept limiter back at once.</summary>
+    public void SetSmartLimiter(bool on)
+    {
+        _cfg.EnableSmartLimiter = on;
+        try { _core.SetLimiterEnabled(on); }
+        catch (Exception ex) { Log.Warn(Src, "SMART-Limiter konnte nicht umgeschaltet werden", ex); }
+    }
+
+    private void UpdateLimiter(StabilizerContext ctx, GpuAdapter adapter)
+    {
+        try { ctx.SetLimiter(LimiterAdapter.Create(_cfg, adapter, GameExeName())); }
+        catch (Exception ex) { Log.Warn(Src, "Frame-Limiter konnte nicht vorbereitet werden", ex); }
+    }
+
+    private string GameExeName() =>
+        (_cfg.GameProcessNames.FirstOrDefault() ?? "NanosWorld-Win64-Shipping") + ".exe";
+
+    private static IEnumerable<IRestoreHandler> LimiterRestoreHandlers() => LimiterAdapter.RestoreHandlers();
 
     private GpuAdapter? ProbeGameAdapter(GameProcessInfo game)
     {
@@ -777,10 +813,11 @@ public sealed class BoostSession : IDisposable
 
         var frames = _frames; // this session's monitor, also after a later RecreateComponents
         var report = _report;
+        _stabilizer = new StabilizerContext(_cfg, _bg);
         _core = new AdaptiveCoreEngine(_cfg, _journal, _cpu, _bg, _power, _kernel,
             window => frames.IsRunning ? frames.GetStats(window) : null,
             () => report.Value,
-            new BackgroundContenderActions(_bg), _elite);
+            new BackgroundContenderActions(_bg), _elite, _stabilizer, LimiterRestoreHandlers());
         _core.StatusChanged += status => Raise(() => AdaptiveStatusUpdated?.Invoke(status));
     }
 

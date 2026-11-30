@@ -94,6 +94,9 @@ public sealed record SystemPressure(
 {
     public static SystemPressure Empty { get; } = new(null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
+    /// <summary>DPC + ISR time of the busiest logical processor in % (PDH \Processor Information(*)), null when unavailable.</summary>
+    public double? DpcIsrPercentMaxCpu { get; init; }
+
     /// <summary>How much of the nominal CPU performance is currently withheld (100 − guaranteed), null when unknown.</summary>
     public double? CpuClockLimitPercent => CpuGuaranteedPerformancePercent is { } g ? Math.Max(0, 100 - g) : null;
 

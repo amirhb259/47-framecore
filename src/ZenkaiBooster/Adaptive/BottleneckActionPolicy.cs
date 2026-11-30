@@ -24,7 +24,11 @@ public enum AdaptiveAction
     /// <summary>ELITE: topology- and DPC-aware CPU partition between the game and active background processes.</summary>
     EliteCorePartition,
     /// <summary>ELITE: EPP 0, aggressive boost, no core parking in the active power scheme (AC only).</summary>
-    EliteCpuPower
+    EliteCpuPower,
+    /// <summary>SMART FPS STABILIZER: EcoQoS + lower priority for the processes with measured GPU load.</summary>
+    GpuContenderThrottle,
+    /// <summary>SMART FPS STABILIZER (opt-in): driver frame-rate limiter just below the sustainable frame rate.</summary>
+    SmartLimiter
 }
 
 /// <summary>Which actions the current bottleneck allows, plus German notes for the status/log.</summary>
@@ -35,6 +39,9 @@ public enum AdaptiveAction
 public sealed record ActionPlan(IReadOnlySet<AdaptiveAction> Allowed, IReadOnlyList<string> Notes, LimitKind Focus, bool FromReport)
 {
     public bool AnyAllowed => Allowed.Count > 0;
+
+    /// <summary>Stutter cause the plan was extended for (SMART FPS STABILIZER), None otherwise.</summary>
+    public ZenkaiBooster.Monitoring.StutterCause StutterFocus { get; init; } = ZenkaiBooster.Monitoring.StutterCause.None;
 }
 
 /// <summary>
@@ -64,15 +71,90 @@ public static class BottleneckActionPolicy
     /// partition; GPU-bound or unknown/balanced/CPU-side → GPU scheduling priority (it only matters when other processes use
     /// the GPU too; never under an FPS limit, VRAM pressure or the wrong GPU – the A/B/A measurement decides the rest).
     /// </summary>
-    public static ActionPlan PlanElite(BottleneckReport? report)
+    public static ActionPlan PlanElite(BottleneckReport? report, bool ownCapActive = false)
     {
-        var plan = Plan(report);
+        var plan = Plan(report, ownCapActive);
         var allowed = new HashSet<AdaptiveAction>(plan.Allowed);
         if (allowed.Contains(AdaptiveAction.PowerPlan)) allowed.Add(AdaptiveAction.EliteCpuPower);
         if (allowed.Contains(AdaptiveAction.ContenderCpuSets) || allowed.Contains(AdaptiveAction.GameQos)) allowed.Add(AdaptiveAction.EliteCorePartition);
         if (plan.Focus is not (LimitKind.WrongGpu or LimitKind.FrameCap or LimitKind.VramPressure)) allowed.Add(AdaptiveAction.EliteGpuPriority);
         return plan with { Allowed = allowed };
     }
+
+    /// <summary>
+    /// The regular plan, built as if the own SMART limiter's frame cap did not exist (<paramref name="ownCapActive"/>): the
+    /// classifier sees the cap as "FrameCap", which would otherwise block every other experiment.
+    /// </summary>
+    public static ActionPlan Plan(BottleneckReport? report, bool ownCapActive)
+    {
+        if (!ownCapActive || report is not { Primary: LimitKind.FrameCap }) return Plan(report);
+        var next = report.Findings.FirstOrDefault(f => f.Kind != LimitKind.FrameCap)?.Kind ?? LimitKind.Balanced;
+        return Plan(report with { Primary = next, Findings = report.Findings.Where(f => f.Kind != LimitKind.FrameCap).ToArray() });
+    }
+
+    /// <summary>
+    /// SMART FPS STABILIZER: adds the actions that address the measured stutter cause (pure mapping, unit-tested). Causes inside
+    /// the game (shader compilation/streaming) or the full VRAM get a note instead of an action – nothing that cannot help is
+    /// tried. Vetoes of the regular plan stay (e.g. no power plan under a thermal limit). <paramref name="limiterAllowed"/>
+    /// adds the opt-in frame limiter when stutter or a saturated GPU make even pacing worth testing.
+    /// </summary>
+    public static ActionPlan WithStutter(ActionPlan plan, ZenkaiBooster.Monitoring.StutterReport? stutter, bool elite,
+        bool limiterAllowed, BottleneckReport? report)
+    {
+        var allowed = new HashSet<AdaptiveAction>(plan.Allowed);
+        var notes = new List<string>(plan.Notes);
+        var cause = ZenkaiBooster.Monitoring.StutterCause.None;
+        if (plan.Focus != LimitKind.WrongGpu && stutter is { Active: true })
+        {
+            cause = stutter.Cause;
+            switch (stutter.Cause)
+            {
+                case ZenkaiBooster.Monitoring.StutterCause.Dpc:
+                    allowed.Add(AdaptiveAction.GameQos);
+                    allowed.Add(AdaptiveAction.GamePriority);
+                    if (elite) allowed.Add(AdaptiveAction.EliteCorePartition);
+                    break;
+                case ZenkaiBooster.Monitoring.StutterCause.Memory:
+                    allowed.Add(AdaptiveAction.ContenderMemoryPriority);
+                    break;
+                case ZenkaiBooster.Monitoring.StutterCause.StorageContention:
+                case ZenkaiBooster.Monitoring.StutterCause.GameStreaming:
+                    allowed.Add(AdaptiveAction.DiskContenderThrottle);
+                    break;
+                case ZenkaiBooster.Monitoring.StutterCause.CpuContention:
+                    allowed.Add(AdaptiveAction.ContenderEcoQos);
+                    allowed.Add(AdaptiveAction.ContenderCpuSets);
+                    if (elite) allowed.Add(AdaptiveAction.EliteCorePartition);
+                    break;
+                case ZenkaiBooster.Monitoring.StutterCause.GpuContention:
+                    allowed.Add(AdaptiveAction.GpuContenderThrottle);
+                    break;
+                case ZenkaiBooster.Monitoring.StutterCause.Vram:
+                case ZenkaiBooster.Monitoring.StutterCause.Unexplained:
+                    notes.Add("Ruckler-Ursache „" + ZenkaiBooster.Monitoring.StutterAnalyzer.Title(stutter.Cause) +
+                              "“ – systemseitig nicht behebbar, keine Änderung wird dafür getestet.");
+                    break;
+            }
+        }
+        // GPU-bound: other processes on the GPU compete directly (measured per process; the candidate needs real GPU load).
+        if (plan.Focus == LimitKind.Gpu) allowed.Add(AdaptiveAction.GpuContenderThrottle);
+        if (limiterAllowed && plan.Focus is not (LimitKind.WrongGpu or LimitKind.FrameCap)
+            && (stutter is { Active: true } || plan.Focus == LimitKind.Gpu))
+            allowed.Add(AdaptiveAction.SmartLimiter);
+        if (CounterproductiveReason(AdaptiveAction.PowerPlan, report) != null) allowed.Remove(AdaptiveAction.PowerPlan);
+        return plan with { Allowed = allowed, Notes = notes, StutterFocus = cause };
+    }
+
+    /// <summary>Score bonus for the actions that address the stutter cause.</summary>
+    public static double StutterBonus(AdaptiveAction action, ZenkaiBooster.Monitoring.StutterCause cause) => (cause, action) switch
+    {
+        (ZenkaiBooster.Monitoring.StutterCause.Dpc, AdaptiveAction.EliteCorePartition or AdaptiveAction.GameQos or AdaptiveAction.GamePriority) => 3,
+        (ZenkaiBooster.Monitoring.StutterCause.Memory, AdaptiveAction.ContenderMemoryPriority) => 3,
+        (ZenkaiBooster.Monitoring.StutterCause.StorageContention or ZenkaiBooster.Monitoring.StutterCause.GameStreaming, AdaptiveAction.DiskContenderThrottle) => 3,
+        (ZenkaiBooster.Monitoring.StutterCause.CpuContention, AdaptiveAction.ContenderEcoQos or AdaptiveAction.ContenderCpuSets or AdaptiveAction.EliteCorePartition) => 3,
+        (ZenkaiBooster.Monitoring.StutterCause.GpuContention, AdaptiveAction.GpuContenderThrottle) => 3,
+        _ => 0
+    };
 
     public static ActionPlan Plan(BottleneckReport? report)
     {

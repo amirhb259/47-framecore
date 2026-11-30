@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using ZenkaiBooster.Core;
 using ZenkaiBooster.Hardware;
+using ZenkaiBooster.Monitoring;
 using ZenkaiBooster.Optimization;
 using CandidateKind = ZenkaiBooster.Adaptive.AdaptiveAction;
 
@@ -81,7 +82,19 @@ public sealed class AdaptiveCoreEngine : IDisposable
     private readonly Func<BottleneckReport?> _bottleneck;
     private readonly IContenderActions _contenders;
     private readonly ZenkaiBooster.Elite.IEliteActions? _elite;
+    private readonly IStabilizerContext? _stab;
     private readonly IReadOnlyList<IRestoreHandler> _handlers;
+
+    // SMART FPS STABILIZER (switchable live from the dashboard)
+    public const string GpuContenderId = "gpu-contenders";
+    public const string SmartLimiterId = "smart-limiter";
+    private const double GpuContenderMinPercent = 5;
+    private volatile bool _stabilizerEnabled;
+    private volatile bool _limiterEnabled;
+    private readonly List<long> _spikeCapturesMs = new();   // guarded by _state
+    private long _lastKernelCaptureMs = long.MinValue / 2;
+    private bool _kernelOk;
+    private string? _limiterNote;                           // guarded by _state
 
     private readonly CancellationTokenSource _stopCts = new();
     private volatile bool _stopping;
@@ -113,7 +126,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
 
     /// <param name="Targets">Contender processes (pid + creation time, so a recycled pid is never changed); empty otherwise.</param>
     private sealed record Candidate(string Id, CandidateKind Kind, string Name, string Description, double Score,
-        IReadOnlyList<(int Pid, long StartTime)> Targets);
+        IReadOnlyList<(int Pid, long StartTime)> Targets, int? LimiterFps = null);
 
     private static readonly IReadOnlyList<(int Pid, long StartTime)> NoTargets = Array.Empty<(int, long)>();
 
@@ -125,6 +138,12 @@ public sealed class AdaptiveCoreEngine : IDisposable
         public required long ValidatedMs { get; set; }
         /// <summary>Primary limit when the change was kept/re-validated (early re-validation when it changes).</summary>
         public LimitKind FocusAtKeep { get; set; } = LimitKind.Unknown;
+        /// <summary>Measured effect (baseline → trial), German.</summary>
+        public string Effect { get; set; } = "";
+        /// <summary>Trial-window values the guard compares against; null = no guard (no frame data).</summary>
+        public SmartStabilizer.GuardReference? Reference { get; set; }
+        public long GuardSinceMs { get; set; }
+        public long GuardLastActionMs { get; set; } = long.MinValue / 2;
     }
 
     /// <summary>Result of one experiment run.</summary>
@@ -134,11 +153,15 @@ public sealed class AdaptiveCoreEngine : IDisposable
     /// <param name="contenders">Contender actions for the RAM / storage experiments (adapter over the background manager).</param>
     public AdaptiveCoreEngine(BoosterConfig cfg, IChangeJournal journal, CpuOptimizer cpu, BackgroundManager bg, PowerManager power,
         KernelSchedulerMonitor kernel, Func<TimeSpan, FrameStats?> frameStats, Func<BottleneckReport?> bottleneck,
-        IContenderActions contenders, ZenkaiBooster.Elite.IEliteActions? elite = null)
+        IContenderActions contenders, ZenkaiBooster.Elite.IEliteActions? elite = null,
+        IStabilizerContext? stabilizer = null, IEnumerable<IRestoreHandler>? limiterHandlers = null)
     {
         _bottleneck = bottleneck ?? throw new ArgumentNullException(nameof(bottleneck));
         _contenders = contenders ?? throw new ArgumentNullException(nameof(contenders));
         _elite = elite;
+        _stab = stabilizer;
+        _stabilizerEnabled = cfg?.EnableSmartStabilizer ?? false;
+        _limiterEnabled = cfg?.EnableSmartLimiter ?? false;
         _cfg = cfg ?? throw new ArgumentNullException(nameof(cfg));
         _journal = journal ?? throw new ArgumentNullException(nameof(journal));
         _cpu = cpu ?? throw new ArgumentNullException(nameof(cpu));
@@ -153,6 +176,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
         handlers.AddRange(_cpu.CreateRestoreHandlers());
         handlers.AddRange(_bg.CreateRestoreHandlers());
         if (_elite != null) handlers.AddRange(_elite.CreateRestoreHandlers());
+        if (limiterHandlers != null) handlers.AddRange(limiterHandlers);
         _handlers = handlers;
 
         _publishTimer = new Timer(_ => PublishScheduled(), null, Timeout.Infinite, Timeout.Infinite);
@@ -184,9 +208,114 @@ public sealed class AdaptiveCoreEngine : IDisposable
                 _kept.Select(DescribeKept).ToArray())
             {
                 Focus = _plan?.Focus ?? LimitKind.Unknown,
-                PlanNotes = _plan?.Notes ?? Array.Empty<string>()
+                PlanNotes = _plan?.Notes ?? Array.Empty<string>(),
+                Stabilizer = BuildStabilizerStatusLocked()
             };
         }
+    }
+
+    // =====================================================================================================
+    // SMART FPS STABILIZER – switches and status
+    // =====================================================================================================
+    public bool StabilizerEnabled => _stabilizerEnabled;
+    public bool LimiterEnabled => _limiterEnabled;
+
+    /// <summary>
+    /// Switches the SMART FPS STABILIZER on/off live. Off: no stability objective, no spike-triggered captures, no guard, and
+    /// a kept SMART limiter is taken back (it only exists for the stabilizer). Other kept changes stay – they were proven by
+    /// the regular A/B/A protocol and keep being re-validated.
+    /// </summary>
+    public void SetStabilizerEnabled(bool on)
+    {
+        _stabilizerEnabled = on;
+        Log.Info(Src, on ? "SMART FPS STABILIZER eingeschaltet." : "SMART FPS STABILIZER ausgeschaltet.");
+        if (!on) RevertKind(CandidateKind.SmartLimiter, "SMART FPS STABILIZER ausgeschaltet – Limiter zurückgenommen.");
+        Publish();
+    }
+
+    /// <summary>Switches the opt-in SMART limiter; off takes a kept limiter back at once.</summary>
+    public void SetLimiterEnabled(bool on)
+    {
+        _limiterEnabled = on;
+        Log.Info(Src, on ? "SMART-Limiter erlaubt." : "SMART-Limiter ausgeschaltet.");
+        if (!on) RevertKind(CandidateKind.SmartLimiter, "Limiter in den Einstellungen ausgeschaltet – zurückgenommen.");
+        Publish();
+    }
+
+    private void RevertKind(CandidateKind kind, string why)
+    {
+        List<KeptChange> victims;
+        lock (_state)
+        {
+            victims = _kept.Where(k => k.Candidate.Kind == kind).ToList();
+            foreach (var k in victims) _kept.Remove(k);
+        }
+        foreach (var k in victims)
+        {
+            if (!Revert(k.Candidate, k.EntryIds)) { lock (_state) _kept.Add(k); continue; }
+            AddRecord(new ExperimentRecord(Guid.NewGuid().ToString("N")[..12], k.Candidate.Name, k.Candidate.Description,
+                DateTime.UtcNow, ExperimentOutcome.Reverted, null, null, null, null, k.DeltaPercent, why));
+        }
+    }
+
+    /// <summary>True while the SMART limiter is kept (its cap is the engine's own, not a user limit).</summary>
+    public bool OwnLimiterActive => OwnLimiterKept();
+
+    private bool OwnLimiterKept()
+    {
+        lock (_state) return _kept.Any(k => k.Candidate.Kind == CandidateKind.SmartLimiter);
+    }
+
+    /// <summary>Caller holds _state.</summary>
+    private StabilizerStatus? BuildStabilizerStatusLocked()
+    {
+        if (_stab == null) return null;
+        StutterReport? st = null;
+        FrameStats? lng = null;
+        LatencyReport? lat = null;
+        try { st = _stab.Stutter; lng = _stab.LongStats; lat = _stab.Latency; }
+        catch (Exception ex) { Log.Debug(Src, "Stabilizer-Status nicht lesbar: " + ex.Message); }
+
+        bool on = _stabilizerEnabled;
+        var improvements = _kept.Where(k => k.Effect.Length > 0).Select(k => k.Candidate.Name + ": " + k.Effect).ToArray();
+        string state = !on ? "Aus"
+            : st is not { Active: true } ? (lng is { Fps: > 0 } ? "Überwacht – keine auffälligen Ruckler" : "Wartet auf Frame-Daten")
+            : st.FixableBySystem ? "Ruckler erkannt – passende Maßnahmen werden geprüft"
+            : "Ruckler erkannt – Ursache ist systemseitig nicht behebbar";
+        if (on && _kept.Any(k => k.Candidate.Kind == CandidateKind.SmartLimiter)) state += " · Limiter aktiv";
+
+        string limiter;
+        var lim = SafeLimiter();
+        var keptLimiter = _kept.FirstOrDefault(k => k.Candidate.Kind == CandidateKind.SmartLimiter);
+        if (!_limiterEnabled) limiter = "Aus (optional – senkt die Ø FPS bewusst für gleichmäßigere Frametimes)";
+        else if (keptLimiter != null) limiter = $"Aktiv: {keptLimiter.Candidate.LimiterFps} FPS über {lim?.Name ?? "Treiber"}";
+        else if (lim == null) limiter = "Grafikkarte des Spiels noch nicht ermittelt";
+        else if (!lim.Supported) limiter = "Nicht verfügbar: " + (lim.UnsupportedReason ?? "Schnittstelle fehlt");
+        else if (lim.ExistingCapFps is int cap) limiter = $"Eigenes Treiber-Limit aktiv ({cap} FPS) – SMART-Limiter bleibt aus";
+        else limiter = "Bereit (" + lim.Name + ")" + (_limiterNote is { } n ? " – " + n : "");
+
+        long now = Environment.TickCount64;
+        int recent = _spikeCapturesMs.Count(t => now - t <= (long)SmartStabilizer.SpikeCaptureBudgetWindow.TotalMilliseconds);
+        return new StabilizerStatus(on, _limiterEnabled, state, st, lng, lat, improvements, limiter, recent);
+    }
+
+    private ILimiterControl? SafeLimiter()
+    {
+        try { return _stab?.Limiter; }
+        catch (Exception ex) { Log.Debug(Src, "Limiter nicht lesbar: " + ex.Message); return null; }
+    }
+
+    private StutterReport? CurrentStutter()
+    {
+        if (!_stabilizerEnabled || _stab == null) return null;
+        try { return _stab.Stutter; }
+        catch (Exception ex) { Log.Debug(Src, "Ruckler-Bericht nicht lesbar: " + ex.Message); return null; }
+    }
+
+    private FrameStats? CurrentLongStats()
+    {
+        try { return _stab?.LongStats; }
+        catch (Exception ex) { Log.Debug(Src, "Langzeit-Statistik nicht lesbar: " + ex.Message); return null; }
     }
 
     /// <summary>Latest kernel scheduler window (input of the bottleneck classification), null before the first one.</summary>
@@ -222,6 +351,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
                 Log.Info(Src, $"Kernel-Analyse nicht verfügbar ({why}) – Experimente nur mit Frame-Daten.");
                 lock (_state) _lastStats = KernelSchedulerMonitor.Unavailable(why);
             }
+            _kernelOk = kernelOk;
 
             if (!_cfg.EnableAdaptive)
             {
@@ -242,6 +372,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
                 //    a kept change that the current bottleneck makes counterproductive → take it back as well
                 RevertPowerPlanOnBattery();
                 RollBackCounterproductive();
+                GuardKeptChanges();
 
                 // 1) re-validate kept changes that are due
                 KeptChange? due = NextDueKept();
@@ -329,7 +460,16 @@ public sealed class AdaptiveCoreEngine : IDisposable
         // AC ↔ battery switches change CPU/GPU limits far more than any tested change: windows measured on different power
         // sources are never compared (laptops; desktops always report AC).
         PowerSource powerAtStart = CurrentPowerSource();
-        MeasurementWindow baseline = await MeasureAsync(BaselineSeconds, $"{prefix}: Basislinie", kernelMode, game, token).ConfigureAwait(false);
+        // SMART FPS STABILIZER: stability objective (spikes/jitter, longer windows) when stutter is active, for actions that
+        // address a stutter cause and always for the limiter (it lowers the mean FPS on purpose).
+        ExperimentObjective objective = ObjectiveFor(candidate, frameMode);
+        bool stab = objective == ExperimentObjective.Stability;
+        double? cap = candidate.Kind == CandidateKind.SmartLimiter ? candidate.LimiterFps : null;
+        int baseSec = stab ? SmartStabilizer.StabilityBaselineSeconds : BaselineSeconds;
+        int trialSec = stab ? SmartStabilizer.StabilityTrialSeconds : TrialSeconds;
+        int controlSec = stab ? SmartStabilizer.StabilityControlSeconds : ControlSeconds;
+        if (stab) prefix += " (Stabilität)";
+        MeasurementWindow baseline = await MeasureAsync(baseSec, $"{prefix}: Basislinie", kernelMode, game, token).ConfigureAwait(false);
         string? invalid = ExperimentDecision.Validate(baseline) ?? PowerChangedText(powerAtStart);
         if (invalid != null)
         {
@@ -374,8 +514,13 @@ public sealed class AdaptiveCoreEngine : IDisposable
         {
             // ---- B: trial (with the change)
             await SettleAsync($"{prefix}: Einschwingen", game, token).ConfigureAwait(false);
-            MeasurementWindow trial = await MeasureAsync(TrialSeconds, $"{prefix}: Testphase (mit Änderung)", kernelMode, game, token).ConfigureAwait(false);
-            var stage1 = ExperimentDecision.Evaluate(baseline, trial);
+            MeasurementWindow trial = await MeasureAsync(trialSec, $"{prefix}: Testphase (mit Änderung)", kernelMode, game, token).ConfigureAwait(false);
+            var stage1 = ExperimentDecision.Evaluate(baseline, trial, null, objective, cap);
+            if (cap != null && stage1.Outcome == ExperimentOutcome.Failed)
+            {
+                // The driver did not apply the cap to the running game – retrying in this session cannot work.
+                lock (_state) { _notApplicable.Add(candidate.Id); _limiterNote = "wirkt erst nach einem Spielneustart"; }
+            }
 
             bool reverted = Revert(candidate, ids);
             ids = Array.Empty<string>();
@@ -405,8 +550,8 @@ public sealed class AdaptiveCoreEngine : IDisposable
 
             // ---- A': control (change reverted)
             await SettleAsync($"{prefix}: Rücknahme, Einschwingen", game, token).ConfigureAwait(false);
-            MeasurementWindow control = await MeasureAsync(ControlSeconds, $"{prefix}: Kontrollmessung (ohne Änderung)", kernelMode, game, token).ConfigureAwait(false);
-            var stage2 = ExperimentDecision.Evaluate(baseline, trial, control);
+            MeasurementWindow control = await MeasureAsync(controlSec, $"{prefix}: Kontrollmessung (ohne Änderung)", kernelMode, game, token).ConfigureAwait(false);
+            var stage2 = ExperimentDecision.Evaluate(baseline, trial, control, objective, cap);
             if (PowerChangedText(powerAtStart) is { } powerControl)
                 stage2 = (ExperimentOutcome.Inconclusive, stage2.DeltaPercent, powerControl + " Änderung verworfen.");
             Log.Info(Src, $"{prefix}: {stage2.Outcome} – {stage2.Verdict}");
@@ -438,7 +583,12 @@ public sealed class AdaptiveCoreEngine : IDisposable
                     EntryIds = keptIds.ToList(),
                     DeltaPercent = stage2.DeltaPercent,
                     ValidatedMs = Environment.TickCount64,
-                    FocusAtKeep = CurrentFocus()
+                    FocusAtKeep = CurrentFocus(),
+                    Effect = SmartStabilizer.EffectText(baseline, trial),
+                    Reference = trial.Low1Fps is > 0 && trial.SpikeCount is { } sc && trial.JitterMs is { } jit
+                        ? new SmartStabilizer.GuardReference(trial.Low1Fps.Value, sc * 60.0 / Math.Max(1, trial.Seconds), jit)
+                        : null,
+                    GuardSinceMs = 0
                 });
             }
             FinishRecord(recordId, ExperimentOutcome.Kept, baseline, trial, stage2.DeltaPercent, stage2.Verdict);
@@ -461,6 +611,116 @@ public sealed class AdaptiveCoreEngine : IDisposable
     }
 
     private const string RevertFailedText = " Zurücknahme fehlgeschlagen – wird beim Beenden des Boosts erneut versucht.";
+
+    // =====================================================================================================
+    // SMART FPS STABILIZER – objective, guard, spike-triggered kernel windows
+    // =====================================================================================================
+    private ExperimentObjective ObjectiveFor(Candidate c, bool frameMode)
+    {
+        if (!frameMode) return ExperimentObjective.Throughput;
+        if (c.Kind == CandidateKind.SmartLimiter) return ExperimentObjective.Stability;
+        if (!_stabilizerEnabled) return ExperimentObjective.Throughput;
+        var st = CurrentStutter();
+        if (st is not { Active: true }) return ExperimentObjective.Throughput;
+        // Under active stutter every experiment is judged by stability first (the throughput rules remain the fallback).
+        return ExperimentObjective.Stability;
+    }
+
+    /// <summary>
+    /// Guard for kept changes (SMART FPS STABILIZER): compares the last minute with the change's own trial window. A sustained
+    /// degradation (60 s) makes the change due for an immediate A/B/A re-validation (which reverts it when it no longer
+    /// helps); a severe one (30 s) reverts it at once. Not within 60 s after keeping, at most once per 5 min per change, never
+    /// while the primary limit changed (that has its own early re-validation) – no flapping.
+    /// </summary>
+    private void GuardKeptChanges()
+    {
+        if (!_stabilizerEnabled || _stab == null) return;
+        FrameStats? now = CurrentLongStats();
+        if (now == null) return;
+        long t = Environment.TickCount64;
+        LimitKind focus = CurrentFocus();
+        KeptChange? severe = null;
+        lock (_state)
+        {
+            foreach (var k in _kept)
+            {
+                if (k.Reference is not { } r) continue;
+                if (t - k.ValidatedMs < (long)SmartStabilizer.GuardGrace.TotalMilliseconds) { k.GuardSinceMs = 0; continue; }
+                if (t - k.GuardLastActionMs < (long)SmartStabilizer.GuardCooldown.TotalMilliseconds) continue;
+                if (focus != LimitKind.Unknown && k.FocusAtKeep != LimitKind.Unknown && focus != k.FocusAtKeep) { k.GuardSinceMs = 0; continue; }
+                var v = SmartStabilizer.Guard(r, now);
+                if (v == SmartStabilizer.GuardVerdict.Ok) { k.GuardSinceMs = 0; continue; }
+                if (k.GuardSinceMs == 0) k.GuardSinceMs = t;
+                long held = t - k.GuardSinceMs;
+                if (v == SmartStabilizer.GuardVerdict.Severe && held >= (long)SmartStabilizer.GuardSevereSustain.TotalMilliseconds)
+                {
+                    severe = k;
+                    break;
+                }
+                if (held >= (long)SmartStabilizer.GuardSustain.TotalMilliseconds)
+                {
+                    k.GuardLastActionMs = t;
+                    k.GuardSinceMs = 0;
+                    k.ValidatedMs = t - (long)RevalidateInterval.TotalMilliseconds; // due now → A/B/A decides
+                    Log.Info(Src, $"Wächter: „{k.Candidate.Name}“ – Frametimes seit 60 s schlechter als beim Behalten " +
+                                  $"(1 % Low {now.OnePercentLowFps:0} statt {r.Low1Fps:0}, {now.SpikesPerMinute:0.#} statt {r.SpikesPerMin:0.#} Ruckler/min) – sofortige Überprüfung.");
+                }
+            }
+            if (severe != null) _kept.Remove(severe);
+        }
+        if (severe == null) return;
+        if (!Revert(severe.Candidate, severe.EntryIds))
+        {
+            lock (_state) _kept.Add(severe);
+            return;
+        }
+        StartCooldown(severe.Candidate.Id);
+        string why = $"Wächter: deutliche Verschlechterung seit 30 s (1 % Low {now.OnePercentLowFps:0} statt {severe.Reference!.Low1Fps:0} FPS, " +
+                     $"{now.SpikesPerMinute:0.#} statt {severe.Reference.SpikesPerMin:0.#} Ruckler/min) – sofort zurückgenommen.";
+        Log.Info(Src, $"„{severe.Candidate.Name}“: {why}");
+        AddRecord(new ExperimentRecord(Guid.NewGuid().ToString("N")[..12], severe.Candidate.Name, severe.Candidate.Description,
+            DateTime.UtcNow, ExperimentOutcome.Reverted, null, null, null, null, severe.DeltaPercent, why));
+    }
+
+    private void ForwardKernelWindow(SchedulerStats stats, bool spikeTriggered)
+    {
+        if (_stab == null || stats is not { Available: true }) return;
+        try { _stab.OnKernelWindow(stats, spikeTriggered); }
+        catch (Exception ex) { Log.Debug(Src, "Kernel-Fenster konnte nicht weitergegeben werden: " + ex.Message); }
+    }
+
+    /// <summary>
+    /// Spike-triggered kernel window: while a spike cluster is happening (≥ 3 spikes in 5 s), a 3-s kernel capture shows which
+    /// driver (DPC/ISR) or process takes the CPU at that moment. Only outside measurement windows (it would bias them), at
+    /// least 20 s apart and at most 6 per 5 minutes – the measurement load stays bounded.
+    /// </summary>
+    private async Task MaybeSpikeCaptureAsync(CancellationToken token)
+    {
+        if (!_kernelOk || !_stabilizerEnabled || _stab == null || _stopping) return;
+        if (CurrentStutter() is not { SpikeClusterNow: true }) return;
+        long now = Environment.TickCount64;
+        lock (_state)
+        {
+            _spikeCapturesMs.RemoveAll(x => now - x > (long)SmartStabilizer.SpikeCaptureBudgetWindow.TotalMilliseconds);
+            if (_spikeCapturesMs.Count >= SmartStabilizer.SpikeCaptureBudget) return;
+            if (now - _lastKernelCaptureMs < (long)SmartStabilizer.SpikeCaptureMinSpacing.TotalMilliseconds) return;
+            _spikeCapturesMs.Add(now);
+        }
+        _lastKernelCaptureMs = now;
+        string before;
+        lock (_state) before = _phase;
+        SetPhase("Ruckler erkannt – Kernel-Messung (3 s) zur Ursachenanalyse …");
+        SchedulerStats stats = await _kernel.CaptureAsync(KernelSchedulerMonitor.DefaultWindow, token).ConfigureAwait(false);
+        if (stats.Available)
+        {
+            lock (_state) _lastStats = stats;
+            ForwardKernelWindow(stats, spikeTriggered: true);
+            Log.Info(Src, $"Spike-Kernelmessung: DPC/ISR max. {stats.DpcIsrPercentMaxCpu:0.#} % je CPU, " +
+                          $"Konkurrenz {stats.TopContenders.Sum(c => c.SharePercent):0.#} %" +
+                          (stats.TopDrivers.Count > 0 ? $", Treiber {stats.TopDrivers[0].Module}" : "") + ".");
+        }
+        SetPhase(before);
+    }
 
     private async Task RevalidateAsync(KeptChange kept, GameProcessInfo game, bool kernelOk, CancellationToken token)
     {
@@ -507,7 +767,10 @@ public sealed class AdaptiveCoreEngine : IDisposable
                 EntryIds = ids.ToList(),
                 DeltaPercent = kept.DeltaPercent,
                 ValidatedMs = Environment.TickCount64 - (long)(RevalidateInterval - RevalidateRetry).TotalMilliseconds,
-                FocusAtKeep = kept.FocusAtKeep
+                FocusAtKeep = kept.FocusAtKeep,
+                Effect = kept.Effect,
+                Reference = kept.Reference,
+                GuardLastActionMs = kept.GuardLastActionMs
             });
         }
         Publish();
@@ -548,8 +811,17 @@ public sealed class AdaptiveCoreEngine : IDisposable
     /// <summary>Builds the plan for the current report, publishes it and logs/records it once per change.</summary>
     private ActionPlan UpdatePlan()
     {
-        ActionPlan plan = _elite is { Active: true } ? BottleneckActionPolicy.PlanElite(CurrentReport()) : BottleneckActionPolicy.Plan(CurrentReport());
-        string key = plan.Focus + "|" + string.Join(",", plan.Allowed.OrderBy(a => a)) + "|" + string.Join("|", plan.Notes);
+        BottleneckReport? report = CurrentReport();
+        bool ownCap = OwnLimiterKept();
+        bool elite = _elite is { Active: true };
+        ActionPlan plan = elite ? BottleneckActionPolicy.PlanElite(report, ownCap) : BottleneckActionPolicy.Plan(report, ownCap);
+        if (_stabilizerEnabled && _stab != null)
+        {
+            var lim = SafeLimiter();
+            bool limiterAllowed = _limiterEnabled && lim is { Supported: true, ExistingCapFps: null };
+            plan = BottleneckActionPolicy.WithStutter(plan, CurrentStutter(), elite, limiterAllowed, report);
+        }
+        string key = plan.Focus + "|" + plan.StutterFocus + "|" + string.Join(",", plan.Allowed.OrderBy(a => a)) + "|" + string.Join("|", plan.Notes);
         bool changed;
         lock (_state)
         {
@@ -582,7 +854,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
 
     private static bool IsContenderKind(CandidateKind k) =>
         k is CandidateKind.ContenderEcoQos or CandidateKind.ContenderCpuSets or CandidateKind.ContenderMemoryPriority
-            or CandidateKind.DiskContenderThrottle;
+            or CandidateKind.DiskContenderThrottle or CandidateKind.GpuContenderThrottle;
 
     private void StartCooldown(string id)
     {
@@ -639,10 +911,56 @@ public sealed class AdaptiveCoreEngine : IDisposable
             Log.Warn(Src, "Ressourcen-Kandidaten konnten nicht ermittelt werden", ex);
         }
         AddCpuCandidates(list, game, stats, plan);
+        AddStabilizerCandidates(list, game, plan);
         return list
             .Where(c => plan.Allowed.Contains(c.Kind))
-            .OrderByDescending(c => c.Score + BottleneckActionPolicy.FocusBonus(c.Kind, plan.Focus))
+            .OrderByDescending(c => c.Score + BottleneckActionPolicy.FocusBonus(c.Kind, plan.Focus)
+                                    + BottleneckActionPolicy.StutterBonus(c.Kind, plan.StutterFocus))
             .FirstOrDefault();
+    }
+
+    /// <summary>SMART FPS STABILIZER candidates: GPU contenders (measured per process) and the opt-in limiter.</summary>
+    private void AddStabilizerCandidates(List<Candidate> list, GameProcessInfo game, ActionPlan plan)
+    {
+        if (_stab == null) return;
+        try
+        {
+            if (plan.Allowed.Contains(CandidateKind.GpuContenderThrottle) && _cfg.DeprioritizeBackgroundProcesses && Allowed(GpuContenderId))
+            {
+                var eligible = new List<(ContenderInfo Info, string Name)>();
+                foreach (var c in _stab.GpuContenders(MaxResourceContenders * 2))
+                {
+                    if (eligible.Count >= MaxResourceContenders) break;
+                    if (c.GpuPercent is not >= GpuContenderMinPercent) continue;
+                    if (!ProcessIdentity.IsSameProcess(c.Pid, c.StartTime)) continue;
+                    if (_contenders.IsEligibleContender(c.Pid, game, out string name)) eligible.Add((c, name));
+                }
+                if (eligible.Count > 0)
+                {
+                    double total = eligible.Sum(e => e.Info.GpuPercent ?? 0);
+                    string who = string.Join(", ", eligible.Take(4).Select(e => $"{e.Name} ({(e.Info.GpuPercent ?? 0).ToString("0", De)} % GPU)"));
+                    list.Add(new Candidate(GpuContenderId, CandidateKind.GpuContenderThrottle, "GPU-Konkurrenten drosseln",
+                        $"EcoQoS und niedrigere Priorität für Programme mit GPU-Last: {who}.", 2 + total / 10,
+                        eligible.Select(e => (e.Info.Pid, e.Info.StartTime)).ToArray()));
+                }
+            }
+
+            if (plan.Allowed.Contains(CandidateKind.SmartLimiter) && _limiterEnabled && Allowed(SmartLimiterId)
+                && SafeLimiter() is { Supported: true, ExistingCapFps: null } lim)
+            {
+                var (fps, why) = SmartStabilizer.LimiterTarget(CurrentLongStats(), _stab.GpuUtilization, _stab.RefreshHz,
+                    lim.VrrEnabled, lim.MinFps, lim.MaxFps);
+                lock (_state) _limiterNote = fps is null ? why : null;
+                if (fps is int f)
+                    list.Add(new Candidate(SmartLimiterId, CandidateKind.SmartLimiter, $"SMART-Limiter {f} FPS",
+                        $"Bildrate über {lim.Name} auf {f} FPS begrenzen ({why}) – gleichmäßigere Frametimes, keine Grafikänderung.",
+                        3, NoTargets, f));
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn(Src, "Stabilizer-Kandidaten konnten nicht ermittelt werden", ex);
+        }
     }
 
     private async Task<IReadOnlyList<ProcessResourceUsage>?> SampleResourcesIfNeededAsync(GameProcessInfo game, ActionPlan plan, CancellationToken token)
@@ -1011,6 +1329,16 @@ public sealed class AdaptiveCoreEngine : IDisposable
                 case CandidateKind.EliteCpuPower when _elite is { Active: true }:
                     ok = _elite.ApplyCpuPower(_journal, out ids);
                     break;
+                case CandidateKind.GpuContenderThrottle:
+                    ok = _contenders.ApplyEcoQos(LiveTargets(c), game, _journal, out ids) > 0;
+                    break;
+                case CandidateKind.SmartLimiter when _limiterEnabled && _stabilizerEnabled && c.LimiterFps is int capFps:
+                {
+                    var lim = SafeLimiter();
+                    if (lim is not { Supported: true, ExistingCapFps: null }) return (false, Array.Empty<string>());
+                    ok = lim.Apply(capFps, _journal, out ids);
+                    break;
+                }
                 case CandidateKind.DiskContenderThrottle:
                 {
                     int[] live = LiveTargets(c);
@@ -1125,7 +1453,15 @@ public sealed class AdaptiveCoreEngine : IDisposable
         }
 
         return new MeasurementWindow(seconds, foreground, f?.SampleCount ?? 0, f?.Fps, f?.OnePercentLowFps,
-            f?.MaxFrameTimeMs, coverage, p99, pre, firstHalf?.Fps, secondHalf?.Fps, capped);
+            f?.MaxFrameTimeMs, coverage, p99, pre, firstHalf?.Fps, secondHalf?.Fps, capped)
+        {
+            // Stability metrics (SMART FPS STABILIZER) and the hitch share: real stutter is measured instead of
+            // invalidating the window; only hitch-dominated windows (loading) are rejected.
+            SpikeCount = f?.SpikeCount,
+            JitterMs = f is { JitterMs: > 0 } ? f.JitterMs : null,
+            P99FrameMs = f is { P99FrameTimeMs: > 0 } ? f.P99FrameTimeMs : null,
+            HitchTimeMs = f?.HitchTimeMs
+        };
     }
 
     /// <summary>Max. wait for the game to come back to the foreground before a measurement window.</summary>
@@ -1157,6 +1493,8 @@ public sealed class AdaptiveCoreEngine : IDisposable
         SchedulerStats stats = await _kernel.CaptureAsync(KernelSchedulerMonitor.DefaultWindow, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         lock (_state) _lastStats = stats;
+        _lastKernelCaptureMs = Environment.TickCount64;
+        ForwardKernelWindow(stats, spikeTriggered: false);
         Publish();
         if (!stats.Available) Log.Debug(Src, "Kernel-Fenster nicht verfügbar: " + stats.Error);
         return stats.Available ? stats : null;
@@ -1180,6 +1518,8 @@ public sealed class AdaptiveCoreEngine : IDisposable
             SetPhase($"{label} ({i}/{total} s)");
             await Task.Delay(1000, token).ConfigureAwait(false);
             Housekeeping(game);
+            GuardKeptChanges();
+            await MaybeSpikeCaptureAsync(token).ConfigureAwait(false);
         }
     }
 
@@ -1203,7 +1543,12 @@ public sealed class AdaptiveCoreEngine : IDisposable
                     : $"Alle passenden Kandidaten geprüft – keine Änderung brachte messbaren Vorteil, Überwachung (nächste Analyse in {s} s)");
             await Task.Delay(1000, token).ConfigureAwait(false);
             Housekeeping(game);
+            GuardKeptChanges();
             if (NextDueKept() != null) return;
+            await MaybeSpikeCaptureAsync(token).ConfigureAwait(false);
+            // stutter appeared/changed cause → the plan may now allow other actions
+            if (_stabilizerEnabled && CurrentStutter() is { Active: true } st && st.Cause != plan.StutterFocus
+                && st.Cause != StutterCause.None && StutterAnalyzer.IsFixableBySystem(st.Cause)) return;
             if (plan.FromReport && CurrentFocus() is var f && f != LimitKind.Unknown && f != plan.Focus) return;
         }
     }

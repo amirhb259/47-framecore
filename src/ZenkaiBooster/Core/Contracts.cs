@@ -276,6 +276,24 @@ public sealed record FrameStats(
 
     /// <summary><see cref="SpikeCount"/> scaled to one minute of covered time.</summary>
     public double SpikesPerMinute { get; init; }
+
+    /// <summary>Frame-time percentiles (ms, nearest rank over the window); 0 when not computed.</summary>
+    public double P95FrameTimeMs { get; init; }
+    public double P99FrameTimeMs { get; init; }
+    public double P999FrameTimeMs { get; init; }
+
+    /// <summary>Frame-time jitter: mean absolute difference of consecutive frame times (ms). Lower = more even pacing.</summary>
+    public double JitterMs { get; init; }
+
+    /// <summary>Frames longer than the hitch threshold (250 ms) and their summed length. Pauses &gt; 1 s never reach the buffer.</summary>
+    public int HitchCount { get; init; }
+    public double HitchTimeMs { get; init; }
+
+    /// <summary>
+    /// True when the window holds enough frames for a meaningful 0.1 % low / P99.9 (at least
+    /// <c>FrameStatistics.MinFramesForTail</c> frames, i.e. two or more frames in the 0.1 % tail).
+    /// </summary>
+    public bool TailReliable { get; init; }
 }
 
 public sealed record CpuTelemetry(
@@ -374,6 +392,12 @@ public sealed partial class BoosterConfig
     public bool EnableCsvLog { get; set; } = true;
     public bool EnableAdaptive { get; set; } = true;
     public int MonitorIntervalMs { get; set; } = 1000;
+
+    // SMART FPS STABILIZER (part of the Adaptive Core Engine – no separate engine)
+    /// <summary>Stutter analysis, stability objective in the A/B/A experiments and the guard for kept changes.</summary>
+    public bool EnableSmartStabilizer { get; set; } = true;
+    /// <summary>Opt-in: driver frame-rate limiter as an A/B/A candidate (lowers the average FPS on purpose for even pacing).</summary>
+    public bool EnableSmartLimiter { get; set; }
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -589,4 +613,7 @@ public sealed record AdaptiveCoreStatus(
 
     /// <summary>German notes of the current action plan (why actions are skipped, what decides instead).</summary>
     public IReadOnlyList<string> PlanNotes { get; init; } = Array.Empty<string>();
+
+    /// <summary>SMART FPS STABILIZER state (null when the engine runs without a stabilizer context).</summary>
+    public ZenkaiBooster.Adaptive.StabilizerStatus? Stabilizer { get; init; }
 }

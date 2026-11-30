@@ -143,5 +143,7 @@
   "EnableOverlay": true,
   "EnableCsvLog": true,
   "EnableAdaptive": true,
-  "MonitorIntervalMs": 1000
+  "MonitorIntervalMs": 1000,
+  "EnableSmartStabilizer": true,
+  "EnableSmartLimiter": false
 }

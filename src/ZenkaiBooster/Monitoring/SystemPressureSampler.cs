@@ -30,7 +30,7 @@ public sealed class SystemPressureSampler : IDisposable
     private readonly object _sync = new();
     private PdhQuery? _pdh;
     private bool _pdhInitTried;
-    private IntPtr _pagesInput, _diskIdle, _diskSecPerTransfer, _perfLimit, _pctMaxFreq;
+    private IntPtr _pagesInput, _diskIdle, _diskSecPerTransfer, _perfLimit, _pctMaxFreq, _dpcTime, _isrTime;
     private bool _primed;
     private string? _busiestDiskName;
 
@@ -81,12 +81,13 @@ public sealed class SystemPressureSampler : IDisposable
 
         // ---- PDH
         EnsurePdh();
-        double? hardFaults = null, diskBusy = null, diskLatencyMs = null, perfLimit = null, pctMaxFreq = null;
+        double? hardFaults = null, diskBusy = null, diskLatencyMs = null, perfLimit = null, pctMaxFreq = null, dpcIsrMax = null;
         string? busiest = null;
         if (_pdh != null && _pdh.Collect())
         {
             if (_primed)
             {
+                dpcIsrMax = ReadWorstDpcIsr();
                 hardFaults = NonNegative(_pdh.GetValue(_pagesInput));
                 perfLimit = Percent(_pdh.GetValue(_perfLimit)); // guaranteed performance, 100 = unrestricted
                 pctMaxFreq = NonNegative(_pdh.GetValue(_pctMaxFreq));
@@ -109,7 +110,7 @@ public sealed class SystemPressureSampler : IDisposable
 
         return new SystemPressure(Round(totalMb), Round(availMb), Round(commitMb), Round(commitLimitMb), Round(hardFaults),
             Round(diskBusy), Round(diskLatencyMs), busiest, Round(readMbps), Round(writeMbps), Round(faultsPerSec),
-            Round(perfLimit), Round(pctMaxFreq), onBattery);
+            Round(perfLimit), Round(pctMaxFreq), onBattery) { DpcIsrPercentMaxCpu = Round(dpcIsrMax) };
     }
 
     private void EnsurePdh()
@@ -123,11 +124,55 @@ public sealed class SystemPressureSampler : IDisposable
         _diskSecPerTransfer = _pdh.AddCounter(@"\PhysicalDisk(*)\Avg. Disk sec/Transfer");
         _perfLimit = _pdh.AddCounter(@"\Processor Information(_Total)\% Performance Limit");
         _pctMaxFreq = _pdh.AddCounter(@"\Processor Information(_Total)\% of Maximum Frequency");
+        // Per logical processor – stutter correlation needs the worst CPU (a DPC storm on one core stalls the thread there).
+        _dpcTime = _pdh.AddCounter(@"\Processor Information(*)\% DPC Time");
+        _isrTime = _pdh.AddCounter(@"\Processor Information(*)\% Interrupt Time");
         if (_pagesInput == IntPtr.Zero && _diskIdle == IntPtr.Zero && _perfLimit == IntPtr.Zero)
         {
             Log.Info(Src, "Keine PDH-Zähler für RAM/Datenträger/CPU-Limit verfügbar – diese Signale bleiben „nicht verfügbar“.");
             _pdh.Dispose();
             _pdh = null;
+        }
+    }
+
+    /// <summary>
+    /// DPC + ISR time of the busiest logical processor (%). Both arrays come from the same instance enumeration; entries are
+    /// paired by index only when the instance names match, "_Total" rows are skipped. Null when unavailable.
+    /// </summary>
+    private double? ReadWorstDpcIsr()
+    {
+        if (_pdh == null || _dpcTime == IntPtr.Zero) return null;
+        try
+        {
+            var dpc = _pdh.GetArray(_dpcTime);
+            if (dpc.IsEmpty) return null;
+            // GetArray spans are only valid until the next call – copy the DPC values first (small: one per logical CPU).
+            int n = dpc.Length;
+            double[] dpcVal = new double[n];
+            string[] names = new string[n];
+            bool[] ok = new bool[n];
+            for (int i = 0; i < n; i++)
+            {
+                ok[i] = dpc[i].IsValid && !dpc[i].Name.Contains("_Total".AsSpan(), StringComparison.Ordinal);
+                dpcVal[i] = Math.Clamp(dpc[i].Value, 0, 100);
+                names[i] = ok[i] ? dpc[i].Name.ToString() : "";
+            }
+            double worst = -1;
+            var isr = _isrTime != IntPtr.Zero ? _pdh.GetArray(_isrTime) : default;
+            for (int i = 0; i < n; i++)
+            {
+                if (!ok[i]) continue;
+                double v = dpcVal[i];
+                if (i < isr.Length && isr[i].IsValid && isr[i].Name.SequenceEqual(names[i]))
+                    v += Math.Clamp(isr[i].Value, 0, 100);
+                if (v > worst) worst = v;
+            }
+            return worst >= 0 ? Math.Min(100, worst) : null;
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(Src, "DPC/ISR-Zähler nicht lesbar: " + ex.Message);
+            return null;
         }
     }
 

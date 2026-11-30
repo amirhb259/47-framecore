@@ -30,6 +30,27 @@ public sealed class FrameMonitor : IDisposable
     // Keyword "Events" (0x1) plus the Analytic channel bit – the superset PresentMon enables.
     private const ulong DxgiKeywords = 0x8000000000000001UL;
     private const uint DXGI_PRESENT_TEST = 0x00000001;
+    /// <summary>DXGI_PRESENT_ALLOW_TEARING (dxgi1_5.h) – only valid on flip-model swap chains with tearing support.</summary>
+    private const uint DXGI_PRESENT_ALLOW_TEARING = 0x00000200;
+
+    // present parameters of the primary swap chain since the last GetPresentInfo (guarded by _frames)
+    private int _presentCount, _presentsVsync, _presentsTearing, _lastSyncInterval = -1;
+
+    /// <summary>
+    /// Present parameters of the measured swap chain since the previous call (counters are reset): share of presents with
+    /// SyncInterval ≥ 1 (VSync) and with DXGI_PRESENT_ALLOW_TEARING. Null when no present was seen.
+    /// </summary>
+    public PresentParameters? TakePresentParameters()
+    {
+        lock (_frames)
+        {
+            if (_presentCount == 0) return null;
+            var p = new PresentParameters(_presentCount, (double)_presentsVsync / _presentCount,
+                (double)_presentsTearing / _presentCount, _lastSyncInterval);
+            _presentCount = _presentsVsync = _presentsTearing = 0;
+            return p;
+        }
+    }
 
     private const int Capacity = 20000;          // ~20 s at 1000 FPS, longer at lower rates
     private const int RecentCount = FrameStatistics.DefaultRecentCount;
@@ -312,8 +333,9 @@ public sealed class FrameMonitor : IDisposable
             ulong swapChain = ptrSize == 8 ? (ulong)Marshal.ReadInt64(data) : (uint)Marshal.ReadInt32(data);
             uint flags = (uint)Marshal.ReadInt32(data, ptrSize);
             if ((flags & DXGI_PRESENT_TEST) != 0) return; // test presents do not produce a frame
+            int syncInterval = e.EventDataLength >= ptrSize + 8 ? Marshal.ReadInt32(data, ptrSize + 4) : -1;
 
-            OnPresent(swapChain, e.TimeStampRelativeMSec);
+            OnPresent(swapChain, e.TimeStampRelativeMSec, flags, syncInterval);
         }
         catch (Exception ex)
         {
@@ -323,10 +345,17 @@ public sealed class FrameMonitor : IDisposable
         }
     }
 
-    private void OnPresent(ulong swapChain, double tsMs)
+    private void OnPresent(ulong swapChain, double tsMs, uint flags = 0, int syncInterval = -1)
     {
         lock (_frames)
         {
+            if (_hasPrimary && swapChain == _primarySwapChain)
+            {
+                _presentCount++;
+                if (syncInterval > 0) _presentsVsync++;
+                if ((flags & DXGI_PRESENT_ALLOW_TEARING) != 0) _presentsTearing++;
+                _lastSyncInterval = syncInterval;
+            }
             if (!_swapChains.TryGetValue(swapChain, out var sc))
             {
                 sc = new SwapChainState();

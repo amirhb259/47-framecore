@@ -43,14 +43,17 @@ public static class FrameStatistics
     {
         try
         {
-            int n = 0;
-            double sum = 0, max = 0;
+            int n = 0, hitches = 0;
+            double sum = 0, max = 0, hitchMs = 0, jitterSum = 0, prev = double.NaN;
             foreach (double v in frameTimesMs)
             {
                 if (!IsValid(v)) continue;
                 n++;
                 sum += v;
                 if (v > max) max = v;
+                if (v > HitchFrameTimeMs) { hitches++; hitchMs += v; }
+                if (!double.IsNaN(prev)) jitterSum += Math.Abs(v - prev);
+                prev = v;
             }
             if (n < 2 || !(sum > 0)) return null;
 
@@ -58,7 +61,12 @@ public static class FrameStatistics
 
             int k1 = Math.Max(1, n / 100);
             int k01 = Math.Max(1, n / 1000);
-            SlowestAverages(frameTimesMs, k1, k01, out double slowest1, out double slowest01);
+            // Nearest-rank percentiles: P_q is the k-th largest value with k = ceil(n·(1−q)).
+            int k95 = Math.Max(1, (int)Math.Ceiling(n * 0.05));
+            int r99 = Math.Max(1, (int)Math.Ceiling(n * 0.01));
+            int r999 = Math.Max(1, (int)Math.Ceiling(n * 0.001));
+            SlowestAverages(frameTimesMs, k1, k01, k95, r99, r999,
+                out double slowest1, out double slowest01, out double p95, out double p99, out double p999);
 
             int spikes = CountSpikes(frameTimesMs);
             return new FrameStats(
@@ -71,7 +79,14 @@ public static class FrameStatistics
                 RecentFrameTimesMs: TakeRecent(recentFrameTimesMs, maxRecent))
             {
                 SpikeCount = spikes,
-                SpikesPerMinute = Math.Round(spikes * 60_000.0 / Math.Max(covered, sum), 1)
+                SpikesPerMinute = Math.Round(spikes * 60_000.0 / Math.Max(covered, sum), 1),
+                P95FrameTimeMs = Math.Round(p95, 2),
+                P99FrameTimeMs = Math.Round(p99, 2),
+                P999FrameTimeMs = Math.Round(p999, 2),
+                JitterMs = Math.Round(jitterSum / (n - 1), 3),
+                HitchCount = hitches,
+                HitchTimeMs = Math.Round(hitchMs, 1),
+                TailReliable = n >= MinFramesForTail
             };
         }
         catch (Exception ex)
@@ -80,6 +95,12 @@ public static class FrameStatistics
             return null;
         }
     }
+
+    /// <summary>A frame longer than this is a hitch (counted separately; the A/B/A protocol uses the hitch share).</summary>
+    public const double HitchFrameTimeMs = 250;
+
+    /// <summary>Minimum frames for a reportable 0.1 % low / P99.9: at least two frames in the 0.1 % tail.</summary>
+    public const int MinFramesForTail = 2000;
 
     /// <summary>Block length of the rolling median used by <see cref="CountSpikes"/>.</summary>
     public const int SpikeMedianBlock = 32;
@@ -139,13 +160,18 @@ public static class FrameStatistics
 
     private static double ToFps(double frameTimeMs) => frameTimeMs > 0 ? 1000.0 / frameTimeMs : 0;
 
-    /// <summary>Average of the k1 and of the k01 (≤ k1) largest valid values.</summary>
-    private static void SlowestAverages(ReadOnlySpan<double> values, int k1, int k01, out double avgK1, out double avgK01)
+    /// <summary>
+    /// Average of the k1 and of the k01 (≤ k1) largest valid values, plus the r95-th / r99-th / r999-th largest value
+    /// (nearest-rank percentiles). One bounded min-heap of the max(k1, r95) largest values.
+    /// </summary>
+    private static void SlowestAverages(ReadOnlySpan<double> values, int k1, int k01, int r95, int r99, int r999,
+        out double avgK1, out double avgK01, out double p95, out double p99, out double p999)
     {
+        int cap = Math.Max(k1, Math.Max(r95, Math.Max(r99, r999)));
         double[]? rented = null;
-        Span<double> heap = k1 <= StackHeapLimit
-            ? stackalloc double[k1]
-            : (rented = ArrayPool<double>.Shared.Rent(k1)).AsSpan(0, k1);
+        Span<double> heap = cap <= StackHeapLimit
+            ? stackalloc double[cap]
+            : (rented = ArrayPool<double>.Shared.Rent(cap)).AsSpan(0, cap);
         try
         {
             // min-heap holding the k1 largest values seen so far
@@ -153,7 +179,7 @@ public static class FrameStatistics
             foreach (double v in values)
             {
                 if (!IsValid(v)) continue;
-                if (size < k1)
+                if (size < cap)
                 {
                     int i = size++;
                     heap[i] = v;
@@ -183,13 +209,17 @@ public static class FrameStatistics
 
             var top = heap[..size];
             top.Sort(); // ascending → the slowest frames are at the end
+            int m1 = Math.Min(k1, size);
             double s1 = 0;
-            for (int i = 0; i < size; i++) s1 += top[i];
+            for (int i = size - m1; i < size; i++) s1 += top[i];
             int m = Math.Min(k01, size);
             double s01 = 0;
             for (int i = size - m; i < size; i++) s01 += top[i];
-            avgK1 = size > 0 ? s1 / size : 0;
+            avgK1 = m1 > 0 ? s1 / m1 : 0;
             avgK01 = m > 0 ? s01 / m : 0;
+            p95 = size > 0 ? top[size - Math.Min(r95, size)] : 0;
+            p99 = size > 0 ? top[size - Math.Min(r99, size)] : 0;
+            p999 = size > 0 ? top[size - Math.Min(r999, size)] : 0;
         }
         finally
         {

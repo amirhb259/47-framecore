@@ -1408,8 +1408,98 @@
                             </Grid>
                         </Border>
 
+                        <!-- SMART FPS STABILIZER (part of the Adaptive Core Engine) + action log share row 6 -->
+                        <Grid Grid.Row="6">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="12" />
+                                <RowDefinition Height="*" MinHeight="70" />
+                            </Grid.RowDefinitions>
+                        <Border x:Name="StabilizerCard" Style="{StaticResource Tile}" Padding="16,12,12,12" CacheMode="{StaticResource ContentCache}">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <!-- state dot: warn while stutter is active, red glow while on and calm, dim when off -->
+                                    <Ellipse Width="8" Height="8" VerticalAlignment="Center" Margin="2,0,12,0">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Fill" Value="{DynamicResource L.33FFFFFF}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding StabilizerEnabled}" Value="True">
+                                                        <Setter Property="Fill" Value="{DynamicResource B.Ok}" />
+                                                    </DataTrigger>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding StabilizerEnabled}" Value="True" />
+                                                            <Condition Binding="{Binding StabilizerStutterActive}" Value="True" />
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Fill" Value="{DynamicResource B.Warn}" />
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="SMART FPS STABILIZER" Style="{StaticResource T.Label}" Foreground="{DynamicResource B.RedHot}" />
+                                        <TextBlock Text="{Binding StabilizerStateText}" FontSize="12" FontWeight="SemiBold" Margin="0,2,0,0"
+                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding StabilizerStateText}" />
+                                    </StackPanel>
+                                    <ToggleButton Grid.Column="2" Style="{StaticResource Toggle.Switch}" VerticalAlignment="Center"
+                                                  AutomationProperties.Name="SMART FPS STABILIZER"
+                                                  IsChecked="{Binding StabilizerEnabled, Mode=TwoWay}"
+                                                  ToolTip="Erkennt Ruckler und ihre Ursache und prüft passende Maßnahmen per A/B/A-Messung – behalten wird nur, was die Frametimes messbar glättet. Keine Grafikänderung." />
+                                </Grid>
+                                <StackPanel Margin="20,8,0,0" Visibility="{Binding StabilizerEnabled, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="{Binding StabilizerMetricsText}" Style="{StaticResource T.Caption}" FontWeight="Normal"
+                                               TextWrapping="Wrap" ToolTip="Gemessen über die letzten 60 s (DXGI-Present-Ereignisse des Spiels). 0,1 % Low und P99,9 erst ab 2.000 Frames." />
+                                    <StackPanel Margin="0,8,0,0" Visibility="{Binding StabilizerHasCause, Converter={StaticResource BoolToVis}}"
+                                                ToolTip="{Binding StabilizerCauseDetail}">
+                                        <TextBlock Text="{Binding StabilizerCauseTitle}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource B.Warn}"
+                                                   TextWrapping="Wrap" />
+                                        <Grid Margin="0,5,0,0" Height="3" HorizontalAlignment="Left" Width="140">
+                                            <Border CornerRadius="1.5" Background="{DynamicResource L.16FFFFFF}" />
+                                            <Border CornerRadius="1.5" Background="{DynamicResource B.Warn}" RenderTransformOrigin="0,0.5"
+                                                    ToolTip="Sicherheit der Ursachenzuordnung">
+                                                <Border.RenderTransform>
+                                                    <ScaleTransform ScaleX="{Binding StabilizerConfidence}" />
+                                                </Border.RenderTransform>
+                                            </Border>
+                                        </Grid>
+                                        <TextBlock Text="{Binding StabilizerCauseDetail}" Style="{StaticResource T.Caption}" FontWeight="Normal"
+                                                   TextWrapping="Wrap" MaxHeight="48" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,8,0,0" Visibility="{Binding StabilizerHasImprovements, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="GEMESSENE VERBESSERUNGEN" Style="{StaticResource T.Label}" />
+                                        <ItemsControl ItemsSource="{Binding StabilizerImprovements}" Focusable="False" Margin="0,3,0,0">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding}" FontSize="11.5" Foreground="{DynamicResource B.Ok}" TextWrapping="Wrap" Margin="0,0,0,3" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding StabilizerLatencyText}" Style="{StaticResource T.Caption}" FontWeight="Normal" Margin="0,8,0,0"
+                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding StabilizerLatencyDetail}"
+                                               Visibility="{Binding StabilizerLatencyText, Converter={StaticResource NullToCollapsed}}" />
+                                    <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding StabilizerLimiterEnabled, Mode=TwoWay}" Margin="0,10,0,0"
+                                                  AutomationProperties.Name="SMART-Limiter"
+                                                  ToolTip="Optional: Treiber-Bildratenbegrenzung (AMD, NVIDIA, Intel – soweit unterstützt) knapp unter der stabil erreichbaren Bildrate. Senkt die Ø FPS bewusst für gleichmäßigere Frametimes und weniger Latenz; behalten nur bei messbarem Gewinn. Nie aktiv, wenn du selbst ein Limit gesetzt hast.">
+                                        <StackPanel>
+                                            <TextBlock Text="Smart-Limiter (optional)" />
+                                            <TextBlock Text="{Binding StabilizerLimiterText}" Style="{StaticResource T.Caption}" FontWeight="Normal"
+                                                       TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </ToggleButton>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
                         <!-- action log -->
-                        <Border Grid.Row="6" Style="{StaticResource Tile}" Padding="16,12,10,12" CacheMode="{StaticResource ContentCache}">
+                        <Border Grid.Row="2" Style="{StaticResource Tile}" Padding="16,12,10,12" CacheMode="{StaticResource ContentCache}">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
@@ -1428,6 +1518,7 @@
                                 </ScrollViewer>
                             </Grid>
                         </Border>
+                        </Grid>
 
                         <!-- controls -->
                         <Border Grid.Row="8" Style="{StaticResource Tile}" CacheMode="{StaticResource ContentCache}">
