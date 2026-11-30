@@ -50,7 +50,7 @@ kein Übertakten, keine Eingriffe in Anti-Cheat oder Windows-Sicherheit.
   <img src="docs/screenshots/overlay-editor.png" alt="Overlay-Editor mit Live-Vorschau" width="49%">
   <img src="docs/screenshots/settings.png" alt="Einstellungen – Darstellung" width="49%">
 </p>
-<p align="center"><sub>Screenshots der aktuellen Version mit Beispielwerten.</sub></p>
+<p align="center"><sub>Screenshots der aktuellen Version im Demo-Modus – alle Werte sind Beispielwerte, keine echten System- oder Nutzerdaten.</sub></p>
 
 ## Erwartungen
 

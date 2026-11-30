@@ -19,8 +19,8 @@ public sealed partial class MainViewModel
     {
         if (!ready && !boost) return;
         _isDesignPreview = true;
-        var fake = new GameProcessInfo(4711, "NanosWorld-Win64-Shipping",
-            @"C:\Program Files (x86)\Steam\steamapps\common\nanos world\NanosWorld\Binaries\Win64\NanosWorld-Win64-Shipping.exe", 0);
+        var fake = new GameProcessInfo(DemoMode.GamePid, "NanosWorld-Win64-Shipping",
+            DemoMode.GameExePath, 0);
         SetGame(fake);
         AddLog("Design-Vorschau aktiv – Beispieldaten, keine Systemänderungen.");
 
@@ -32,7 +32,7 @@ public sealed partial class MainViewModel
                 "Windows entscheidet selbst, welche Grafikkarte nanos world nutzt. Empfohlen: „Hohe Leistung“.", "gpu-pref"));
             Findings.Add(new DiagnosticFinding("chill", FindingSeverity.Info, "Radeon Chill ist aktiv",
                 "Chill begrenzt die Bildrate dynamisch – wird während des Boosts deaktiviert.", null));
-            Findings.Add(new DiagnosticFinding("adapter", FindingSeverity.Ok, "AMD Radeon RX 9070 XT",
+            Findings.Add(new DiagnosticFinding("adapter", FindingSeverity.Ok, "Richtige Grafikkarte",
                 "nanos world rendert auf der dedizierten Grafikkarte.", null));
             if (Environment.GetEnvironmentVariable("ZB_UI_MANY_FINDINGS") == "1")
             {
@@ -49,7 +49,7 @@ public sealed partial class MainViewModel
 
         ResetMetrics();
         _boostStartedUtc = DateTime.UtcNow - TimeSpan.FromMinutes(12.4);
-        GameAdapterText = "AMD Radeon RX 9070 XT";
+        GameAdapterText = DemoMode.GpuName;
         // Elite display only – the real OnEliteChanged would register the global emergency hotkey.
         EliteActive = true;
         EliteStatusText = "Aktiv";
@@ -122,7 +122,7 @@ public sealed partial class MainViewModel
             new FrameStats(1000.0 / avg, avg, low1, low01, sorted[^1], 712, frames) { SpikesPerMinute = 4.2, JitterMs = 0.62 },
             new CpuTelemetry(41 + _previewRng.NextDouble() * 4, 33 + _previewRng.NextDouble() * 3, 94 + _previewRng.NextDouble() * 4, 13512,
                 8.2, cores, 5050 - _previewRng.NextDouble() * 60),
-            new GpuTelemetry(true, "ADLX", "AMD Radeon RX 9070 XT", 96 + _previewRng.NextDouble() * 3, 2970, 2518, 62, 78, 287,
+            new GpuTelemetry(true, "ADLX", DemoMode.GpuName, 96 + _previewRng.NextDouble() * 3, 2970, 2518, 62, 78, 287,
                 9830, 16304, false, false, null),
             Bottleneck.GpuBound,
             "Die Grafikkarte ist voll ausgelastet – das ist das optimale Ziel. Mehr FPS nur über Grafikeinstellungen.")

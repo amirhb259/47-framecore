@@ -24,6 +24,21 @@ Die Versionsnummer steht einzig in `Directory.Build.props` und wird von App, Ins
 Beispieldaten, ohne Systemänderungen. `ZB_UI_SNAPSHOT=<pfad.png>` rendert das Fenster danach in eine PNG-Datei (für die
 Screenshots im README).
 
+## Screenshots und Demo-Modus
+
+Für README-Bilder und Doku gibt es einen Demo-Modus (nur Debug-Builds, Release-Builds kennen ihn nicht). Er liest
+nichts aus, was den PC oder Nutzer identifiziert: keine Spielerkennung (PIDs, Pfade), keine Hardware-Erkennung, keine
+Update-Prüfung, keine echten Monitore. Alle Werte sind neutrale Beispieldaten (`Core/DemoMode.cs`).
+
+```powershell
+$env:ZB_DEMO = "1"; $env:ZB_UI_PREVIEW = "boost"        # ready | boost | details | ready+settings | boost+editor | ready+sysprofile
+$env:ZB_UI_SIZE = "1280x800"; $env:ZB_UI_SNAPSHOT_SCALE = "2"; $env:ZB_UI_SNAPSHOT = "$PWDshot.png"
+dotnet run --project src/FrameCore -c Debug                # schreibt das Bild und beendet sich
+```
+
+Ohne `ZB_UI_SNAPSHOT` bleibt das Fenster offen; `--demo` als Argument startet nur den Demo-Modus ohne Beispielzustand.
+Einstellungs-Bereich wählen: `ZB_UI_SETTINGS_TAB=general|game|appearance|overlay|updates`.
+
 ## Release veröffentlichen (Maintainer)
 
 1. Version in `Directory.Build.props` erhöhen und einen Abschnitt `## [x.y.z] – Datum` in `CHANGELOG.md` anlegen.

@@ -204,6 +204,9 @@ public sealed class OverlayEditorViewModel : INotifyPropertyChanged
 
     private void RebuildMonitors()
     {
+#if DEBUG
+        if (FrameCore.Core.DemoMode.IsActive) { UseDemoMonitors(); return; } // screenshot mode: never list the real monitors of this PC
+#endif
         var wanted = new List<OverlayMonitorOption> { new("", "Automatisch – Bildschirm von nanos world") };
         wanted.AddRange(_ctl.Monitors.Select(m => new OverlayMonitorOption(m.Device, m.Label)));
         if (wanted.SequenceEqual(Monitors)) return;
@@ -227,8 +230,8 @@ public sealed class OverlayEditorViewModel : INotifyPropertyChanged
         {
             Monitors.Clear();
             Monitors.Add(new OverlayMonitorOption("", "Automatisch – Bildschirm von nanos world"));
-            Monitors.Add(new OverlayMonitorOption("DEMO1", "Bildschirm 1 · 2560 × 1440 · 165 Hz · 100 % (Hauptbildschirm)"));
-            Monitors.Add(new OverlayMonitorOption("DEMO2", "Bildschirm 2 · 1920 × 1080 · 60 Hz · 100 %"));
+            Monitors.Add(new OverlayMonitorOption("DEMO1", "Bildschirm 1 · 2560 × 1440 · 144 Hz · 100 % (Hauptbildschirm, Demo)"));
+            Monitors.Add(new OverlayMonitorOption("DEMO2", "Bildschirm 2 · 1920 × 1080 · 60 Hz · 100 % (Demo)"));
         }
         finally { _rebuildingMonitors = false; }
         Raise(nameof(SelectedMonitor));

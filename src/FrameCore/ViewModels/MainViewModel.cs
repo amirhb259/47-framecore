@@ -184,6 +184,15 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         if (_journal.HasPendingEntries)
             AddLog("Hinweis: Das Änderungsprotokoll enthält noch offene Einträge aus einer früheren Sitzung.");
 
+        if (DemoMode.IsActive)
+        {
+            // Screenshot mode: no process scan – real PIDs, paths and windows of this PC are never read or shown.
+            StatusText = SearchingStatus;
+            AddLog("Demo-Modus – neutrale Beispieldaten, keine Spielerkennung und keine Systemänderungen.");
+            InitializeSettings();
+            return;
+        }
+
         try
         {
             _detector = new GameDetector(_cfg);

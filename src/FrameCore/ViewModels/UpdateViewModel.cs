@@ -52,7 +52,7 @@ public sealed class UpdateViewModel : INotifyPropertyChanged, IDisposable
         // busy UI thread (observed once: no automatic check at all). The tick itself only starts the async check.
         _timer = new DispatcherTimer(DispatcherPriority.Normal, _dispatcher) { Interval = FirstCheckDelay };
         _timer.Tick += OnTimerTick;
-        _timer.Start();
+        if (!DemoMode.IsActive) _timer.Start(); // screenshot mode: no network request to GitHub
     }
 
     // =============================================================================================== bindable state

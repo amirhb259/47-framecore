@@ -27,6 +27,16 @@ public sealed partial class MainViewModel
     /// <summary>Detection takes tens of milliseconds (SMBIOS, storage IOCTLs) – always off the UI thread.</summary>
     private void LoadHardwareProfile(bool refresh)
     {
+        if (DemoMode.IsActive)
+        {
+            // Screenshot mode: never read (or show) the real hardware of this PC.
+            HardwareLines.Clear();
+            foreach (var line in DemoMode.HardwareLines) HardwareLines.Add(line);
+            HardwareTierReasons.Clear();
+            foreach (var r in DemoMode.TierReasons) HardwareTierReasons.Add(r);
+            HardwareTierText = "Oberklasse (Demo)";
+            return;
+        }
         HardwareTierText = "wird ermittelt …";
         Task.Run(() => refresh ? HardwareDetector.Refresh() : HardwareDetector.Current).ContinueWith(t =>
         {
