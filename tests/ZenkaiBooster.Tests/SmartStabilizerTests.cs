@@ -321,3 +321,31 @@ public class LatencyDiagnosticsTests
         Assert.Contains("Tearing erlaubt", r.PresentMode);
     }
 }
+
+public class EngineCoordinationTests
+{
+    [Theory]
+    [InlineData(AdaptiveAction.EliteCpuPower, AdaptiveAction.PowerPlan, true)]
+    [InlineData(AdaptiveAction.PowerPlan, AdaptiveAction.EliteCpuPower, true)]
+    [InlineData(AdaptiveAction.ContenderCpuSets, AdaptiveAction.EliteCorePartition, true)]
+    [InlineData(AdaptiveAction.EliteCorePartition, AdaptiveAction.ContenderCpuSets, true)]
+    [InlineData(AdaptiveAction.ContenderEcoQos, AdaptiveAction.EliteCorePartition, false)]
+    [InlineData(AdaptiveAction.PowerPlan, AdaptiveAction.PowerPlan, false)]
+    [InlineData(AdaptiveAction.SmartLimiter, AdaptiveAction.EliteGpuPriority, false)]
+    public void Actions_writing_the_same_setting_never_coexist(AdaptiveAction candidate, AdaptiveAction kept, bool conflict)
+    {
+        Assert.Equal(conflict, AdaptiveCoreEngine.Conflicts(candidate, new[] { kept }));
+    }
+
+    [Fact]
+    public void Elevated_relaunch_carries_the_limiter_opt_in_only_when_given()
+    {
+        var game = new GameProcessInfo(4711, "NanosWorld-Win64-Shipping", @"C:\x\NanosWorld-Win64-Shipping.exe", 1234);
+        Assert.DoesNotContain("--allow-limiter", ZenkaiBooster.ViewModels.MainViewModel.BuildElevatedStartArguments(game));
+        Assert.EndsWith("--allow-limiter", ZenkaiBooster.ViewModels.MainViewModel.BuildElevatedStartArguments(game, true));
+        Assert.True(ZenkaiBooster.ViewModels.MainViewModel.TryGetConsentedGame(
+            ZenkaiBooster.ViewModels.MainViewModel.BuildElevatedStartArguments(game, true).Split(' '), out int pid, out long st));
+        Assert.Equal(4711, pid);
+        Assert.Equal(1234, st);
+    }
+}

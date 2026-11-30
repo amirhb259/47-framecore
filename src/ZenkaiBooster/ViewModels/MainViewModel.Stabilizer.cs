@@ -24,34 +24,11 @@ public sealed partial class MainViewModel
 
     public ObservableCollection<string> StabilizerImprovements { get; } = new();
 
-    /// <summary>Master switch (persisted, applied live to a running boost).</summary>
-    public bool StabilizerEnabled
-    {
-        get => _cfg.EnableSmartStabilizer;
-        set
-        {
-            if (_cfg.EnableSmartStabilizer == value) return;
-            _cfg.EnableSmartStabilizer = value;
-            _session?.SetSmartStabilizer(value);
-            SaveSettings("SMART FPS STABILIZER = " + (value ? "an" : "aus"));
-            OnPropertyChanged();
-            if (!value) ApplyStabilizer(null);
-        }
-    }
+    /// <summary>The stabilizer is part of every boost (unified engine); false only via the expert config key.</summary>
+    public bool StabilizerEnabled => _cfg.EnableSmartStabilizer;
 
-    /// <summary>Opt-in driver limiter (persisted, applied live; off reverts a kept limiter).</summary>
-    public bool StabilizerLimiterEnabled
-    {
-        get => _cfg.EnableSmartLimiter;
-        set
-        {
-            if (_cfg.EnableSmartLimiter == value) return;
-            _cfg.EnableSmartLimiter = value;
-            _session?.SetSmartLimiter(value);
-            SaveSettings("SMART-Limiter = " + (value ? "an" : "aus"));
-            OnPropertyChanged();
-        }
-    }
+    /// <summary>True while the current boost runs with the driver-limiter opt-in of the start dialog.</summary>
+    public bool StabilizerLimiterAllowed => _allowLimiter && State == AppState.Boosting;
 
     public string StabilizerStateText { get => _stabStateText; private set => SetField(ref _stabStateText, value); }
     public string StabilizerCauseTitle { get => _stabCauseTitle; private set => SetField(ref _stabCauseTitle, value); }
@@ -74,7 +51,7 @@ public sealed partial class MainViewModel
             StabilizerStateText = _cfg.EnableSmartStabilizer ? "Startet mit dem Boost" : "Aus";
             StabilizerCauseTitle = StabilizerCauseDetail = StabilizerLatencyText = StabilizerLatencyDetail = "";
             StabilizerMetricsText = "—";
-            StabilizerLimiterText = _cfg.EnableSmartLimiter ? "Erlaubt – wird mit dem Boost geprüft" : "Aus (optional)";
+            StabilizerLimiterText = "Nur mit Zustimmung im Startdialog";
             StabilizerConfidence = 0;
             StabilizerStutterActive = StabilizerHasCause = false;
             if (StabilizerImprovements.Count > 0) { StabilizerImprovements.Clear(); OnPropertyChanged(nameof(StabilizerHasImprovements)); }

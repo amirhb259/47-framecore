@@ -120,6 +120,33 @@ public sealed class BoostSession : IDisposable
         return _elite.Probe(game, gameValidated: true);
     }
 
+    /// <summary>
+    /// Unified boost: probes the ELITE SYSTEM MODE for this PC (~2 s) and switches it on when at least one measure applies.
+    /// Consent was given in the single start dialog. Caller holds <see cref="_gate"/> (inside StartAsync). Never throws.
+    /// </summary>
+    private void ArmElite(GameProcessInfo game, IProgress<string>? progress)
+    {
+        try
+        {
+            Emit(progress, "ELITE SYSTEM MODE: System wird geprüft …");
+            var readiness = _elite.Probe(game, gameValidated: true);
+            if (!readiness.CanActivate)
+            {
+                Emit(progress, "ELITE SYSTEM MODE nicht einbezogen: " +
+                               (readiness.BlockReason ?? "auf diesem PC ist keine Elite-Maßnahme sinnvoll."));
+                return;
+            }
+            _elite.Activate();
+            Raise(() => EliteChanged?.Invoke(true));
+            var names = readiness.Measures.Where(m => m.Available).Select(m => m.Name).ToArray();
+            Emit(progress, $"ELITE SYSTEM MODE einbezogen ({string.Join(", ", names)}) – jede Maßnahme wird per A/B/A geprüft.");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn(Src, "ELITE SYSTEM MODE konnte nicht vorbereitet werden – Boost läuft ohne Elite-Maßnahmen", ex);
+        }
+    }
+
     /// <summary>Switches the Elite mode on (after the confirmation dialog). False when the session is not active.</summary>
     public bool ActivateElite()
     {
@@ -155,7 +182,8 @@ public sealed class BoostSession : IDisposable
     // =====================================================================================================
     // Start
     // =====================================================================================================
-    public async Task<bool> StartAsync(GameProcessInfo game, IProgress<string>? progress, CancellationToken ct = default)
+    public async Task<bool> StartAsync(GameProcessInfo game, IProgress<string>? progress, CancellationToken ct = default,
+        BoostStartOptions? options = null)
     {
         if (game == null) return false;
         if (_disposed)
@@ -232,6 +260,13 @@ public sealed class BoostSession : IDisposable
                 await StopAndRestoreLockedAsync(progress).ConfigureAwait(false);
                 return false;
             }
+
+            // ONE BUTTON, ONE ENGINE: everything the user consented to in the single start dialog is armed here, before the
+            // engine's first experiment – the stabilizer always, the driver limiter only with its explicit opt-in, the ELITE
+            // SYSTEM MODE whenever this PC qualifies. Each measure still has to prove itself in the engine's A/B/A protocol.
+            _core.SetStabilizerEnabled(_cfg.EnableSmartStabilizer);
+            _core.SetLimiterEnabled(options?.AllowDriverLimiter == true);
+            if (_cfg.EnableAdaptive) ArmElite(game, progress);
 
             _loopCts = new CancellationTokenSource();
             var loopToken = _loopCts.Token;
@@ -494,24 +529,8 @@ public sealed class BoostSession : IDisposable
     }
 
     // =====================================================================================================
-    // SMART FPS STABILIZER
+    // SMART FPS STABILIZER – armed once per session in StartAsync (no live switches: one start dialog, one engine)
     // =====================================================================================================
-    /// <summary>Switches the stabilizer live (persisting is the caller's job via the settings).</summary>
-    public void SetSmartStabilizer(bool on)
-    {
-        _cfg.EnableSmartStabilizer = on;
-        try { _core.SetStabilizerEnabled(on); }
-        catch (Exception ex) { Log.Warn(Src, "SMART FPS STABILIZER konnte nicht umgeschaltet werden", ex); }
-    }
-
-    /// <summary>Allows / forbids the opt-in SMART limiter live; off takes a kept limiter back at once.</summary>
-    public void SetSmartLimiter(bool on)
-    {
-        _cfg.EnableSmartLimiter = on;
-        try { _core.SetLimiterEnabled(on); }
-        catch (Exception ex) { Log.Warn(Src, "SMART-Limiter konnte nicht umgeschaltet werden", ex); }
-    }
-
     private void UpdateLimiter(StabilizerContext ctx, GpuAdapter adapter)
     {
         try { ctx.SetLimiter(LimiterAdapter.Create(_cfg, adapter, GameExeName())); }
@@ -957,3 +976,7 @@ public sealed class BoostSession : IDisposable
         _events.Writer.TryComplete();
     }
 }
+
+/// <summary>What the user consented to in the single start dialog (besides the boost itself, which includes ELITE).</summary>
+/// <param name="AllowDriverLimiter">Explicit opt-in for the driver frame limiter (never pre-ticked).</param>
+public sealed record BoostStartOptions(bool AllowDriverLimiter);

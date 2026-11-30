@@ -242,6 +242,48 @@ public sealed class AdaptiveCoreEngine : IDisposable
         Publish();
     }
 
+    // =====================================================================================================
+    // coordination (one engine: no competing, duplicate or contradicting changes, no biased A/B/A windows)
+    // =====================================================================================================
+    /// <summary>
+    /// Actions that write the same system setting and therefore never coexist: the power-plan switch and the ELITE processor
+    /// power tuning (both change the processor power settings – a later scheme switch would silently void the Elite values),
+    /// and the contender CPU-set confinement and the ELITE core partition (both set the default CPU sets of background
+    /// processes – one revert would overwrite the other's state). While one of a group is kept, the others are not tried.
+    /// </summary>
+    internal static readonly CandidateKind[][] ConflictGroups =
+    {
+        new[] { CandidateKind.PowerPlan, CandidateKind.EliteCpuPower },
+        new[] { CandidateKind.ContenderCpuSets, CandidateKind.EliteCorePartition }
+    };
+
+    /// <summary>Pure: true when <paramref name="kind"/> conflicts with one of <paramref name="kept"/> (other member of a group).</summary>
+    internal static bool Conflicts(CandidateKind kind, IEnumerable<CandidateKind> kept) =>
+        ConflictGroups.Any(g => g.Contains(kind) && kept.Any(k => k != kind && g.Contains(k)));
+
+    private bool ConflictsWithKept(CandidateKind kind)
+    {
+        lock (_state) return Conflicts(kind, _kept.Select(k => k.Candidate.Kind));
+    }
+
+    /// <summary>
+    /// Bumped whenever a change is reverted from outside the experiment loop (ELITE emergency stop, limiter switched off). A
+    /// measurement window that spans such a revert compares two different system states – the experiment is discarded.
+    /// </summary>
+    private int _changeEpoch;
+
+    private bool EpochChanged(int epoch0, string recordId, MeasurementWindow baseline, MeasurementWindow? trial,
+        Candidate? revertCandidate = null, IReadOnlyList<string>? revertIds = null)
+    {
+        if (Volatile.Read(ref _changeEpoch) == epoch0) return false;
+        bool reverted = revertCandidate is null || revertIds is null || revertIds.Count == 0 || Revert(revertCandidate, revertIds);
+        FinishRecord(recordId, ExperimentOutcome.Inconclusive, baseline, trial, null,
+            "Während der Messung wurde eine andere Änderung zurückgenommen – Messung nicht vergleichbar, Änderung verworfen." +
+            (reverted ? "" : RevertFailedText));
+        Log.Info(Src, "Experiment verworfen: Systemzustand änderte sich während der Messung (Rücknahme außerhalb des Experiments).");
+        return true;
+    }
+
     private void RevertKind(CandidateKind kind, string why)
     {
         List<KeptChange> victims;
@@ -250,6 +292,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
             victims = _kept.Where(k => k.Candidate.Kind == kind).ToList();
             foreach (var k in victims) _kept.Remove(k);
         }
+        if (victims.Count > 0) Interlocked.Increment(ref _changeEpoch);
         foreach (var k in victims)
         {
             if (!Revert(k.Candidate, k.EntryIds)) { lock (_state) _kept.Add(k); continue; }
@@ -469,6 +512,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
         int trialSec = stab ? SmartStabilizer.StabilityTrialSeconds : TrialSeconds;
         int controlSec = stab ? SmartStabilizer.StabilityControlSeconds : ControlSeconds;
         if (stab) prefix += " (Stabilität)";
+        int epoch0 = Volatile.Read(ref _changeEpoch);
         MeasurementWindow baseline = await MeasureAsync(baseSec, $"{prefix}: Basislinie", kernelMode, game, token).ConfigureAwait(false);
         string? invalid = ExperimentDecision.Validate(baseline) ?? PowerChangedText(powerAtStart);
         if (invalid != null)
@@ -515,6 +559,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
             // ---- B: trial (with the change)
             await SettleAsync($"{prefix}: Einschwingen", game, token).ConfigureAwait(false);
             MeasurementWindow trial = await MeasureAsync(trialSec, $"{prefix}: Testphase (mit Änderung)", kernelMode, game, token).ConfigureAwait(false);
+            if (EpochChanged(epoch0, recordId, baseline, trial, revertCandidate: candidate, revertIds: ids)) return RunResult.NotKept;
             var stage1 = ExperimentDecision.Evaluate(baseline, trial, null, objective, cap);
             if (cap != null && stage1.Outcome == ExperimentOutcome.Failed)
             {
@@ -551,6 +596,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
             // ---- A': control (change reverted)
             await SettleAsync($"{prefix}: Rücknahme, Einschwingen", game, token).ConfigureAwait(false);
             MeasurementWindow control = await MeasureAsync(controlSec, $"{prefix}: Kontrollmessung (ohne Änderung)", kernelMode, game, token).ConfigureAwait(false);
+            if (EpochChanged(epoch0, recordId, baseline, trial)) return RunResult.NotKept;
             var stage2 = ExperimentDecision.Evaluate(baseline, trial, control, objective, cap);
             if (PowerChangedText(powerAtStart) is { } powerControl)
                 stage2 = (ExperimentOutcome.Inconclusive, stage2.DeltaPercent, powerControl + " Änderung verworfen.");
@@ -913,7 +959,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
         AddCpuCandidates(list, game, stats, plan);
         AddStabilizerCandidates(list, game, plan);
         return list
-            .Where(c => plan.Allowed.Contains(c.Kind))
+            .Where(c => plan.Allowed.Contains(c.Kind) && !ConflictsWithKept(c.Kind))
             .OrderByDescending(c => c.Score + BottleneckActionPolicy.FocusBonus(c.Kind, plan.Focus)
                                     + BottleneckActionPolicy.StutterBonus(c.Kind, plan.StutterFocus))
             .FirstOrDefault();
@@ -1211,6 +1257,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
                 DateTime.UtcNow, ExperimentOutcome.Reverted, null, null, null, null, kept.DeltaPercent, why));
         }
         // Elite entries of a running experiment are reverted by that experiment (Apply refuses while inactive).
+        Interlocked.Increment(ref _changeEpoch); // Elite off (also emergency stop) changes the system state of any running window
         Publish();
         return n;
     }

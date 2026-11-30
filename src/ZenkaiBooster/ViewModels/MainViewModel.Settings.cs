@@ -223,7 +223,7 @@ public sealed partial class MainViewModel
             {
                 // Same consent as START – once, for all automatic boosts. Windows still asks for admin approval each time.
                 var owner = Application.Current?.MainWindow;
-                if (owner is null || !WarningDialog.Confirm(owner, _cfg))
+                if (owner is null || !WarningDialog.Confirm(owner, _cfg, out _, EliteEmergencyGesture.DisplayText, offerLimiter: false)) // limiter opt-in never applies to auto-boost
                 {
                     OnPropertyChanged();
                     return;
@@ -248,6 +248,7 @@ public sealed partial class MainViewModel
         if (_game is not { IsReadyForBoost: true } || IsPreflightRunning) return;
         _autoBoostTriedForCurrentGame = true;
         AddLog("Boost bei Spielstart (Einstellung) – nanos world ist bereit.");
+        _allowLimiter = false; // the driver limiter needs the explicit opt-in of the start dialog – never on auto-boost
         _ = StartBoostAsync(skipConsent: true);
     }
 

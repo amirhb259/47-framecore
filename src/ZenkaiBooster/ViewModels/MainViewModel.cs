@@ -81,6 +81,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     internal const string ArgElevatedStart = "--elevated-start";
     /// <summary>Follows <see cref="ArgElevatedStart"/>: "&lt;pid&gt;:&lt;start time&gt;" of the game the user consented for.</summary>
     internal const string ArgConsentedGame = "--consented-game";
+    /// <summary>Passed along with <see cref="ArgElevatedStart"/> when the user ticked the driver-limiter opt-in in the start dialog.</summary>
+    internal const string ArgAllowLimiter = "--allow-limiter";
 
     private readonly BoosterConfig _cfg;
     private readonly IChangeJournal _journal;
@@ -108,6 +110,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     private long _tickCount;
     private int _shutdown;
     private bool _autoStartConsumed;
+    /// <summary>Driver-limiter opt-in of the current start (start dialog or the elevated relaunch argument); never persisted.</summary>
+    private bool _allowLimiter;
     /// <summary>Identity (pid + start time) of the game instance the consent dialog was confirmed for.</summary>
     private readonly int _autoStartPid;
     private readonly long _autoStartStartTime;
@@ -133,6 +137,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         _autoStart = autoStart;
         _dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
         _autoStartDeadlineUtc = DateTime.UtcNow + AutoStartWindow;
+        _allowLimiter = _autoStart && Environment.GetCommandLineArgs().Any(a => string.Equals(a, ArgAllowLimiter, StringComparison.OrdinalIgnoreCase));
         if (_autoStart && !TryGetConsentedGame(Environment.GetCommandLineArgs(), out _autoStartPid, out _autoStartStartTime))
         {
             _autoStartConsumed = true;
@@ -889,8 +894,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         return true;
     }
 
-    internal static string BuildElevatedStartArguments(GameProcessInfo game) =>
-        string.Create(CultureInfo.InvariantCulture, $"{ArgElevatedStart} {ArgConsentedGame} {game.Pid}:{game.StartTime}");
+    internal static string BuildElevatedStartArguments(GameProcessInfo game, bool allowLimiter = false) =>
+        string.Create(CultureInfo.InvariantCulture, $"{ArgElevatedStart} {ArgConsentedGame} {game.Pid}:{game.StartTime}")
+        + (allowLimiter ? " " + ArgAllowLimiter : "");
 
     private IReadOnlyList<DiagnosticFinding> RunPreflightCore(GameProcessInfo game)
     {
@@ -993,12 +999,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         if (!skipConsent)
         {
             var owner = Application.Current?.MainWindow;
-            if (owner is null || !WarningDialog.Confirm(owner, _cfg))
+            if (owner is null || !WarningDialog.Confirm(owner, _cfg, out bool allowLimiter, EliteEmergencyGesture.DisplayText))
             {
                 AddLog("Boost abgebrochen – keine Zustimmung erteilt.");
                 return;
             }
             // The modal dialog pumps messages – the game may have exited (or an update started) meanwhile.
+            _allowLimiter = allowLimiter;
             if (IsShutdown || IsBusy || State != AppState.Ready || !SameGame(game) || _boostBlockedByUpdate) return;
         }
 
@@ -1008,7 +1015,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             StatusText = "Warte auf die Windows-Benutzerkontensteuerung …";
             bool relaunched = false;
             // The consented instance travels along: the elevated instance auto-starts only for exactly this game.
-            try { relaunched = Elevation.RelaunchElevated(BuildElevatedStartArguments(game)); }
+            try { relaunched = Elevation.RelaunchElevated(BuildElevatedStartArguments(game, _allowLimiter)); }
             catch (Exception ex) { Log.Error(Src, "Neustart mit Administratorrechten fehlgeschlagen.", ex); }
 
             if (relaunched)
@@ -1040,7 +1047,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             if (IsShutdown) return;
 
             var progress = new Progress<string>(OnProgress);   // created on the UI thread → callbacks on the UI thread
-            Task<bool> startTask = Task.Run(() => session.StartAsync(game, progress));
+            var options = new BoostStartOptions(_allowLimiter);
+            ResetEliteDisplay();
+            Task<bool> startTask = Task.Run(() => session.StartAsync(game, progress, default, options));
             _startWork = startTask;
             bool ok = await startTask.ConfigureAwait(true);
             if (IsShutdown) return;
@@ -1635,7 +1644,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         StartCommand?.RaiseCanExecuteChanged();
         StopCommand?.RaiseCanExecuteChanged();
-        _eliteCommand?.RaiseCanExecuteChanged();
         FixCommand?.RaiseCanExecuteChanged();
         RecheckCommand?.RaiseCanExecuteChanged();
         DismissErrorCommand?.RaiseCanExecuteChanged();

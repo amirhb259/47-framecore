@@ -136,13 +136,13 @@ public partial class MainWindow
         {
             // Shows the real consent dialog; its result is only logged – the preview never starts a boost.
             Loaded += (_, _) => Dispatcher.BeginInvoke(new Action(() =>
-                Core.Log.Info("UI", "Design-Vorschau: Zustimmungsdialog → " + WarningDialog.Confirm(this, App.Config))));
+                Core.Log.Info("UI", "Design-Vorschau: Zustimmungsdialog → " + WarningDialog.Confirm(this, App.Config, out _))));
         }
         if (modes.Contains("elite"))
         {
-            // Shows the real Elite confirmation with sample measures; its result is only logged.
+            // Shows the real unified start dialog; its result is only logged.
             Loaded += (_, _) => Dispatcher.BeginInvoke(new Action(() =>
-                Core.Log.Info("UI", "Design-Vorschau: Elite-Dialog → " + WarningDialog.ConfirmElite(this, SampleEliteReadiness()))));
+                Core.Log.Info("UI", "Design-Vorschau: Startdialog → " + WarningDialog.Confirm(this, new Core.BoosterConfig(), out bool lim) + ", Limiter " + lim)));
         }
         if (modes.Contains("sysprofile")) _vm.IsSystemProfileOpen = true;
         if (modes.Contains("settings"))

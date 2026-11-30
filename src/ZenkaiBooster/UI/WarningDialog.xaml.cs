@@ -65,91 +65,42 @@ public partial class WarningDialog : Window
     {
         var lines = new List<DialogLine>();
         lines.Add(cfg.EnableAdaptive
-            ? new DialogLine("Adaptive Optimierung", "Nur Änderungen mit messbarem Vorteil bleiben aktiv.")
-            : new DialogLine("Adaptive Optimierung", "In der Konfiguration ausgeschaltet.", Positive: false));
+            ? new DialogLine("Eine Engine für alles", "CPU, GPU, Speicher, Datenträger, Energie und Hintergrundlast – nur Änderungen mit messbarem Vorteil bleiben aktiv.")
+            : new DialogLine("Adaptive Optimierung", "In der Konfiguration ausgeschaltet – nur Messung.", Positive: false));
+        if (cfg.EnableAdaptive)
+            lines.Add(new DialogLine("Inklusive ELITE SYSTEM MODE", "Tiefere Eingriffe (GPU-Scheduler, Kernaufteilung, Prozessor-Energie) – nur wo dieser PC profitiert."));
         var pauses = new List<string>();
         if (BackgroundManager.GetEffectiveServicesToPause(cfg).Count > 0) pauses.Add("Update- und Indizierungsdienste");
         if (cfg.DisableRadeonChill) pauses.Add("Radeon Chill");
         if (cfg.CloseOneDriveDuringSession) pauses.Add("OneDrive");
         if (pauses.Count > 0) lines.Add(new DialogLine("Während der Sitzung pausiert", string.Join(", ", pauses) + "."));
-        lines.Add(new DialogLine("Messung", "Frametimes, Scheduler und Sensoren – rein lesend."));
         return lines;
     }
 
     /// <summary>
-    /// Shows the start consent modally. Returns true only if the user ticked the consent box and pressed "Starten".
-    /// Never throws.
+    /// The single start dialog of the unified boost: one consent for everything the engine may do (Adaptive Core, ELITE SYSTEM
+    /// MODE, SMART FPS STABILIZER) and a separate, never pre-ticked opt-in for the driver frame limiter. Returns true only if
+    /// the consent box was ticked and "Starten" pressed; <paramref name="allowLimiter"/> is the limiter opt-in. Never throws.
     /// </summary>
-    public static bool Confirm(Window owner, BoosterConfig cfg)
+    public static bool Confirm(Window owner, BoosterConfig cfg, out bool allowLimiter, string emergencyHotkey = "Strg + Umschalt + F12",
+        bool offerLimiter = true)
     {
+        allowLimiter = false;
         try
         {
             var dlg = new WarningDialog(cfg ?? new BoosterConfig());
+            dlg.SafetyLine.Text = $"Vollständig umkehrbar – bei STOP, Spielende, Absturz oder Neustart. Notabschaltung für ELITE: {emergencyHotkey}.";
+            dlg.LimiterBox.Visibility = !offerLimiter || cfg?.EnableAdaptive == false ? Visibility.Collapsed : Visibility.Visible;
             bool ok = dlg.ShowCentered(owner);
-            Log.Info("UI", ok ? "Warnhinweis bestätigt – Zustimmung erteilt." : "Warnhinweis abgebrochen.");
+            allowLimiter = ok && dlg.LimiterBox.IsChecked == true && dlg.LimiterBox.Visibility == Visibility.Visible;
+            Log.Info("UI", ok ? $"Start bestätigt – Treiber-FPS-Limiter {(allowLimiter ? "erlaubt" : "nicht erlaubt")}." : "Startdialog abgebrochen.");
             return ok;
         }
         catch (Exception ex)
         {
-            Log.Error("UI", "Warnhinweis konnte nicht angezeigt werden.", ex);
+            Log.Error("UI", "Startdialog konnte nicht angezeigt werden.", ex);
             return false;
         }
-    }
-
-    /// <summary>
-    /// Confirmation for the ELITE SYSTEM MODE: what will be tested on this PC (summary), everything skipped with its reason
-    /// and the full safety information (details). True only after the consent box was ticked and "Aktivieren" pressed.
-    /// Never throws.
-    /// </summary>
-    public static bool ConfirmElite(Window owner, ZenkaiBooster.Elite.EliteReadiness readiness, string emergencyHotkey = "Strg + Umschalt + F12")
-    {
-        try
-        {
-            var dlg = new WarningDialog(new BoosterConfig());
-            dlg.Title = "47 ZENKAI BOOSTER – Elite System Mode";
-            dlg.TitleText.Text = "Elite System Mode aktivieren?";
-            dlg.SubtitleText.Text = "Tiefgreifende Optimierung für nanos world";
-            dlg.MainText.Text = "Jede Maßnahme wird einzeln gemessen und nur behalten, wenn nanos world messbar profitiert.";
-
-            var available = readiness.Measures.Where(m => m.Available).ToList();
-            var skipped = readiness.Measures.Where(m => !m.Available).ToList();
-            var summary = available.Select(m => new DialogLine(m.Name, m.Summary ?? Shorten(m.Description))).ToList();
-            if (skipped.Count > 0)
-                summary.Add(new DialogLine($"{skipped.Count} Maßnahmen nicht angewendet",
-                    "Auf diesem PC nicht nötig oder bewusst ausgeschlossen – Gründe unter „Details & Sicherheit“.", Positive: false));
-            dlg.SummaryList.ItemsSource = summary;
-            dlg.SafetyLine.Text = $"Notabschaltung jederzeit mit {emergencyHotkey} – alles wird vollständig zurückgesetzt.";
-
-            dlg.ListLabel.Text = "ÄNDERUNGSÜBERSICHT FÜR DIESEN PC";
-            dlg.ChangeList.ItemsSource = available.Select(m => new DialogLine("Wird geprüft: " + m.Name, m.Description))
-                .Concat(skipped.Select(m => new DialogLine("Nicht angewendet: " + m.Name, m.Reason ?? "", Positive: false)))
-                .ToList();
-            dlg.RevertText.Text =
-                "Jede Änderung wird vorher mit ihrem Originalwert im Änderungsjournal gespeichert und vollständig zurückgesetzt: " +
-                "per Notabschaltung, beim Ausschalten des Elite-Modus, beim Beenden des Boosts, beim Schließen oder Absturz des " +
-                "Spiels oder des Tools (Wächterprozess) und nach einem Neustart. Audio-, Eingabe-, Netzwerk-, Anzeige- und " +
-                "Sicherheitsprozesse werden nie eingeschränkt. Kein Kernel-Treiber, keine Kernel-Patches, keine " +
-                "Sicherheitsabschaltung, kein Zugriff auf Spielspeicher oder Anti-Cheat, keine Grafikänderungen.";
-            dlg.AgreeText.Text = "Ich aktiviere den Elite-Modus ausdrücklich";
-            dlg.AcceptButton.Content = "Aktivieren";
-
-            bool ok = dlg.ShowCentered(owner);
-            Log.Info("UI", ok ? "ELITE SYSTEM MODE ausdrücklich bestätigt." : "ELITE SYSTEM MODE abgebrochen.");
-            return ok;
-        }
-        catch (Exception ex)
-        {
-            Log.Error("UI", "Elite-Bestätigung konnte nicht angezeigt werden.", ex);
-            return false;
-        }
-    }
-
-    /// <summary>First sentence of a description (summary line); the full text stays in the details.</summary>
-    private static string Shorten(string text)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return "";
-        int dot = text.IndexOf(". ", StringComparison.Ordinal);
-        return dot > 0 ? text[..(dot + 1)] : text;
     }
 
     private bool ShowCentered(Window owner)
@@ -234,7 +185,17 @@ public partial class WarningDialog : Window
             if (candidates.Count > 0)
                 list.Add("Einzeln getestet und nur bei messbarem Vorteil beibehalten: " + string.Join("; ", candidates) +
                          ". Nicht hilfreiche Änderungen werden sofort zurückgesetzt.");
-            else
+            list.Add("ELITE SYSTEM MODE (wird automatisch einbezogen, wenn dieser PC die Voraussetzungen erfüllt): " +
+                     "GPU-Scheduling-Priorität „Hoch“ für nanos world, Aufteilung der Prozessorkerne zwischen Spiel und " +
+                     "aktiven Hintergrundprozessen (Rücksicht auf interruptlastige Kerne), Energieverwaltung des Prozessors " +
+                     "(EPP, Boost, Kernparken; nur Netzbetrieb). Audio-, Eingabe-, Netzwerk-, Anzeige- und Sicherheitsprozesse " +
+                     "werden nie eingeschränkt. Notabschaltung jederzeit per Tastenkürzel.");
+            list.Add("SMART FPS STABILIZER: erkennt Ruckler und ihre Ursache und prüft passende Maßnahmen an Ruckler-Rate und " +
+                     "Frametime-Jitter; ein Wächter nimmt nachlassende Maßnahmen automatisch zurück.");
+            list.Add("Treiber-FPS-Limiter (nur mit dem gesonderten Häkchen): Bildratenlimit über AMD ADLX, NVIDIA NVAPI oder " +
+                     "Intel IGCL knapp unter der stabil erreichbaren Bildrate; bleibt nur bei messbar ruhigeren Frametimes, " +
+                     "nie gegen ein selbst gesetztes Limit.");
+            if (candidates.Count == 0)
                 list.Add("Alle Optimierungen der Adaptive Core Engine sind in der Konfiguration abgeschaltet – Energieplan, " +
                          "Prioritäten und CPU-Zuordnung werden nicht verändert.");
         }
