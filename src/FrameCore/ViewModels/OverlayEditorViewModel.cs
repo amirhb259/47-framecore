@@ -168,6 +168,7 @@ public sealed class OverlayEditorViewModel : INotifyPropertyChanged
     public bool DesktopPreview { get => _ctl.DesktopPreview; set => _ctl.DesktopPreview = value; }
     public bool EditMode { get => _ctl.EditMode; set => _ctl.EditMode = value; }
     public string DisplayModeText => _ctl.DisplayModeText;
+    public string DisplayModeEffectText => _ctl.DisplayModeEffectText;
     public bool ShowExclusiveFullscreenHint => _ctl.ShowExclusiveFullscreenHint;
     public string HotkeyError => _ctl.HotkeyError;
     public bool HasHotkeyError => !string.IsNullOrEmpty(_ctl.HotkeyError);
@@ -189,6 +190,7 @@ public sealed class OverlayEditorViewModel : INotifyPropertyChanged
             case nameof(OverlayController.EditMode): Raise(nameof(EditMode)); break;
             case nameof(OverlayController.DisplayMode):
             case nameof(OverlayController.DisplayModeText): Raise(nameof(DisplayModeText)); break;
+            case nameof(OverlayController.DisplayModeEffectText): Raise(nameof(DisplayModeEffectText)); break;
             case nameof(OverlayController.ShowExclusiveFullscreenHint): Raise(nameof(ShowExclusiveFullscreenHint)); break;
             case nameof(OverlayController.HotkeyError): Raise(nameof(HotkeyError)); Raise(nameof(HasHotkeyError)); break;
             case nameof(OverlayController.TargetMonitorText): Raise(nameof(TargetMonitorText)); break;
@@ -312,7 +314,7 @@ public sealed class OverlayEditorViewModel : INotifyPropertyChanged
         var g = HotkeyGesture.FromKeyEvent(modifiers, key);
         if (g is null)
         {
-            CaptureHint = "Bitte Strg, Alt oder Win mit einer Taste kombinieren (oder eine F-Taste verwenden). Strg + Alt ist nicht möglich (AltGr).";
+            CaptureHint = "Bitte Strg, Alt oder Win mit einer Taste kombinieren (oder eine F-Taste). Strg + Alt ist nicht möglich (AltGr).";
             return true;
         }
         string which = _capture;
@@ -324,7 +326,7 @@ public sealed class OverlayEditorViewModel : INotifyPropertyChanged
         }
         if (ReservedHotkey?.Invoke() is { } reserved && string.Equals(reserved, text, StringComparison.OrdinalIgnoreCase))
         {
-            CaptureHint = "Diese Kombination ist für die Elite-Notabschaltung vergeben.";
+            CaptureHint = "Diese Kombination ist für die Notabschaltung vergeben.";
             return true;
         }
         _capture = null;

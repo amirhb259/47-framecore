@@ -165,7 +165,8 @@ Windows SmartScreen zeigt beim ersten Start eine Warnung. Die Integrität ist tr
 - **Start mit Windows** schreibt nur einen Wert unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (keine Adminrechte,
   keine Aufgabenplanung); die Deinstallation entfernt ihn.
 - **Automatischer Boost** braucht eine einmalige Zustimmung im selben Dialog wie START; Windows fragt weiterhin bei jedem
-  Start nach Administratorrechten. Der ELITE SYSTEM MODE wird nie automatisch aktiviert.
+  Start nach Administratorrechten. ELITE ist Teil des Boosts und von derselben Zustimmung umfasst; nach einer
+  Notabschaltung startet kein automatischer Boost, bis START gedrückt oder die App neu gestartet wird.
 - **Automatische Updates** installieren nur signierte Updates (gleiche Prüfung wie manuell) und nie während eines Boosts.
 - **Nicht abschaltbar:** Wiederherstellung bei Spielende und nach Abstürzen, Wächterprozess und Wiederherstellung nach
   einem Neustart sind keine Einstellungen, sondern immer aktiv.
@@ -177,12 +178,14 @@ die Kern-Aufteilung zwischen Spiel und aktiven Hintergrundprozessen (CPU Sets, a
 Interrupt-/DPC-Last) und die Prozessor-Energieverwaltung des aktiven Plans (EPP, Boost-Modus, Kernparken; nur
 Netzbetrieb). Details und Begründungen: [docs/ELITE.md](docs/ELITE.md).
 
-- Aktivierung nur bei laufendem, eindeutig erkanntem nanos world, nur in einer Boost-Sitzung mit Administratorfreigabe
-  und nur nach einem Bestätigungsdialog mit der vollständigen Änderungsübersicht für diesen PC.
+- Einbezogen nur bei laufendem, eindeutig erkanntem nanos world, nur in einer Boost-Sitzung mit Administratorfreigabe
+  und nur mit der Zustimmung im Startdialog, der die Elite-Maßnahmen für diesen PC aufführt. Es gibt keine separate
+  Aktivierung.
 - Jede Elite-Änderung wird mit Originalwert journalisiert (eigene Arten `EliteGpuPriority`, `EliteCpuSets`,
   `ElitePowerSetting`) und von denselben Wiederherstellungswegen zurückgesetzt wie alle anderen Änderungen;
-  zusätzlich gibt es eine systemweite Notabschaltung (Standard `Strg+Umschalt+F12`, unter Einstellungen → Spiel & Boost
-  änderbar; Strg + Alt wird wegen AltGr nicht angenommen).
+  zusätzlich beendet die systemweite Notabschaltung (Standard `Strg + Umschalt + F12`, unter Einstellungen → Spiel & Boost
+  änderbar; Strg + Alt wird wegen AltGr nicht angenommen) den gesamten Boost samt Rücksetzung – registriert über
+  `RegisterHotKey` (kein Tastatur-Hook), nur während eines Boosts, mit Schutz gegen Mehrfachauslösung.
 - Journal-Schutz: Wiederhergestellt werden nur Werte, die die App selbst setzen würde (drei bekannte Energieeinstellungen
   mit gültigem Bereich, GPU-Priorität höchstens „Hoch“, nur existierende CPU-Sets, Prozesse nur mit identischer Startzeit).
 - **Kein eigener Kernel-Treiber:** Die Prüfung ergab, dass alle sinnvollen Hebel über dokumentierte Schnittstellen

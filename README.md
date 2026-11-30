@@ -37,7 +37,11 @@ aus und behält nur die, die nachweislich etwas bringen. STOP oder Spiel beenden
   findest du die Messwerte, Temperaturen, jedes einzelne Experiment und das Protokoll.
 - **Sparsam im Hintergrund:** Ist das Fenster minimiert oder im Infobereich, läuft keine Anzeige und keine Animation.
   Gemessen und optimiert wird trotzdem weiter.
-- **In-Game-Overlay** mit Editor: Position, Monitor, Farben und Werte frei wählbar, klick-durchlässig.
+- **In-Game-Overlay** mit Editor: Position, Monitor, Farben und Werte frei wählbar, klick-durchlässig. Es erscheint
+  im Fenster, im randlosen und im Windows-optimierten Vollbild über dem Spiel. Im echten exklusiven Vollbild
+  (Vollbildoptimierung aus) geht es auf einen zweiten Monitor oder bleibt ausgeblendet; die App sagt dir das.
+- **Notabschaltung** `Strg + Umschalt + F12`: beendet den gesamten Boost sofort und setzt alles zurück, auch mitten
+  im Spiel oder bei minimiertem Fenster.
 - **Alles ist umkehrbar.** Jede Änderung wird vorher mit ihrem Originalwert gespeichert und beim Beenden, nach einem
   Absturz (Watchdog) oder nach einem Neustart zurückgesetzt.
 
@@ -45,12 +49,15 @@ Was das Tool **nicht** macht: keine Grafikeinstellungen ändern, nichts in das S
 kein Übertakten, keine Eingriffe in Anti-Cheat oder Windows-Sicherheit.
 
 <p align="center">
+  <img src="docs/screenshots/search.png" alt="Such-Radar, während 47 FRAMECORE auf nanos world wartet" width="49%">
   <img src="docs/screenshots/ready.png" alt="Startansicht mit Systemcheck" width="49%">
+</p>
+<p align="center">
   <img src="docs/screenshots/details.png" alt="Details mit Engpass-Analyse und Messwerten" width="49%">
 </p>
 <p align="center">
   <img src="docs/screenshots/overlay-editor.png" alt="Overlay-Editor mit Live-Vorschau" width="49%">
-  <img src="docs/screenshots/settings.png" alt="Einstellungen – Darstellung" width="49%">
+  <img src="docs/screenshots/settings.png" alt="Einstellungen – Spiel &amp; Boost mit Notabschaltung" width="49%">
 </p>
 <p align="center"><sub>Screenshots der aktuellen Version im Demo-Modus – alle Werte sind Beispielwerte, keine echten System- oder Nutzerdaten.</sub></p>
 

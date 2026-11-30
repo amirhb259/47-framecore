@@ -46,6 +46,23 @@ public sealed class TrayIcon : IDisposable
 
     public bool IsVisible => _added;
 
+    /// <summary>Windows notification from the tray icon (e.g. after an emergency stop while the window is hidden).</summary>
+    public void ShowNotification(string title, string text, bool warning)
+    {
+        if (!_added) return;
+        var data = NewData();
+        data.uFlags = NIF_INFO;
+        data.szInfoTitle = title.Length > 63 ? title[..63] : title;
+        data.szInfo = text.Length > 255 ? text[..255] : text;
+        data.dwInfoFlags = warning ? NIIF_WARNING : NIIF_INFO;
+        if (!Shell_NotifyIconW(NIM_MODIFY, ref data)) Log.Debug("Tray", "Benachrichtigung nicht angezeigt.");
+    }
+
+    private const uint NIM_MODIFY = 0x1;
+    private const uint NIF_INFO = 0x10;
+    private const uint NIIF_INFO = 0x1;
+    private const uint NIIF_WARNING = 0x2;
+
     private NOTIFYICONDATAW NewData() => new()
     {
         cbSize = (uint)Marshal.SizeOf<NOTIFYICONDATAW>(),

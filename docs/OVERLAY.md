@@ -88,12 +88,36 @@ Seit Version 2.1:
 - Im normalen Betrieb ist das Overlay vollständig klick-durchlässig (`WS_EX_TRANSPARENT`, `WS_EX_NOACTIVATE`) und
   nimmt weder Maus- noch Tastatureingaben an. Nur im Bearbeitungsmodus ist es bedienbar.
 
+Seit Version 2.7:
+
+- **Vollbild ist nicht gleich Vollbild.** Windows 10 (ab 1803) und 11 führen Vollbild-Spiele standardmäßig über die
+  *Vollbildoptimierung*: Die Swapchain läuft im Flip-Modell, der Desktop Window Manager kann sie zusammensetzen – das
+  Overlay erscheint auch im „Vollbild“ von nanos world über dem Spiel. DirectX 12 kennt überhaupt kein klassisches
+  exklusives Vollbild mehr.
+- **Echtes exklusives Vollbild** gibt es nur, wenn die Vollbildoptimierung abgeschaltet ist – für das Spiel
+  (Eigenschaften → Kompatibilität → „Vollbildoptimierungen deaktivieren“, Registry `AppCompatFlags\Layers` mit
+  `DISABLEDXMAXIMIZEDWINDOWEDMODE`) oder global (`GameDVR_FSEBehaviorMode = 2`). 47 FRAMECORE liest diese Werte nur
+  (ändert sie nie) und erkennt so den Fall, in dem kein externes Fenster über dem Spiel erscheinen kann.
+- **Sichere Alternative:** Im echten exklusiven Vollbild legt sich das Overlay nicht über das Spiel – ein Fenster darüber
+  würde das Spiel aus dem exklusiven Modus werfen (Flackern, Alt-Tab). Ist ein zweiter Monitor angeschlossen, erscheint
+  das Overlay dort; sonst bleibt es ausgeblendet. Dashboard, Editor und ein einmaliger Hinweis sagen das offen und nennen
+  die Abhilfe (randloses Vollbild oder Vollbildoptimierung wieder einschalten).
+- **Alt-Tab, Auflösungs- und Moduswechsel:** Ein Positionsereignis (`EVENT_OBJECT_LOCATIONCHANGE`, nur für den
+  Spielprozess, außerhalb des Spielprozesses) löst sofort eine Neuplatzierung und Neubewertung des Anzeigemodus aus –
+  zusätzlich zum Vordergrund-Ereignis.
+- **Unabhängig vom Hauptfenster:** Das Overlay läuft weiter, wenn das 47-FRAMECORE-Fenster minimiert oder im
+  Infobereich ist (zur Laufzeit geprüft).
+
 | Anzeigemodus | Overlay |
 |---|---|
-| Fenster | sichtbar |
-| Randloses Vollbild (DirectX 11 und 12, auch HDR und hohe Bildwiederholraten) | sichtbar – vom Desktop Window Manager zusammengesetzt |
-| Exklusives Vollbild | nicht zuverlässig sichtbar → Hinweis auf randloses Vollbild |
+| Fenster, auch maximiert | über dem Spiel |
+| Randloses Vollbild (DirectX 11 und 12, auch HDR und hohe Bildwiederholraten) | über dem Spiel – vom Desktop Window Manager zusammengesetzt |
+| Vollbild mit Windows-Vollbildoptimierung (Standard) | über dem Spiel |
+| Echtes exklusives Vollbild (Vollbildoptimierung aus) | auf einem zweiten Monitor, sonst ausgeblendet – mit Hinweis |
 
-> Hinweis: Diese Tabelle beschreibt das Verhalten von Windows. Getestet wurde in dieser Version mit automatisierten
-> Tests (Platzierung, DPI, Monitorwahl, Erkennung des Anzeigemodus, Tastenkürzel) und auf einem Desktop-System; ein
-> Test mit laufendem nanos world in allen Modi und auf mehreren Monitoren steht noch aus.
+Keine DLL-Injection, keine Grafik-Hooks, kein Eingriff in nanos world oder Anti-Cheat – das gilt für alle Modi.
+
+> Hinweis: Diese Tabelle beschreibt das Verhalten von Windows. Getestet wurde mit automatisierten Tests (Platzierung,
+> DPI, Monitorwahl, Erkennung des Anzeigemodus und der Vollbildoptimierung, Tastenkürzel) und zur Laufzeit auf einem
+> Desktop-System mit einem Monitor (Overlay bei minimiertem Hauptfenster und im Infobereich). Ein Test mit laufendem
+> nanos world in allen Modi und auf mehreren Monitoren steht noch aus.

@@ -116,7 +116,7 @@ public sealed partial class MainViewModel
         "Der Treiber-FPS-Limiter läuft nur mit dem gesonderten Häkchen im Startdialog.";
 
     /// <summary>"Strg + Umschalt + F12" – shown as a hint while ELITE is active.</summary>
-    public string EmergencyHotkeyText => EliteEmergencyGesture.DisplayText;
+    public string EmergencyHotkeyText => EmergencyGesture.DisplayText;
 
     /// <summary>Game line of the dashboard header ("nanos world läuft · PID 4711").</summary>
     public string GameStatusLine => GamePid > 0 ? $"nanos world läuft · PID {GamePid.ToString(DeDash)}" : "nanos world";
@@ -222,7 +222,9 @@ public sealed partial class MainViewModel
         else
         {
             LimiterShortText = string.IsNullOrWhiteSpace(StabilizerLimiterText) ? "Erlaubt" : StabilizerLimiterText;
-            LimiterToolTip = "Erlaubt im Startdialog. Begrenzt die Bildrate über den Grafiktreiber knapp unter die stabil " +
+            // the chip trims long states – the tooltip always carries the full text
+            LimiterToolTip = (string.IsNullOrWhiteSpace(StabilizerLimiterText) ? "" : StabilizerLimiterText + "\n\n") +
+                             "Erlaubt im Startdialog. Begrenzt die Bildrate über den Grafiktreiber knapp unter die stabil " +
                              "erreichbare Rate – bleibt nur bei messbar ruhigeren Frametimes aktiv.";
         }
     }

@@ -24,7 +24,7 @@
             <Setter Property="FontSize" Value="11" />
             <Setter Property="FontWeight" Value="Bold" />
             <Setter Property="Foreground" Value="{DynamicResource B.RedHot}" />
-            <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+            <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
         </Style>
         <Style x:Key="Onb.H1" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="{StaticResource F.Display}" />
@@ -42,7 +42,7 @@
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
             <Setter Property="LineHeight" Value="22" />
-            <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+            <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
         </Style>
         <Style x:Key="Onb.Text" TargetType="TextBlock" BasedOn="{StaticResource Onb.Lead}">
             <Setter Property="FontSize" Value="13" />
@@ -349,7 +349,7 @@
                             </Border>
                             <StackPanel Grid.Column="1" Margin="14,0,8,0" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding Title}" Style="{StaticResource Onb.CardTitle}" FontSize="16" />
-                                <TextBlock Text="{Binding Purpose}" Style="{StaticResource T.Dim}" FontSize="12.5" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Purpose}" Style="{StaticResource T.Dim}" FontSize="12.5" Margin="0,3,0,0" TextWrapping="Wrap" ToolTip="{Binding Purpose}" />
                             </StackPanel>
                             <Border Grid.Column="2" Style="{StaticResource Onb.Pill}"
                                     Visibility="{Binding HasDuration, Converter={StaticResource BoolToVis}}">
@@ -849,7 +849,7 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Button x:Name="BackButton" Style="{StaticResource Onb.Back}" Command="{Binding BackCommand}" ToolTip="Zurück (Alt+←)" Margin="0,0,18,0"
+                <Button x:Name="BackButton" Style="{StaticResource Onb.Back}" Command="{Binding BackCommand}" ToolTip="Zurück (Alt + ←)" Margin="0,0,18,0"
                         Visibility="{Binding IsFirstPage, Converter={StaticResource BoolToVisInv}}">
                     <StackPanel Orientation="Horizontal">
                         <ContentControl Style="{StaticResource Ico}" Tag="{StaticResource I.ArrowLeft}" Width="15" Height="15" Margin="0,0,8,0"
@@ -861,11 +861,11 @@
                     <TextBlock Text="{Binding StepText}" FontFamily="{StaticResource F.Number}" FontWeight="SemiBold" FontSize="12"
                                Foreground="{DynamicResource B.TextDim}" VerticalAlignment="Center" />
                     <Border Width="1" Height="14" Background="{DynamicResource L.24FFFFFF}" Margin="12,0" VerticalAlignment="Center" />
-                    <TextBlock x:Name="FooterHint" Text="{Binding FooterHint}" Style="{StaticResource T.Caption}" FontSize="12" VerticalAlignment="Center"
+                    <TextBlock x:Name="FooterHint" Text="{Binding FooterHint}" ToolTip="{Binding FooterHint}" Style="{StaticResource T.Caption}" FontSize="12" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <Button x:Name="NextButton" Grid.Column="2" Style="{StaticResource Onb.Next}" Command="{Binding NextCommand}"
-                        Visibility="{Binding IsLastPage, Converter={StaticResource BoolToVisInv}}" ToolTip="Weiter (Alt+→)"
+                        Visibility="{Binding IsLastPage, Converter={StaticResource BoolToVisInv}}" ToolTip="Weiter (Alt + →)"
                         AutomationProperties.HelpText="{Binding CountdownAutomationText}">
                     <Grid>
                         <!-- unlocked: label + arrow -->

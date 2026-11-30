@@ -331,7 +331,7 @@ public sealed class KernelSchedulerMonitor : IDisposable
         catch { inUse = true; }
         if (inUse)
             throw new InvalidOperationException(
-                $"Kernel-ETW-Sitzung konnte nicht erstellt werden ({first.Message}); der globale „{kernelName}“ wird von einem anderen Programm verwendet.",
+                $"Kernel-ETW-Sitzung konnte nicht erstellt werden ({first.Message}); die globale Kernel-Sitzung „{kernelName}“ wird bereits von einem anderen Programm verwendet.",
                 first);
 
         Log.Info(Src, $"Private Kernel-Sitzung nicht möglich ({first.Message}) – verwende „{kernelName}“.");

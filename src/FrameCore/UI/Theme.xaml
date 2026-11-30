@@ -115,25 +115,28 @@
     <ui:HexToBrushConverter x:Key="HexToBrush" />
 
     <!-- ============================================================ text -->
+    <!-- All text uses TextFormattingMode="Ideal". "Display" (GDI-compatible metrics, glyphs snapped to the pixel grid) lost
+         glyph details at the 10.5–12 px caption sizes – e.g. the hook of "J" in Segoe UI Variable vanished, so "Jitter" read
+         as "itter". Ideal keeps the outline; ClearType keeps it sharp. -->
     <Style x:Key="T.Label" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource F.UI}" />
         <Setter Property="FontSize" Value="10.5" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource B.TextMute}" />
-        <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
     </Style>
     <Style x:Key="T.Caption" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource F.UI}" />
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Foreground" Value="{DynamicResource B.TextMute}" />
-        <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
     </Style>
     <Style x:Key="T.Body" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource F.UI}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
         <Setter Property="TextWrapping" Value="Wrap" />
-        <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
     </Style>
     <Style x:Key="T.Dim" TargetType="TextBlock" BasedOn="{StaticResource T.Body}">
         <Setter Property="Foreground" Value="{DynamicResource B.TextDim}" />
@@ -796,7 +799,7 @@
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource B.TextDim}" />
         <Setter Property="Margin" Value="0,18,0,8" />
-        <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
     </Style>
 
     <Style x:Key="SliderThumb.Accent" TargetType="Thumb">
@@ -1009,7 +1012,7 @@
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource B.Text}" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-        <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
     </Style>
     <Style x:Key="T.Num.Kpi" TargetType="TextBlock" BasedOn="{StaticResource T.Num.Big}">
         <Setter Property="FontSize" Value="40" />

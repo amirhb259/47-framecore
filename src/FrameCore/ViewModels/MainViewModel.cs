@@ -182,7 +182,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         ResetMetrics();
         AddLog(IsElevated ? "47 FRAMECORE gestartet (Administrator)." : "47 FRAMECORE gestartet (Standardrechte).");
         if (_journal.HasPendingEntries)
-            AddLog("Hinweis: Das Änderungsprotokoll enthält noch offene Einträge aus einer früheren Sitzung.");
+            AddLog("Hinweis: Das Änderungsjournal enthält noch offene Einträge aus einer früheren Sitzung.");
 
 #if DEBUG
         if (DemoMode.IsActive)
@@ -263,6 +263,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             OnPropertyChanged(nameof(StateTitle));
             RefreshCommands();
             UpdateOverlayVisibility();
+            SyncEmergencyHotkey();
         }
     }
 
@@ -390,7 +391,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>Status line once the boost runs – only claims optimisation when adaptive experiments are enabled.</summary>
     public static string BoostActiveStatus(bool adaptiveEnabled) => adaptiveEnabled
         ? "Boost aktiv – die Adaptive Core Engine misst und übernimmt Optimierungen nur bei messbarem Vorteil."
-        : "Boost aktiv – nur Messung und Anzeige: Adaptive Experimente sind deaktiviert (EnableAdaptive = false).";
+        : "Boost aktiv – nur Messung und Anzeige: Adaptive Experimente sind in der Konfiguration abgeschaltet.";
 
     private string _sessionElapsedText = "00:00:00";
     public string SessionElapsedText { get => _sessionElapsedText; private set => SetField(ref _sessionElapsedText, value); }
@@ -658,7 +659,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             _boostBlockedByUpdate = false;
             RefreshCommands();
             throw new InvalidOperationException(
-                "Der Booster ist noch beschäftigt (Start oder Wiederherstellung läuft) – bitte das Update gleich erneut starten.");
+                "47 FRAMECORE ist noch beschäftigt (Start oder Wiederherstellung läuft) – bitte das Update gleich erneut starten.");
         }
 
         if (_session is null) return;
@@ -1039,11 +1040,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             return;
         }
         var game = _game;
+        // a boost the user starts by hand re-enables the automatic boost after an emergency stop
+        _emergency.OnBoostStarting(manual: !skipConsent);
 
         if (!skipConsent)
         {
             var owner = Application.Current?.MainWindow;
-            if (owner is null || !WarningDialog.Confirm(owner, _cfg, out bool allowLimiter, EliteEmergencyGesture.DisplayText))
+            if (owner is null || !WarningDialog.Confirm(owner, _cfg, out bool allowLimiter, EmergencyGesture.DisplayText))
             {
                 AddLog("Boost abgebrochen – keine Zustimmung erteilt.");
                 return;
@@ -1093,20 +1096,41 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             var progress = new Progress<string>(OnProgress);   // created on the UI thread → callbacks on the UI thread
             var options = new BoostStartOptions(_allowLimiter);
             ResetEliteDisplay();
-            Task<bool> startTask = Task.Run(() => session.StartAsync(game, progress, default, options));
+            _startCts?.Dispose();
+            _startCts = new CancellationTokenSource();
+            var startToken = _startCts.Token;
+            Task<bool> startTask = Task.Run(() => session.StartAsync(game, progress, startToken, options));
             _startWork = startTask;
             bool ok = await startTask.ConfigureAwait(true);
             if (IsShutdown) return;
 
             if (!ok)
             {
+                bool emergency = _emergency.Requested;
                 _uiTimer.Stop();
                 State = AppState.Restoring;
-                AddLog("Boost konnte nicht gestartet werden – bereits angewendete Änderungen werden zurückgesetzt …");
+                AddLog(emergency
+                    ? "Notabschaltung während des Starts – bereits angewendete Änderungen werden zurückgesetzt …"
+                    : "Boost konnte nicht gestartet werden – bereits angewendete Änderungen werden zurückgesetzt …");
                 var report = await RestoreAndCloseSessionAsync().ConfigureAwait(true);
                 if (IsShutdown) return;
                 ReportRestore(report);
+                CompleteEmergencyStopIfRequested(report);
+                if (emergency)
+                {
+                    ResetMetrics();
+                    GoToIdleState();
+                    return;
+                }
                 ShowError("Der Boost konnte nicht gestartet werden. Details stehen im Aktionsprotokoll und im Log-Ordner.");
+                return;
+            }
+
+            if (_emergency.Requested)
+            {
+                // the emergency stop arrived while the start was completing – end the boost right away
+                IsBusy = false;
+                await StopBoostAsync(gameExited: false).ConfigureAwait(true);
                 return;
             }
 
@@ -1140,12 +1164,16 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
                 var report = await RestoreAndCloseSessionAsync().ConfigureAwait(true);
                 if (IsShutdown) return;
                 ReportRestore(report);
+                CompleteEmergencyStopIfRequested(report);
             }
+            else CompleteEmergencyStopIfRequested(null);
             ShowError("Unerwarteter Fehler beim Start des Boosts: " + ex.Message);
         }
         finally
         {
             _startWork = null;
+            _startCts?.Dispose();
+            _startCts = null;
             if (!IsShutdown) IsBusy = false;
         }
     }
@@ -1170,6 +1198,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
 
     private async Task StopBoostAsync(bool gameExited)
     {
+#if DEBUG
+        if (_isDesignPreview && _session is null && State == AppState.Boosting && !IsBusy)
+        {
+            await StopDesignPreviewAsync().ConfigureAwait(true);
+            return;
+        }
+#endif
         if (IsShutdown || IsBusy || _session is null || State == AppState.Restoring) return;
 
         IsBusy = true;
@@ -1187,12 +1222,14 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             _lastStopReport = report;
             Overlay.OnSessionEnded();
             ReportRestore(report);
+            CompleteEmergencyStopIfRequested(report);
             ResetMetrics();
             GoToIdleState();
         }
         catch (Exception ex)
         {
             Log.Error(Src, "Wiederherstellung fehlgeschlagen.", ex);
+            CompleteEmergencyStopIfRequested(null);
             if (!IsShutdown) ShowError("Bei der Wiederherstellung ist ein Fehler aufgetreten: " + ex.Message);
         }
         finally
@@ -1580,10 +1617,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
                 if (Overlay.ShowExclusiveFullscreenHint && !_fullscreenHintShown && IsOverlayEnabled)
                 {
                     _fullscreenHintShown = true;
-                    AddLog("Exklusives Vollbild erkannt – Overlay wird dort nicht zuverlässig angezeigt.");
-                    ShowToast("nanos world läuft im exklusiven Vollbild",
-                        "Windows zeigt externe Overlays über exklusivem Vollbild nicht zuverlässig an. Für ein sichtbares " +
-                        "FPS-Overlay in nanos world unter Einstellungen → Grafik den Anzeigemodus „Randloses Vollbild“ wählen.",
+                    AddLog("Echtes exklusives Vollbild erkannt (Vollbildoptimierungen aus) – " + Overlay.DisplayModeEffectText);
+                    ShowToast("nanos world läuft im echten exklusiven Vollbild",
+                        Overlay.DisplayModeEffectText + " Für das Overlay über dem Spiel: „Randloses Vollbild“ wählen oder die " +
+                        "Windows-Vollbildoptimierungen für nanos world wieder einschalten.",
                         isError: false);
                 }
                 break;
@@ -1726,7 +1763,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         try { _uiTimer.Stop(); } catch (Exception ex) { Log.Warn(Src, "UI-Timer konnte nicht gestoppt werden.", ex); }
         try { _toastTimer.Stop(); } catch (Exception ex) { Log.Warn(Src, "Hinweis-Timer konnte nicht gestoppt werden.", ex); }
         try { Overlay.Dispose(); } catch (Exception ex) { Log.Warn(Src, "Overlay konnte nicht beendet werden.", ex); }
-        DisposeEliteHotkey();
+        DisposeEmergencyHotkey();
 
         try
         {

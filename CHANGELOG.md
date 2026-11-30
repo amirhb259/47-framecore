@@ -6,6 +6,59 @@ Der Abschnitt einer Version wird beim Release automatisch in das signierte Updat
 
 ## [Unreleased]
 
+## [2.7.0] – 2026-11-30
+
+Pre-Release: Der Gameplay-Test auf Zenkai RP steht noch aus. Der Auto-Updater bietet diese Version deshalb noch nicht an.
+
+### Neu
+- **Globale Notabschaltung für den gesamten Boost** (Standard `Strg + Umschalt + F12`, änderbar unter
+  *Einstellungen → Spiel & Boost*). Sie beendet alle Optimierungen, laufenden Experimente, ELITE und den Treiber-Limiter
+  und setzt alle Änderungen über denselben Weg wie STOP zurück. Sie wirkt systemweit, auch im Spiel, bei minimiertem
+  Fenster und im Infobereich (dann mit Windows-Benachrichtigung).
+  - Pro Boost löst sie genau einmal aus; weitere Tastendrücke werden ignoriert.
+  - Während des Starts bricht sie den Start ab und setzt zurück.
+  - Danach startet kein automatischer Boost, bis du wieder START drückst oder 47 FRAMECORE neu startest.
+  - Die bisherige ELITE-Notabschaltung entfällt. Das gespeicherte Tastenkürzel wird übernommen.
+- **Neues Such-Radar:**
+  - Saubere konzentrische Ringe mit Gradskala und ein gleichmäßiger 360°-Scan mit weich auslaufendem Schweif und
+    dezenten Pulsen, in der Akzentfarbe des Themes.
+  - Die Ebenen werden einmal gezeichnet und nur noch per Transformation bewegt (bis zu 60 FPS, ohne Layout-Arbeit).
+  - Bei gefundenem Spiel rastet ein Ring auf die Mitte ein, und die START-Ansicht blendet sofort ein, ohne Wartezeit.
+  - Der Suchstatus zeigt, was die Prozesserkennung wirklich tut. Das Radar zeigt keine erfundenen Treffer und hält beim
+    Minimieren und im Infobereich an.
+- **Overlay im Vollbild:**
+  - 47 FRAMECORE unterscheidet jetzt Vollbild mit Windows-Vollbildoptimierung (Standard, Overlay erscheint über dem
+    Spiel) von echtem exklusivem Vollbild (Vollbildoptimierung abgeschaltet).
+  - Im echten exklusiven Vollbild erscheint das Overlay auf einem zweiten Monitor oder bleibt ausgeblendet, mit Hinweis
+    und Abhilfe. Ein Fenster über dem Spiel würde es dort aus dem Vollbild werfen.
+  - Alt-Tab, Auflösungs- und Moduswechsel platzieren das Overlay sofort neu.
+  - Weiterhin keine Injection und keine Grafik-Hooks.
+
+### Behoben
+- **Abgeschnittene Buchstaben:** Kleine Beschriftungen verloren Details ihrer Glyphen, z. B. den Haken des „J“, sodass
+  „Jitter“ wie „itter“ aussah. Ursache war `TextFormattingMode=Display` (Glyphen am Pixelraster ausgerichtet). Alle
+  Texte nutzen jetzt `Ideal`.
+- **Maximiertes Fenster:** Es überdeckte die Taskleiste, die unteren Kacheln und die Fußzeile lagen darunter. Die
+  Größe richtet sich jetzt nach dem Arbeitsbereich des jeweiligen Monitors.
+- **Frametime-Diagramm:** Die Kurve lief durch die Beschriftungen „144 FPS“ und „240 FPS“.
+- Weitere Darstellungsfehler:
+  - Die Tasten für Tastenkürzel waren in den Einstellungen gestreckt.
+  - Der Anzeigemodus wurde bei längeren Bezeichnungen abgeschnitten.
+  - Der Limiter-Status ist im Tooltip jetzt vollständig.
+- Screenshot- und Prüfinstanzen starten nicht mehr im Infobereich, wenn dort der Tray-Start eingeschaltet ist (nur
+  Debug).
+
+### Geändert
+- **Texte geprüft und vereinheitlicht:**
+  - „Booster“ heißt jetzt durchgehend 47 FRAMECORE.
+  - Der Limiter heißt einheitlich „Treiber-FPS-Limiter“.
+  - Tastenkürzel werden einheitlich angezeigt (`Strg + O`), Tasten mit deutschen Namen (Leertaste, Entf, Bild ↑ …).
+  - Interne Konfigurationsnamen sind aus den Texten verschwunden.
+  - Hinweise passen jetzt zum tatsächlichen Verhalten: Spielerkennung aus, Pausieren von Diensten, Overlay im Vollbild.
+- Der ELITE-Tooltip nennt den Grund, wenn ELITE nicht einbezogen wurde, und wird nach dem Boost zurückgesetzt. Nicht
+  mehr genutzte Reste der früheren separaten ELITE-Aktivierung sind entfernt.
+- Die Overlay-Tastenkürzel werden nur noch an einer Stelle geändert (*Einstellungen → Overlay*); der Editor zeigt sie an.
+
 ## [2.6.0] – 2026-11-30
 
 Pre-Release: Der Gameplay-Test auf Zenkai RP steht noch aus. Der Auto-Updater bietet diese Version deshalb noch nicht an.

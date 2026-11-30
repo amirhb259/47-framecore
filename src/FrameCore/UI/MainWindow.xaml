@@ -33,40 +33,6 @@
         <!-- Every continuous storyboard is started/paused from code-behind (MainWindow.UpdateAnimations): they only run
              while the window is visible and – while a game runs – active. -->
 
-        <!-- Searching: radar sweep + expanding pings + soft text pulse. -->
-        <Storyboard x:Key="SearchStoryboard" Timeline.DesiredFrameRate="24">
-            <DoubleAnimation Storyboard.TargetName="RadarSweep" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
-                             From="0" To="360" Duration="0:0:4" RepeatBehavior="Forever" />
-            <DoubleAnimation Storyboard.TargetName="RadarPing1" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
-                             From="0.15" To="1" Duration="0:0:2.8" RepeatBehavior="Forever" />
-            <DoubleAnimation Storyboard.TargetName="RadarPing1" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
-                             From="0.15" To="1" Duration="0:0:2.8" RepeatBehavior="Forever" />
-            <DoubleAnimation Storyboard.TargetName="RadarPing1" Storyboard.TargetProperty="Opacity"
-                             From="0.85" To="0" Duration="0:0:2.8" RepeatBehavior="Forever" />
-            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="RadarPing2" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
-                                           Duration="0:0:2.8" RepeatBehavior="Forever">
-                <LinearDoubleKeyFrame KeyTime="0:0:0" Value="0.575" />
-                <LinearDoubleKeyFrame KeyTime="0:0:1.4" Value="1" />
-                <DiscreteDoubleKeyFrame KeyTime="0:0:1.4001" Value="0.15" />
-                <LinearDoubleKeyFrame KeyTime="0:0:2.8" Value="0.575" />
-            </DoubleAnimationUsingKeyFrames>
-            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="RadarPing2" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
-                                           Duration="0:0:2.8" RepeatBehavior="Forever">
-                <LinearDoubleKeyFrame KeyTime="0:0:0" Value="0.575" />
-                <LinearDoubleKeyFrame KeyTime="0:0:1.4" Value="1" />
-                <DiscreteDoubleKeyFrame KeyTime="0:0:1.4001" Value="0.15" />
-                <LinearDoubleKeyFrame KeyTime="0:0:2.8" Value="0.575" />
-            </DoubleAnimationUsingKeyFrames>
-            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="RadarPing2" Storyboard.TargetProperty="Opacity"
-                                           Duration="0:0:2.8" RepeatBehavior="Forever">
-                <LinearDoubleKeyFrame KeyTime="0:0:0" Value="0.42" />
-                <LinearDoubleKeyFrame KeyTime="0:0:1.4" Value="0" />
-                <DiscreteDoubleKeyFrame KeyTime="0:0:1.4001" Value="0.85" />
-                <LinearDoubleKeyFrame KeyTime="0:0:2.8" Value="0.42" />
-            </DoubleAnimationUsingKeyFrames>
-            <DoubleAnimation Storyboard.TargetName="SearchText" Storyboard.TargetProperty="Opacity"
-                             From="0.55" To="1" Duration="0:0:1.4" AutoReverse="True" RepeatBehavior="Forever" EasingFunction="{StaticResource Ease}" />
-        </Storyboard>
 
         <!-- Ready: one slowly orbiting arc + a soft breathing halo around the START button (strokes only, 24 fps). -->
         <Storyboard x:Key="StartStoryboard" Timeline.DesiredFrameRate="24">
@@ -406,65 +372,51 @@
             <Grid x:Name="ContentHost" Grid.Row="1" Margin="22,16,22,4">
 
                 <!-- ======================= SEARCHING -->
-                <Grid x:Name="SearchingPanel" Visibility="{Binding IsSearching, Converter={StaticResource BoolToVis}}">
+                <!-- Visibility is driven from code (MainWindow.Radar.cs): the panel stays up for its short exit animation
+                     while the next panel already fades in – no delay, no jump. -->
+                <Grid x:Name="SearchingPanel" Visibility="Collapsed">
                     <Grid.RenderTransform>
-                        <TranslateTransform />
+                        <ScaleTransform />
                     </Grid.RenderTransform>
                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <!-- radar: opaque dish, opaque sweep gradient (no translucent animated gradients) -->
-                        <Grid Width="230" Height="230" HorizontalAlignment="Center" SnapsToDevicePixels="False" UseLayoutRounding="False">
-                            <Ellipse StrokeThickness="1" Stroke="{DynamicResource L.FF2A1A1D}">
-                                <Ellipse.Fill>
-                                    <RadialGradientBrush>
-                                        <GradientStop Color="{DynamicResource LC.FF120A0C}" Offset="0" />
-                                        <GradientStop Color="{DynamicResource LC.FF0B090C}" Offset="1" />
-                                    </RadialGradientBrush>
-                                </Ellipse.Fill>
-                            </Ellipse>
-                            <Grid x:Name="RadarSweep" RenderTransformOrigin="0.5,0.5" CacheMode="{StaticResource ContentCache}">
-                                <Grid.RenderTransform>
-                                    <RotateTransform Angle="0" />
-                                </Grid.RenderTransform>
-                                <!-- 50° wedge from the centre (115,115) to the top and 50° clockwise -->
-                                <Path Data="M 114,115 L 114,1 A 114,114 0 0 1 201.3,41.7 Z">
-                                    <Path.Fill>
-                                        <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
-                                            <GradientStop Color="{DynamicResource LC.FF0F0A0C}" Offset="0" />
-                                            <GradientStop Color="{DynamicResource LC.FF4A070C}" Offset="1" />
-                                        </LinearGradientBrush>
-                                    </Path.Fill>
-                                </Path>
-                                <Line X1="114" Y1="115" X2="201.3" Y2="41.7" Stroke="{DynamicResource B.RedHot}" StrokeThickness="1.5" />
-                            </Grid>
-                            <Ellipse Width="156" Height="156" Stroke="{DynamicResource L.FF241619}" StrokeThickness="1" />
-                            <Ellipse Width="82" Height="82" Stroke="{DynamicResource L.FF2A191C}" StrokeThickness="1" />
-                            <Rectangle Width="1" Fill="{DynamicResource L.FF1C1316}" Margin="0,8" />
-                            <Rectangle Height="1" Fill="{DynamicResource L.FF1C1316}" Margin="8,0" />
-                            <Ellipse x:Name="RadarPing1" Stroke="{DynamicResource B.Red}" StrokeThickness="1.5" Opacity="0" CacheMode="{StaticResource ContentCache}"
-                                     RenderTransformOrigin="0.5,0.5">
-                                <Ellipse.RenderTransform>
-                                    <ScaleTransform ScaleX="0.15" ScaleY="0.15" />
-                                </Ellipse.RenderTransform>
-                            </Ellipse>
-                            <Ellipse x:Name="RadarPing2" Stroke="{DynamicResource B.Crimson}" StrokeThickness="1" Opacity="0" CacheMode="{StaticResource ContentCache}"
-                                     RenderTransformOrigin="0.5,0.5">
-                                <Ellipse.RenderTransform>
-                                    <ScaleTransform ScaleX="0.15" ScaleY="0.15" />
-                                </Ellipse.RenderTransform>
-                            </Ellipse>
-                            <Ellipse Width="24" Height="24" Fill="{DynamicResource L.33FF2038}" />
-                            <Ellipse Width="11" Height="11" Fill="{DynamicResource B.Accent}" />
-                        </Grid>
+                        <!-- radar: cached vector layers, transform/opacity animation only (see RadarScope) -->
+                        <ui:RadarScope x:Name="Radar" HorizontalAlignment="Center" Accent="{DynamicResource B.Red}" Line="{DynamicResource L.33FFFFFF}">
+                            <ui:RadarScope.Dish>
+                                <RadialGradientBrush>
+                                    <GradientStop Color="{DynamicResource LC.FF120A0C}" Offset="0" />
+                                    <GradientStop Color="{DynamicResource LC.FF0B090C}" Offset="1" />
+                                </RadialGradientBrush>
+                            </ui:RadarScope.Dish>
+                        </ui:RadarScope>
 
-                        <TextBlock x:Name="SearchText" Text="Warte auf nanos world …" FontFamily="{StaticResource F.Display}"
+                        <TextBlock Text="nanos world wird gesucht" FontFamily="{StaticResource F.Display}"
                                    FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource B.Text}"
-                                   HorizontalAlignment="Center" Margin="0,28,0,0" />
-                        <TextBlock Text="Starte das Spiel – der Booster erkennt es automatisch."
+                                   HorizontalAlignment="Center" Margin="0,30,0,0" />
+                        <TextBlock Text="{Binding SearchHintText}"
                                    Style="{StaticResource T.Dim}" FontSize="13.5" HorizontalAlignment="Center" TextAlignment="Center"
                                    Margin="0,8,0,0" />
+                        <!-- search status: what the detection really does, nothing invented -->
+                        <Border Style="{StaticResource Chip}" HorizontalAlignment="Center" Margin="0,18,0,0" Padding="12,5">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,8,0">
+                                    <Ellipse.Style>
+                                        <Style TargetType="Ellipse">
+                                            <Setter Property="Fill" Value="{DynamicResource B.RedHot}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding AutoDetectGame}" Value="False">
+                                                    <Setter Property="Fill" Value="{DynamicResource B.TextMute}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Ellipse.Style>
+                                </Ellipse>
+                                <TextBlock Text="{Binding DetectionStatusText}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource B.TextDim}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
                         <TextBlock Text="{Binding WatchedProcessesText}" Style="{StaticResource T.Caption}"
                                    HorizontalAlignment="Center" Margin="0,10,0,0" />
-                        <Border Style="{StaticResource Chip}" HorizontalAlignment="Center" Margin="0,18,0,0" MaxWidth="560"
+                        <Border Style="{StaticResource Chip}" HorizontalAlignment="Center" Margin="0,16,0,0" MaxWidth="560"
                                 Visibility="{Binding LastRestoreText, Converter={StaticResource NullToCollapsed}}">
                             <StackPanel Orientation="Horizontal">
                                 <Path Style="{StaticResource LastRestoreIcon}" />
@@ -1610,7 +1562,7 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <TextBlock Text="{Binding}" FontSize="11.5" Foreground="{DynamicResource B.TextDim}"
-                                                               TextWrapping="Wrap" Margin="0,0,0,5" TextOptions.TextFormattingMode="Display" />
+                                                               TextWrapping="Wrap" Margin="0,0,0,5" TextOptions.TextFormattingMode="Ideal" />
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
@@ -1675,9 +1627,8 @@
                                     </StackPanel>
                                 </Button>
                                 <TextBlock Style="{StaticResource T.Caption}" HorizontalAlignment="Center" Margin="0,8,0,0" TextTrimming="CharacterEllipsis"
-                                           Visibility="{Binding EliteActive, Converter={StaticResource BoolToVis}}"
-                                           ToolTip="Nimmt alle ELITE-Änderungen sofort zurück – systemweit, auch im Spiel. Der übrige Boost läuft weiter.">
-                                    <Run Text="ELITE-Notabschaltung: " /><Run Text="{Binding EmergencyHotkeyText, Mode=OneWay}" Foreground="{DynamicResource B.TextDim}" />
+                                           ToolTip="Beendet den gesamten Boost und setzt alle Änderungen zurück – systemweit, auch im Spiel, bei minimiertem Fenster und im Infobereich.">
+                                    <Run Text="Notabschaltung: " /><Run Text="{Binding EmergencyHotkeyText, Mode=OneWay}" Foreground="{DynamicResource B.TextDim}" />
                                 </TextBlock>
                                 <Border Style="{StaticResource Divider}" Margin="0,12,0,10" />
                                 <!-- in-game overlay: a display feature, not an optimization -->
@@ -1688,17 +1639,17 @@
                                     </Grid.ColumnDefinitions>
                                     <ToggleButton Style="{StaticResource Toggle.Switch}" IsChecked="{Binding IsOverlayEnabled, Mode=TwoWay}"
                                                   AutomationProperties.Name="In-Game-Overlay"
-                                                  ToolTip="Klick-durchlässiges FPS-Overlay über nanos world. Umschalten auch mit Strg+O (in diesem Fenster) oder dem globalen Tastenkürzel. Aussehen: Overlay-Symbol in der Titelleiste.">
+                                                  ToolTip="Klick-durchlässiges FPS-Overlay über nanos world (im echten exklusiven Vollbild auf einem zweiten Bildschirm oder ausgeblendet). Umschalten auch mit Strg + O (in diesem Fenster) oder dem globalen Tastenkürzel. Aussehen: Overlay-Symbol in der Titelleiste.">
                                         <TextBlock Text="In-Game-Overlay" TextTrimming="CharacterEllipsis" />
                                     </ToggleButton>
                                     <TextBlock Grid.Column="1" Text="{Binding Overlay.DisplayModeText}" Style="{StaticResource T.Caption}" VerticalAlignment="Center"
-                                               Margin="10,0,0,0" MaxWidth="120" TextTrimming="CharacterEllipsis" ToolTip="Anzeigemodus von nanos world" />
+                                               Margin="10,0,0,0" MaxWidth="180" TextTrimming="CharacterEllipsis" ToolTip="{Binding Overlay.DisplayModeEffectText}" />
                                 </Grid>
                                 <Border Background="{DynamicResource B.WarnSoft}" BorderBrush="{DynamicResource L.66F5B02E}" BorderThickness="1" CornerRadius="9"
                                         Padding="10,7" Margin="0,10,0,0"
                                         Visibility="{Binding Overlay.ShowExclusiveFullscreenHint, Converter={StaticResource BoolToVis}}">
                                     <TextBlock Style="{StaticResource T.Caption}" Foreground="{DynamicResource B.Warn}" TextWrapping="Wrap"
-                                               Text="Exklusives Vollbild: Overlay wird nicht zuverlässig angezeigt. In nanos world „Randloses Vollbild“ wählen." />
+                                               Text="{Binding Overlay.DisplayModeEffectText}" />
                                 </Border>
                             </StackPanel>
                         </Border>
@@ -2195,28 +2146,13 @@
                                     </ItemsControl>
 
                                     <TextBlock Text="TASTENKÜRZEL (GLOBAL)" Style="{StaticResource T.Section}" />
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="150" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="38" />
-                                            <RowDefinition Height="38" />
-                                        </Grid.RowDefinitions>
-                                        <TextBlock Text="Ein-/Ausblenden" Style="{StaticResource T.Dim}" VerticalAlignment="Center" />
-                                        <Button Grid.Column="1" Style="{StaticResource Btn.Ghost}" HorizontalAlignment="Left" MinWidth="240" Padding="12,6"
-                                                Command="{Binding CaptureHotkeyCommand}" CommandParameter="toggle" Content="{Binding ToggleHotkeyText}"
-                                                ToolTip="Klicken und neue Tastenkombination drücken (Esc bricht ab)" />
-                                        <TextBlock Grid.Row="1" Text="Bearbeiten" Style="{StaticResource T.Dim}" VerticalAlignment="Center" />
-                                        <Button Grid.Row="1" Grid.Column="1" Style="{StaticResource Btn.Ghost}" HorizontalAlignment="Left" MinWidth="240" Padding="12,6"
-                                                Command="{Binding CaptureHotkeyCommand}" CommandParameter="edit" Content="{Binding EditHotkeyText}"
-                                                ToolTip="Klicken und neue Tastenkombination drücken (Esc bricht ab)" />
-                                    </Grid>
-                                    <TextBlock Text="{Binding CaptureHint}" Style="{StaticResource T.Caption}" Foreground="{DynamicResource B.Warn}" TextWrapping="Wrap"
-                                               Visibility="{Binding CaptureHint, Converter={StaticResource NullToCollapsed}}" Margin="0,4,0,0" />
-                                    <TextBlock Text="{Binding HotkeyError}" Style="{StaticResource T.Caption}" Foreground="{DynamicResource B.Warn}" TextWrapping="Wrap"
-                                               Visibility="{Binding HasHotkeyError, Converter={StaticResource BoolToVis}}" Margin="0,4,0,0" />
+                                    <!-- read-only here; changed in one place only: Einstellungen → Overlay -->
+                                    <TextBlock Style="{StaticResource T.Dim}" TextWrapping="Wrap" LineHeight="19" LineStackingStrategy="BlockLineHeight">
+                                        <Run Text="Ein-/ausblenden: " /><Run Text="{Binding ToggleHotkeyText, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource B.Text}" />
+                                        <LineBreak />
+                                        <Run Text="Position bearbeiten: " /><Run Text="{Binding EditHotkeyText, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource B.Text}" />
+                                    </TextBlock>
+                                    <TextBlock Text="Ändern unter Einstellungen → Overlay." Style="{StaticResource T.Caption}" Margin="0,4,0,0" />
 
                                     <TextBlock Text="LEISTUNG" Style="{StaticResource T.Section}" />
                                     <Grid>
@@ -2280,9 +2216,9 @@
                                     <Border Background="{DynamicResource B.WarnSoft}" BorderBrush="{DynamicResource L.66F5B02E}" BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,10,0,0"
                                             Visibility="{Binding ShowExclusiveFullscreenHint, Converter={StaticResource BoolToVis}}">
                                         <StackPanel>
-                                            <TextBlock Text="Exklusives Vollbild erkannt" FontWeight="SemiBold" Foreground="{DynamicResource B.Warn}" />
+                                            <TextBlock Text="{Binding DisplayModeEffectText}" FontWeight="SemiBold" Foreground="{DynamicResource B.Warn}" TextWrapping="Wrap" />
                                             <TextBlock Style="{StaticResource T.Dim}" Margin="0,3,0,0"
-                                                       Text="Im exklusiven Vollbild gibt Windows die Anzeige direkt an das Spiel ab – externe Overlays werden dort nicht zuverlässig dargestellt. In nanos world unter Einstellungen → Grafik den Anzeigemodus „Randloses Vollbild“ wählen; danach erscheint das Overlay über dem Spiel." />
+                                                       Text="Für nanos world sind die Windows-Vollbildoptimierungen abgeschaltet. Dann gibt Windows die Anzeige direkt an das Spiel ab – kein externes Overlay kann darüber erscheinen, ohne in das Spiel einzugreifen (was 47 FRAMECORE nie tut). Abhilfe: in nanos world unter Einstellungen → Grafik „Randloses Vollbild“ wählen oder in den Eigenschaften von NanosWorld-Win64-Shipping.exe unter Kompatibilität den Haken „Vollbildoptimierungen deaktivieren“ entfernen." />
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
@@ -2354,6 +2290,7 @@
                     </Style>
                     <!-- shortcut field: shows the combination, click = record -->
                     <Style x:Key="HotkeyButton" TargetType="Button" BasedOn="{StaticResource Btn.Ghost}">
+                        <Setter Property="VerticalAlignment" Value="Center" />
                         <Setter Property="MinWidth" Value="150" />
                         <Setter Property="Padding" Value="12,7" />
                         <Setter Property="FontFamily" Value="{StaticResource F.Number}" />
@@ -2511,23 +2448,23 @@
                                             </StackPanel>
                                         </ToggleButton>
 
-                                        <TextBlock Text="ELITE-NOTABSCHALTUNG" Style="{StaticResource T.Label}" Margin="0,16,0,8" />
+                                        <TextBlock Text="NOTABSCHALTUNG" Style="{StaticResource T.Label}" Margin="0,16,0,8" />
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Style="{StaticResource T.Dim}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"
-                                                       Text="Beendet den Elite-Modus sofort und setzt alles zurück – systemweit, auch im Spiel." />
-                                            <Button Grid.Column="1" Style="{StaticResource HotkeyButton}" Command="{Binding CaptureEliteHotkeyCommand}"
-                                                    Content="{Binding EliteHotkeyText}" ToolTip="Klicken und neue Tastenkombination drücken (Esc bricht ab)" />
+                                                       Text="Beendet den gesamten Boost sofort und setzt alle Änderungen zurück – systemweit, auch im Spiel, bei minimiertem Fenster und im Infobereich. Danach startet kein automatischer Boost, bis du wieder START drückst oder 47 FRAMECORE neu startest." />
+                                            <Button Grid.Column="1" Style="{StaticResource HotkeyButton}" Command="{Binding CaptureEmergencyHotkeyCommand}"
+                                                    Content="{Binding EmergencyHotkeyCaptureText}" ToolTip="Klicken und neue Tastenkombination drücken (Esc bricht ab)" />
                                         </Grid>
-                                        <TextBlock Text="{Binding EliteHotkeyHint}" Style="{StaticResource SettingsCaption}" Foreground="{DynamicResource B.Warn}"
-                                                   Margin="0,6,0,0" Visibility="{Binding EliteHotkeyHint, Converter={StaticResource NullToCollapsed}}" />
+                                        <TextBlock Text="{Binding EmergencyHotkeyHint}" Style="{StaticResource SettingsCaption}" Foreground="{DynamicResource B.Warn}"
+                                                   Margin="0,6,0,0" Visibility="{Binding EmergencyHotkeyHint, Converter={StaticResource NullToCollapsed}}" />
 
                                         <Border Style="{StaticResource Tile.Inner}" Margin="0,16,0,0" Padding="12,10">
                                             <TextBlock Style="{StaticResource SettingsCaption}" Foreground="{DynamicResource B.TextDim}"
-                                                       Text="Immer aktiv und nicht abschaltbar: Wiederherstellung bei Spielende und nach Abstürzen, Wächterprozess, Wiederherstellung nach Neustart. Der Elite-Modus läuft nur innerhalb eines Boosts, dem du im Startdialog zugestimmt hast." />
+                                                       Text="Immer aktiv und nicht abschaltbar: Wiederherstellung bei Spielende und nach Abstürzen, Wächterprozess, Wiederherstellung nach Neustart. ELITE-Maßnahmen gehören zum Boost und laufen nur, wenn du im Startdialog zugestimmt hast." />
                                         </Border>
                                     </StackPanel>
 
@@ -2623,7 +2560,7 @@
                                         <ToggleButton Style="{StaticResource SettingsRow}" IsChecked="{Binding IsOverlayEnabled, Mode=TwoWay}">
                                             <StackPanel>
                                                 <TextBlock Text="In-Game-Overlay" />
-                                                <TextBlock Style="{StaticResource SettingsCaption}" Text="Klick-durchlässige Anzeige über nanos world während des Boosts." />
+                                                <TextBlock Style="{StaticResource SettingsCaption}" Text="Klick-durchlässige Anzeige über nanos world während des Boosts – im echten exklusiven Vollbild auf einem zweiten Bildschirm oder ausgeblendet." />
                                             </StackPanel>
                                         </ToggleButton>
 
@@ -2633,7 +2570,7 @@
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Text="Overlay ein/aus" Style="{StaticResource T.Body}" VerticalAlignment="Center" />
+                                            <TextBlock Text="Overlay ein-/ausblenden" Style="{StaticResource T.Body}" VerticalAlignment="Center" />
                                             <Button Grid.Column="1" Style="{StaticResource HotkeyButton}" Command="{Binding OverlayEditor.CaptureHotkeyCommand}"
                                                     CommandParameter="toggle" Content="{Binding OverlayEditor.ToggleHotkeyText}"
                                                     ToolTip="Klicken und neue Tastenkombination drücken (Esc bricht ab)" />
@@ -2643,7 +2580,7 @@
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Text="Overlay verschieben" Style="{StaticResource T.Body}" VerticalAlignment="Center" />
+                                            <TextBlock Text="Overlay-Position bearbeiten" Style="{StaticResource T.Body}" VerticalAlignment="Center" />
                                             <Button Grid.Column="1" Style="{StaticResource HotkeyButton}" Command="{Binding OverlayEditor.CaptureHotkeyCommand}"
                                                     CommandParameter="edit" Content="{Binding OverlayEditor.EditHotkeyText}"
                                                     ToolTip="Klicken und neue Tastenkombination drücken (Esc bricht ab)" />
@@ -2756,7 +2693,7 @@
                                         <TextBlock Style="{StaticResource SettingsCaption}" Margin="0,4,0,0"
                                                    Text="Ein Boost ändert Windows-Einstellungen mit Administratorrechten – nur auf eigenen Geräten verwenden. Jede Änderung wird vorab protokolliert und beim Beenden, nach Abstürzen, nach einem Neustart und bei der Deinstallation zurückgesetzt. Updates und Installer nur aus offiziellen Quellen beziehen; jedes Update ist signiert. Ob Drittanbieter-Software auf einem Spielserver erlaubt ist, entscheidet dessen Betreiber." />
                                         <TextBlock Style="{StaticResource SettingsCaption}" Margin="0,4,0,0">
-                                            <Run Text="Elite-Notabschaltung: " /><Run Text="{Binding EliteHotkeyText, Mode=OneWay}" FontWeight="SemiBold" />
+                                            <Run Text="Notabschaltung (beendet den Boost und setzt alles zurück): " /><Run Text="{Binding EmergencyHotkeyCaptureText, Mode=OneWay}" FontWeight="SemiBold" />
                                         </TextBlock>
 
                                         <!-- links -->

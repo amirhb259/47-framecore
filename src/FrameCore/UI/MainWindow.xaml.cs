@@ -21,7 +21,6 @@ public partial class MainWindow : Window
     private static readonly IEasingFunction EaseOut = Freeze(new CubicEase { EasingMode = EasingMode.EaseOut });
 
     private readonly MainViewModel _vm;
-    private readonly Storyboard _searchSb;
     private readonly Storyboard _startSb;
     private readonly Storyboard _spinSb;
     private readonly ClockPulse _updateDotPulse;
@@ -44,7 +43,6 @@ public partial class MainWindow : Window
         _vm = vm ?? throw new ArgumentNullException(nameof(vm));
         InitializeComponent();
         DataContext = vm;
-        _searchSb = (Storyboard)FindResource("SearchStoryboard");
         _startSb = (Storyboard)FindResource("StartStoryboard");
         _spinSb = (Storyboard)FindResource("SpinStoryboard");
         _updateSpinSb = (Storyboard)FindResource("UpdateSpinStoryboard");
@@ -80,6 +78,7 @@ public partial class MainWindow : Window
 
     private void OnLoaded(object? sender, RoutedEventArgs e)
     {
+        SyncSearchingPanel();
         SyncUpdateOverlay(animate: false);
         UpdateAnimations();
     }
@@ -91,6 +90,7 @@ public partial class MainWindow : Window
         switch (e.PropertyName)
         {
             case nameof(MainViewModel.State):
+                SyncSearchingPanel();
                 AnimateIn(PanelFor(_vm.State));
                 UpdateAnimations();
                 break;
@@ -173,7 +173,9 @@ public partial class MainWindow : Window
             OnboardingLayer.SetSuspended(!visible);
             // collapsed dashboard behind the onboarding: its storyboards pause
             bool dashboardShown = !_onboardingShown;
-            SetRunning(_searchSb, full && dashboardShown && state == AppState.Searching);
+            // radar: whenever the window can be seen (also unfocused – nothing runs in front while searching), never
+            // minimized / in the tray / with animations off
+            Radar.IsRunning = ambient && dashboardShown && state == AppState.Searching;
             SetRunning(_startSb, full && dashboardShown && state == AppState.Ready);
             // functional progress indicator (not decoration): only while it can be seen
             SetRunning(_spinSb, visible && state == AppState.Restoring);
@@ -441,6 +443,8 @@ public partial class MainWindow : Window
         {
             var hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero) return;
+            // Maximized = work area of the window's monitor (a borderless window would otherwise cover the taskbar).
+            HwndSource.FromHwnd(hwnd)?.AddHook(MaximizeToWorkAreaHook);
 
             // Windows 11: rounded corners + dark frame + dark red border. Older builds reject these attributes – harmless.
             int corner = MainWindowNative.DWMWCP_ROUND;
@@ -461,27 +465,9 @@ public partial class MainWindow : Window
     private void OnWindowStateChanged(object? sender, EventArgs e)
     {
         // A WindowStyle=None window overhangs the monitor by the resize frame when maximized – compensate.
-        RootGrid.Margin = WindowState == WindowState.Maximized ? GetMaximizedInset() : new Thickness(0);
+        // The maximize size comes from WM_GETMINMAXINFO (exact work area) – no frame overhang to compensate any more.
+        RootGrid.Margin = new Thickness(0);
         UpdateAnimations();
-    }
-
-    private Thickness GetMaximizedInset()
-    {
-        try
-        {
-            var hwnd = new WindowInteropHelper(this).Handle;
-            uint dpi = hwnd != IntPtr.Zero ? MainWindowNative.GetDpiForWindow(hwnd) : 0;
-            if (dpi == 0) dpi = 96;
-            int px = MainWindowNative.GetSystemMetricsForDpi(MainWindowNative.SM_CXSIZEFRAME, dpi) +
-                     MainWindowNative.GetSystemMetricsForDpi(MainWindowNative.SM_CXPADDEDBORDER, dpi);
-            if (px <= 0) return new Thickness(8);
-            return new Thickness(px * 96.0 / dpi);
-        }
-        catch (Exception ex)
-        {
-            Log.Debug("UI", "Rahmenbreite nicht ermittelbar: " + ex.Message);
-            return new Thickness(8);
-        }
     }
 
     private void MinimizeButton_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -553,16 +539,8 @@ public partial class MainWindow : Window
         public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         public const int DWMWA_BORDER_COLOR = 34;
         public const int DWMWCP_ROUND = 2;
-        public const int SM_CXSIZEFRAME = 32;
-        public const int SM_CXPADDEDBORDER = 92;
 
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        public static extern uint GetDpiForWindow(IntPtr hwnd);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        public static extern int GetSystemMetricsForDpi(int nIndex, uint dpi);
     }
 }

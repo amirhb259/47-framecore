@@ -13,6 +13,11 @@ public partial class MainWindow
     private void InitializeTray()
     {
         _vm.TrayModeChanged += enabled => Dispatcher.BeginInvoke(new Action(() => SetTrayMode(enabled)));
+        // e.g. emergency stop while playing: the in-app toast is not visible when the window is hidden in the tray
+        _vm.BackgroundNotice += (title, text) =>
+        {
+            if (!IsVisible || WindowState == WindowState.Minimized) _tray?.ShowNotification(title, text, warning: title.Contains("unvollständig"));
+        };
         SetTrayMode(_vm.StartMinimizedToTray || StartHiddenInTray);
         StateChanged += (_, _) =>
         {

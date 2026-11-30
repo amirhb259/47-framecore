@@ -42,6 +42,11 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
     private PxRect _lastPlacementMonitor;
     private PxRect _lastGameBounds;
     private bool _disposed;
+    private bool? _fsoDisabled;           // full-screen optimizations of the game exe (null = unknown)
+    private int _fsoPid;
+    private IntPtr _locationHook;          // game window moved/resized/mode change (hooked per game process)
+    private int _locationHookPid;
+    private bool _locationPending;
 
     public OverlayController(BoosterConfig cfg, Func<MetricsSnapshot?> snapshot, Func<bool> boostActive, Func<int> gamePid)
     {
@@ -128,8 +133,9 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
             if (!Set(ref _displayMode, value)) return;
             Raise(nameof(DisplayModeText));
             Raise(nameof(ShowExclusiveFullscreenHint));
+            Raise(nameof(DisplayModeEffectText));
             if (value == GameDisplayMode.ExclusiveFullscreen)
-                Log.Info(Src, "nanos world läuft im exklusiven Vollbild – externe Overlays werden dort von Windows nicht zuverlässig angezeigt.");
+                Log.Info(Src, "nanos world läuft im echten exklusiven Vollbild (Vollbildoptimierungen aus) – " + DisplayModeEffectText);
         }
     }
 
@@ -137,6 +143,7 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
     {
         GameDisplayMode.Windowed => "Fenstermodus",
         GameDisplayMode.Borderless => "Randloses Vollbild",
+        GameDisplayMode.OptimizedFullscreen => "Vollbild (Windows-optimiert)",
         GameDisplayMode.ExclusiveFullscreen => "Exklusives Vollbild",
         _ => "noch nicht erkannt"
     };
@@ -222,7 +229,9 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
         if (_editMode || _desktopPreview) return true;
         if (!_boostActive()) return false;
         game = ReadGameWindow();
-        return game is { IsForeground: true, IsMinimized: false };
+        if (game is not { IsForeground: true, IsMinimized: false }) return false;
+        // true exclusive full screen without a second monitor: showing a window would only make the game leave its mode
+        return _displayMode != GameDisplayMode.ExclusiveFullscreen || ExclusiveFallbackMonitor() is not null;
     }
 
     /// <summary>Re-evaluates visibility, creates/hides the window and starts/stops the refresh timer.</summary>
@@ -298,6 +307,9 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
     private DisplayMonitor? TargetMonitor()
     {
         if (_monitors.Count == 0) _monitors = DisplayMonitors.Enumerate();
+        // True exclusive full screen: never on the game's monitor (a window on top would knock the game out of exclusive
+        // mode) – a second monitor shows the overlay instead.
+        if (_displayMode == GameDisplayMode.ExclusiveFullscreen && !_editMode && !_desktopPreview) return ExclusiveFallbackMonitor();
         if (_settings.HasCustomMonitor)
         {
             var chosen = _monitors.FirstOrDefault(m => string.Equals(m.Device, _settings.MonitorDevice, StringComparison.OrdinalIgnoreCase));
@@ -350,6 +362,36 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
         ApplySettings(s);
     }
 
+    /// <summary>
+    /// Safe alternative for true exclusive full screen: a monitor other than the game's – the chosen monitor if it is not the
+    /// game's, else the primary, else any other. Null on a single-monitor system (the overlay then stays hidden).
+    /// </summary>
+    private DisplayMonitor? ExclusiveFallbackMonitor()
+    {
+        if (_monitors.Count < 2) return null;
+        var game = _gameHwnd != IntPtr.Zero ? DisplayMonitors.FromWindow(_gameHwnd, _monitors) : null;
+        bool NotGame(DisplayMonitor m) => game is null || !string.Equals(m.Device, game.Device, StringComparison.OrdinalIgnoreCase);
+        if (_settings.HasCustomMonitor)
+        {
+            var chosen = _monitors.FirstOrDefault(m => string.Equals(m.Device, _settings.MonitorDevice, StringComparison.OrdinalIgnoreCase));
+            if (chosen is not null && NotGame(chosen)) return chosen;
+        }
+        return _monitors.FirstOrDefault(m => m.IsPrimary && NotGame(m)) ?? _monitors.FirstOrDefault(NotGame);
+    }
+
+    /// <summary>What the overlay does in the current display mode (dashboard / editor text).</summary>
+    public string DisplayModeEffectText => _displayMode switch
+    {
+        GameDisplayMode.ExclusiveFullscreen when ExclusiveFallbackMonitor() is { } m =>
+            $"Echtes exklusives Vollbild: Das Overlay erscheint auf {m.Label}, nicht über dem Spiel.",
+        GameDisplayMode.ExclusiveFullscreen =>
+            "Echtes exklusives Vollbild: Über dem Spiel ist kein externes Overlay möglich – es bleibt ausgeblendet.",
+        GameDisplayMode.OptimizedFullscreen => "Vollbild mit Windows-Vollbildoptimierung: Overlay über dem Spiel.",
+        GameDisplayMode.Borderless => "Randloses Vollbild: Overlay über dem Spiel.",
+        GameDisplayMode.Windowed => "Fenstermodus: Overlay über dem Spiel.",
+        _ => "Anzeigemodus noch nicht erkannt."
+    };
+
     private DisplayMonitor? TargetMonitorForAuto()
     {
         var game = _gameHwnd != IntPtr.Zero ? DisplayMonitors.FromWindow(_gameHwnd, _monitors) : null;
@@ -361,6 +403,7 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
     {
         int pid = _gamePid();
         if (pid <= 0) { _gameHwnd = IntPtr.Zero; return null; }
+        EnsureLocationHook(pid);
         if (_gameHwnd == IntPtr.Zero || _gameHwndPid != pid || !OverlayNative.IsWindow(_gameHwnd))
         {
             _gameHwnd = GameWindows.FindMainWindow(pid);
@@ -383,7 +426,63 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
         ReadGameVideo(force: false);
         if (!game.IsForeground) return;   // the shell state describes the foreground app only
         var mon = DisplayMonitors.FromWindow(game.Hwnd, _monitors);
-        DisplayMode = GameWindows.Classify(game, mon?.Bounds, _gameVideo?.FullscreenMode);
+        DisplayMode = GameWindows.Classify(game, mon?.Bounds, _gameVideo?.FullscreenMode, FullscreenOptimizationsDisabled());
+    }
+
+    private DateTime _fsoReadUtc;
+
+    /// <summary>Full-screen optimizations of the running game (cached per process, re-read every 15 s). Read-only.</summary>
+    private bool? FullscreenOptimizationsDisabled()
+    {
+        int pid = _gamePid();
+        if (pid <= 0) return null;
+        if (pid == _fsoPid && DateTime.UtcNow - _fsoReadUtc < IniReadInterval) return _fsoDisabled;
+        _fsoPid = pid;
+        _fsoReadUtc = DateTime.UtcNow;
+        string? exe = null;
+        try
+        {
+            using var p = System.Diagnostics.Process.GetProcessById(pid);
+            exe = p.MainModule?.FileName;
+        }
+        catch (Exception ex) { Log.Debug(Src, "Spielpfad nicht lesbar: " + ex.Message); }
+        var before = _fsoDisabled;
+        _fsoDisabled = FullscreenOptimizations.AreDisabledFor(exe);
+        if (_fsoDisabled != before && _fsoDisabled == true)
+            Log.Info(Src, "Vollbildoptimierungen sind für nanos world abgeschaltet – im Vollbild ist echtes exklusives Vollbild möglich.");
+        return _fsoDisabled;
+    }
+
+    /// <summary>
+    /// Location/size changes of the game window (Alt+Tab, resolution or display-mode switch, moved to another monitor):
+    /// hooked out-of-context for the game process only, coalesced to one re-placement per dispatcher turn.
+    /// </summary>
+    private void EnsureLocationHook(int pid)
+    {
+        if (pid == _locationHookPid) return;
+        if (_locationHook != IntPtr.Zero) { OverlayNative.UnhookWinEvent(_locationHook); _locationHook = IntPtr.Zero; }
+        _locationHookPid = pid;
+        if (pid <= 0) return;
+        try
+        {
+            _locationHook = OverlayNative.SetWinEventHook(OverlayNative.EVENT_OBJECT_LOCATIONCHANGE, OverlayNative.EVENT_OBJECT_LOCATIONCHANGE,
+                IntPtr.Zero, _winEventProc, (uint)pid, 0, OverlayNative.WINEVENT_OUTOFCONTEXT);
+        }
+        catch (Exception ex) { Log.Debug(Src, "Positions-Überwachung nicht verfügbar: " + ex.Message); }
+    }
+
+    private void OnGameWindowMoved()
+    {
+        if (_locationPending) return;
+        _locationPending = true;
+        Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            _locationPending = false;
+            if (_disposed) return;
+            _modeCheckUtc = default;          // display mode may have changed (e.g. borderless ↔ exclusive)
+            _lastPlacementMonitor = default;
+            Refresh();
+        }));
     }
 
     private void ReadGameVideo(bool force)
@@ -398,6 +497,11 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
     private void OnWinEvent(IntPtr hook, uint evt, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
     {
         if (_disposed || idObject != OverlayNative.OBJID_WINDOW) return;
+        if (evt == OverlayNative.EVENT_OBJECT_LOCATIONCHANGE)
+        {
+            if (hwnd == _gameHwnd && hwnd != IntPtr.Zero) OnGameWindowMoved();
+            return;
+        }
         try
         {
             if (evt == OverlayNative.EVENT_SYSTEM_FOREGROUND && hwnd != IntPtr.Zero && _gamePid() > 0)
@@ -485,6 +589,7 @@ public sealed class OverlayController : INotifyPropertyChanged, IDisposable
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         if (_foregroundHook != IntPtr.Zero) OverlayNative.UnhookWinEvent(_foregroundHook);
         if (_minimizeHook != IntPtr.Zero) OverlayNative.UnhookWinEvent(_minimizeHook);
+        if (_locationHook != IntPtr.Zero) OverlayNative.UnhookWinEvent(_locationHook);
         _hotkeys?.Dispose();
         _hotkeys = null;
         _data.Dispose();

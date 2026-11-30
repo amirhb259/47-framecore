@@ -44,11 +44,11 @@ public sealed partial class MainViewModel
     private string _settingsTab = TabGeneral;
     private RelayCommand? _openSettingsCommand, _closeSettingsCommand, _searchNowCommand, _resetSettingsCommand,
         _selectThemeCommand, _selectAccentCommand, _openOverlaySettingsCommand, _selectSettingsTabCommand,
-        _captureEliteHotkeyCommand, _checkUpdatesNowCommand;
+        _captureEmergencyHotkeyCommand, _checkUpdatesNowCommand;
     private bool _resetArmed;
     private bool _autoBoostTriedForCurrentGame;
-    private bool _capturingEliteHotkey;
-    private string _eliteHotkeyHint = "";
+    private bool _capturingEmergencyHotkey;
+    private string _emergencyHotkeyHint = "";
 
     private AppSettings S => _cfg.Settings;
 
@@ -108,7 +108,7 @@ public sealed partial class MainViewModel
         Update.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(UpdateViewModel.StatusText)) OnPropertyChanged(nameof(UpdateStatusText)); };
 
         // shortcuts: the overlay capture refuses the emergency-stop combination
-        OverlayEditor.ReservedHotkey = () => S.EliteEmergencyHotkey;
+        OverlayEditor.ReservedHotkey = () => S.EmergencyStopHotkey;
 
         // the Run value carries the exe path – rewrite it when the app moved (e.g. per-user ↔ all-users install)
         if (S.StartWithWindows) WindowsAutoStart.Set(true, S.StartMinimizedToTray);
@@ -183,6 +183,16 @@ public sealed partial class MainViewModel
     }
 
     // ================================================================== Spiel & Boost
+    /// <summary>Line under the radar title (matches the detection setting).</summary>
+    public string SearchHintText => S.AutoDetectGame
+        ? "Starte das Spiel – 47 FRAMECORE erkennt es automatisch."
+        : "Starte das Spiel und klicke dann in den Einstellungen auf „Jetzt suchen“.";
+
+    /// <summary>Search status under the radar – what the detection really does (see GameDetector), nothing invented.</summary>
+    public string DetectionStatusText => S.AutoDetectGame
+        ? $"Prozesserkennung aktiv · prüft alle {Engine.GameDetector.ActivePollMs / 1000} Sekunden"
+        : "Automatische Erkennung aus · „Jetzt suchen“ in den Einstellungen";
+
     public bool AutoDetectGame
     {
         get => S.AutoDetectGame;
@@ -198,6 +208,8 @@ public sealed partial class MainViewModel
             }
             SaveSettings($"nanos world automatisch erkennen {OnOff(value)}");
             OnPropertyChanged();
+            OnPropertyChanged(nameof(DetectionStatusText));
+            OnPropertyChanged(nameof(SearchHintText));
             if (value) StartGameSearch();
         }
     }
@@ -223,7 +235,7 @@ public sealed partial class MainViewModel
             {
                 // Same consent as START – once, for all automatic boosts. Windows still asks for admin approval each time.
                 var owner = Application.Current?.MainWindow;
-                if (owner is null || !WarningDialog.Confirm(owner, _cfg, out _, EliteEmergencyGesture.DisplayText, offerLimiter: false)) // limiter opt-in never applies to auto-boost
+                if (owner is null || !WarningDialog.Confirm(owner, _cfg, out _, EmergencyGesture.DisplayText, offerLimiter: false)) // limiter opt-in never applies to auto-boost
                 {
                     OnPropertyChanged();
                     return;
@@ -245,6 +257,7 @@ public sealed partial class MainViewModel
     {
         if (!S.AutoBoostOnGameStart || !S.AutoBoostConsentGiven || !S.AutoDetectGame || _autoBoostTriedForCurrentGame) return;
         if (IsOnboardingOpen) return; // retried by RefreshCommands once the onboarding is closed
+        if (_emergency.AutoBoostSuspended) return; // after an emergency stop only a manual START boosts again
         if (IsShutdown || IsBusy || State != AppState.Ready || _session is not null || _boostBlockedByUpdate) return;
         if (_game is not { IsReadyForBoost: true } || IsPreflightRunning) return;
         _autoBoostTriedForCurrentGame = true;
@@ -277,62 +290,62 @@ public sealed partial class MainViewModel
     }
 
     // ---- Elite emergency stop shortcut
-    public string EliteHotkeyText => _capturingEliteHotkey ? "Tastenkombination drücken …" : EliteEmergencyGesture.DisplayText;
-    public bool IsCapturingEliteHotkey => _capturingEliteHotkey;
-    public string EliteHotkeyHint { get => _eliteHotkeyHint; private set => SetField(ref _eliteHotkeyHint, value); }
+    public string EmergencyHotkeyCaptureText => _capturingEmergencyHotkey ? "Tastenkombination drücken …" : EmergencyGesture.DisplayText;
+    public bool IsCapturingEmergencyHotkey => _capturingEmergencyHotkey;
+    public string EmergencyHotkeyHint { get => _emergencyHotkeyHint; private set => SetField(ref _emergencyHotkeyHint, value); }
 
-    public RelayCommand CaptureEliteHotkeyCommand => _captureEliteHotkeyCommand ??= new RelayCommand(() =>
+    public RelayCommand CaptureEmergencyHotkeyCommand => _captureEmergencyHotkeyCommand ??= new RelayCommand(() =>
     {
         OverlayEditor.CancelHotkeyCapture();
-        _capturingEliteHotkey = true;
-        EliteHotkeyHint = "";
-        OnPropertyChanged(nameof(EliteHotkeyText));
-        OnPropertyChanged(nameof(IsCapturingEliteHotkey));
+        _capturingEmergencyHotkey = true;
+        EmergencyHotkeyHint = "";
+        OnPropertyChanged(nameof(EmergencyHotkeyCaptureText));
+        OnPropertyChanged(nameof(IsCapturingEmergencyHotkey));
     });
 
     /// <summary>True while a shortcut is being recorded in the settings (window routes the keys here).</summary>
-    public bool IsSettingsCapturing => _capturingEliteHotkey || OverlayEditor.IsCapturing;
+    public bool IsSettingsCapturing => _capturingEmergencyHotkey || OverlayEditor.IsCapturing;
 
     /// <summary>Settings-panel key handling while a shortcut is recorded. True = key consumed.</summary>
     public bool HandleSettingsCaptureKey(ModifierKeys modifiers, Key key)
     {
         if (OverlayEditor.IsCapturing) return OverlayEditor.HandleCaptureKey(modifiers, key);
-        if (!_capturingEliteHotkey) return false;
+        if (!_capturingEmergencyHotkey) return false;
         if (key == Key.Escape) { CancelSettingsCaptures(); return true; }
         if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
             return true;
         var g = HotkeyGesture.FromKeyEvent(modifiers, key);
         if (g is null)
         {
-            EliteHotkeyHint = "Bitte Strg, Alt oder Win mit einer Taste kombinieren (oder eine F-Taste). Strg + Alt ist nicht möglich (AltGr).";
+            EmergencyHotkeyHint = "Bitte Strg, Alt oder Win mit einer Taste kombinieren (oder eine F-Taste). Strg + Alt ist nicht möglich (AltGr).";
             return true;
         }
         string text = g.Value.ToString();
         if (string.Equals(text, _cfg.Overlay.ToggleHotkey, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(text, _cfg.Overlay.EditHotkey, StringComparison.OrdinalIgnoreCase))
         {
-            EliteHotkeyHint = "Diese Kombination ist bereits für das Overlay vergeben.";
+            EmergencyHotkeyHint = "Diese Kombination ist bereits für das Overlay vergeben.";
             return true;
         }
-        _capturingEliteHotkey = false;
-        EliteHotkeyHint = "";
-        S.EliteEmergencyHotkey = text;
-        SaveSettings($"Elite-Notabschaltung {g.Value.DisplayText}");
-        if (EliteActive) { DisposeEliteHotkey(); RegisterEliteHotkey(); }   // an active mode switches to the new key at once
-        OnPropertyChanged(nameof(EliteHotkeyText));
+        _capturingEmergencyHotkey = false;
+        EmergencyHotkeyHint = "";
+        S.EmergencyStopHotkey = text;
+        SaveSettings($"Notabschaltung {g.Value.DisplayText}");
+        ReRegisterEmergencyHotkey();   // a running boost switches to the new key at once
+        OnPropertyChanged(nameof(EmergencyHotkeyCaptureText));
         OnPropertyChanged(nameof(EmergencyHotkeyText));
-        OnPropertyChanged(nameof(IsCapturingEliteHotkey));
+        OnPropertyChanged(nameof(IsCapturingEmergencyHotkey));
         return true;
     }
 
     private void CancelSettingsCaptures()
     {
         OverlayEditor.CancelHotkeyCapture();
-        if (!_capturingEliteHotkey) return;
-        _capturingEliteHotkey = false;
-        EliteHotkeyHint = "";
-        OnPropertyChanged(nameof(EliteHotkeyText));
-        OnPropertyChanged(nameof(IsCapturingEliteHotkey));
+        if (!_capturingEmergencyHotkey) return;
+        _capturingEmergencyHotkey = false;
+        EmergencyHotkeyHint = "";
+        OnPropertyChanged(nameof(EmergencyHotkeyCaptureText));
+        OnPropertyChanged(nameof(IsCapturingEmergencyHotkey));
     }
 
     // ================================================================== Overlay
@@ -425,11 +438,11 @@ public sealed partial class MainViewModel
         Update.AutomaticChecks = S.CheckForUpdates;
         Update.InstallAutomatically = S.AutoInstallUpdates;
         ApplyTheme(S.Theme);
-        if (EliteActive) { DisposeEliteHotkey(); RegisterEliteHotkey(); }
+        ReRegisterEmergencyHotkey();
         SaveSettings("Alle Einstellungen zurückgesetzt");
         foreach (var name in new[] { nameof(StartWithWindows), nameof(StartMinimizedToTray), nameof(Notifications), nameof(AutoDetectGame),
                      nameof(AutoBoostOnGameStart), nameof(ExitAfterGameEnd), nameof(CheckForUpdates), nameof(AutoInstallUpdates),
-                     nameof(EliteHotkeyText), nameof(EmergencyHotkeyText) })
+                     nameof(EmergencyHotkeyCaptureText), nameof(EmergencyHotkeyText) })
             OnPropertyChanged(name);
         if (trayWas) TrayModeChanged?.Invoke(false);
         if (S.AutoDetectGame) StartGameSearch();

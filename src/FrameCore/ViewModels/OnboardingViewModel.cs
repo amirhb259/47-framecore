@@ -180,7 +180,7 @@ public sealed class OnboardingViewModel : ObservableObject
     {
         0 => "Angaben laut Zenkai · keine Leistungsgarantie von 47 FRAMECORE",
         1 => "Die Tests sind freiwillig – 47 FRAMECORE startet oder installiert nichts.",
-        _ => "Diese Einführung kannst du jederzeit unter Einstellungen → Allgemein erneut öffnen."
+        _ => "Diese Einführung kannst du später unter Einstellungen → Allgemein erneut öffnen (nicht während eines Boosts)."
     };
 
     // ------------------------------------------------------------------ reading time

@@ -69,6 +69,11 @@ vorher sichern.
 - `ZB_UI_SPLASH_SNAPSHOT=<pfad.png>` rendert den Startbildschirm 1,4 s nach dem Erscheinen in eine PNG-Datei.
   `ZB_UI_SPLASH_HOLD=<1–5>` hält ihn dafür auf diesem Startschritt (nur Debug). Im normalen Start gibt es keine
   Mindestanzeigedauer. Das Log enthält `Start bis zur ersten Darstellung: … ms`.
+- `ZB_UI_NO_TRAY=1` hält Prüf- und Aufnahme-Instanzen sichtbar, auch wenn der Tray-Start eingeschaltet ist.
+- `ZB_DEMO=1`, `ZB_UI_PREVIEW=boost` und `ZB_UI_EMERGENCY_SELFTEST=run` drücken die echte Notabschaltung per
+  Tastatureingabe, minimiert und im Infobereich. Geprüft wird: genau eine Auslösung bei drei Tastendrücken, das Ende
+  des Boosts, die Freigabe des Kürzels und dass kein automatischer Boost folgt. Die Rücksetzung selbst läuft über den
+  normalen STOP-Weg.
 - `ZB_DEMO=1`, `ZB_UI_PREVIEW=boost` und `ZB_UI_ZEROWASTE_SELFTEST=run` prüfen im echten Fenster Minimieren und
   Infobereich: kein UI-Timer, keine Binding-Updates, keine Animationen, die Messung läuft weiter. Nach dem
   Wiederherstellen müssen sofort die aktuellen Werte angezeigt werden, und es darf genau ein Timer laufen.

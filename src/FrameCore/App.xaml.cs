@@ -187,8 +187,11 @@ public partial class App : Application
         // Layout review (ZB_UI_SNAPSHOT): a render-only instance next to a running one – no lock, no recovery, no journal
         // writes, never the primary instance (so no restore on exit). Not compiled into Release builds.
         bool uiSnapshot = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ZB_UI_SNAPSHOT"));
+        // ZB_UI_NO_TRAY=1: layout review / screen captures stay visible even when the user enabled the tray start.
+        bool forceVisible = uiSnapshot || Environment.GetEnvironmentVariable("ZB_UI_NO_TRAY") == "1";
 #else
         const bool uiSnapshot = false;
+        const bool forceVisible = false;
 #endif
         bool acquired = uiSnapshot || AcquireSingleInstance(relaunched ? RelaunchInstanceWait : TimeSpan.Zero);
         if (!acquired && IsRestoreAllRunning())
@@ -226,7 +229,7 @@ public partial class App : Application
         bool autoStart = HasArg(args, ArgElevatedStart) && Elevation.IsElevated;
         // Tray start: autostart with --tray, or "Minimierter Start" for an ordinary start (never for elevated/update relaunches,
         // never while the first-launch onboarding is still due – it has to be seen). A tray start shows no splash either.
-        bool startInTray = !relaunched && !Config.Settings.IsOnboardingPending &&
+        bool startInTray = !relaunched && !forceVisible && !Config.Settings.IsOnboardingPending &&
                            (HasArg(args, UI.WindowsAutoStart.TrayArgument) || Config.Settings.StartMinimizedToTray);
         // Splash: own thread, real milestones only, closed as soon as the main window has rendered (no minimum time).
         UI.StartupSplash? splash = startInTray || uiSnapshot ? null : UI.StartupSplash.Show(SplashSteps, AppInfo.DisplayVersion);

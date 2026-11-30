@@ -111,6 +111,7 @@ public partial class MainWindow
         ScheduleSettingsSelfTest();
         ScheduleOnboardingSelfTest();
         ScheduleZeroWasteSelfTest();
+        ScheduleEmergencySelfTest();
         string? theme = Environment.GetEnvironmentVariable("ZB_UI_THEME");
         if (!string.IsNullOrWhiteSpace(theme)) ThemeManager.Apply(theme, Environment.GetEnvironmentVariable("ZB_UI_ACCENT"));
         string? raw = Environment.GetEnvironmentVariable("ZB_UI_PREVIEW");

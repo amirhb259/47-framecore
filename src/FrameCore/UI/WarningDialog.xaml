@@ -213,7 +213,7 @@
                     </ItemsControl>
                     <TextBlock Text="SICHERHEIT" Style="{StaticResource T.Label}" Margin="0,8,0,6" />
                     <TextBlock x:Name="RevertText" Style="{StaticResource T.Dim}" FontSize="12" LineHeight="17"
-                               Text="Jede Änderung wird vorher mit ihrem Originalwert im Änderungsjournal gespeichert und automatisch zurückgesetzt: beim Beenden des Boosts, beim Schließen des Spiels oder des Tools – auch nach einem Absturz (Wächterprozess) oder Neustart. Keine Übertaktung, keine Spannungsänderungen, keine Kernel-Eingriffe, kein Eingriff in Anti-Cheat." />
+                               Text="Jede Änderung wird vorher mit ihrem Originalwert im Änderungsjournal gespeichert und automatisch zurückgesetzt: beim Beenden des Boosts, beim Schließen des Spiels oder von 47 FRAMECORE – auch nach einem Absturz (Wächterprozess) oder Neustart. Keine Übertaktung, keine Spannungsänderungen, keine Kernel-Eingriffe, kein Eingriff in Anti-Cheat." />
                 </StackPanel>
             </ScrollViewer>
 

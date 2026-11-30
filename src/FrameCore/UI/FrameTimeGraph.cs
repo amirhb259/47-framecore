@@ -86,7 +86,8 @@ public sealed class FrameTimeGraph : FrameworkElement
         GridPen = FrozenPen(ThemeManager.Map(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF)), 1, dashed: false);
         GuidePen = FrozenPen(ThemeManager.Map(Color.FromArgb(0x30, 0xD6, 0xD6, 0xDE)), 1, dashed: true);
         LabelBrush = Palette.Themed(Color.FromArgb(0x90, 0xA1, 0xA1, 0xAA));
-        LabelBackdrop = Palette.Themed(Color.FromArgb(0xD8, 0x11, 0x11, 0x14));
+        // opaque: at 85 % the bright trace still showed through the guide labels ("144 FPS" looked crossed out)
+        LabelBackdrop = Palette.Themed(Color.FromArgb(0xFF, 0x13, 0x13, 0x16));
         EmptyBrush = Palette.Themed(Color.FromArgb(0xB0, 0xA1, 0xA1, 0xAA));
         var line = LineBrush ?? Palette.RedHotBrush;
         _linePen = new Pen(line, 1.6) { LineJoin = PenLineJoin.Round };

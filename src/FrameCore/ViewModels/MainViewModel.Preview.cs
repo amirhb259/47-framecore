@@ -94,6 +94,27 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Runtime checks (ZB_UI_ZEROWASTE_SELFTEST): the presentation timer and the measurement feed.</summary>
+    /// <summary>Design preview "stop": the same state sequence as a real stop (Restoring → idle) without a session –
+    /// used by the emergency stop self-test. Nothing on the system is touched.</summary>
+    private async Task StopDesignPreviewAsync()
+    {
+        IsBusy = true;
+        _previewTimer?.Stop();
+        _uiTimer.Stop();
+        State = AppState.Restoring;
+        StatusText = "Design-Vorschau – Wiederherstellung wird simuliert …";
+        await Task.Delay(400).ConfigureAwait(true);
+        var report = new RestoreReport(3, 0, Array.Empty<string>());
+        ReportRestore(report);
+        CompleteEmergencyStopIfRequested(report);
+        ResetMetrics();
+        State = AppState.Ready;
+        IsBusy = false;
+    }
+
+    internal bool EmergencyAutoBoostSuspended => _emergency.AutoBoostSuspended;
+    internal bool EmergencyHotkeyRegistered => _emergencyHotkeys is not null;
+
     internal bool IsPresentationTimerRunning => _uiTimer.IsEnabled;
     internal int MetricsVersion => Volatile.Read(ref _snapshotVersion);
     internal MetricsSnapshot? LatestMetrics => Volatile.Read(ref _pendingSnapshot);

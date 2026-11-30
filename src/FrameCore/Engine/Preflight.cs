@@ -30,7 +30,7 @@ public static class Preflight
             if (!Elevation.IsElevated)
             {
                 findings.Add(new DiagnosticFinding("elevation", FindingSeverity.Info, "Administratorrechte erforderlich",
-                    "Für den Boost wird das Programm nach eurer Zustimmung mit Administratorrechten neu gestartet.", null));
+                    "Für den Boost wird das Programm nach deiner Zustimmung mit Administratorrechten neu gestartet.", null));
             }
         });
 
@@ -43,7 +43,7 @@ public static class Preflight
             {
                 findings.Add(new DiagnosticFinding("image-path", FindingSeverity.Info, "Spielpfad nicht ermittelbar",
                     "Windows verweigert den Zugriff auf den Programmpfad (geschützter Prozess). Die GPU-Präferenz kann " +
-                    "deshalb nicht geprüft werden. Abhilfe: Booster mit Administratorrechten starten oder unter " +
+                    "deshalb nicht geprüft werden. Abhilfe: 47 FRAMECORE mit Administratorrechten starten oder unter " +
                     "Einstellungen → System → Anzeige → Grafik die NanosWorld-Win64-Shipping.exe manuell auf " +
                     "„Hohe Leistung“ setzen.", null));
             }
@@ -207,7 +207,7 @@ public static class Preflight
             {
                 string cap = t.FrtcMaxFps is int fps and > 0 ? fps.ToString() : "?";
                 findings.Add(new DiagnosticFinding("frtc", FindingSeverity.Warning, $"FPS-Limit im Treiber aktiv: {cap}",
-                    "Frame Rate Target Control (AMD Adrenalin) begrenzt die Bildrate. Der Booster ändert diese Einstellung nicht – " +
+                    "Frame Rate Target Control (AMD Adrenalin) begrenzt die Bildrate. 47 FRAMECORE ändert diese Einstellung nicht – " +
                     "bei Bedarf in AMD Adrenalin → Gaming → Grafik deaktivieren oder erhöhen.", null));
             }
         });
@@ -229,7 +229,7 @@ public static class Preflight
             findings.Add(new DiagnosticFinding("battery", FindingSeverity.Warning,
                 (hw.Platform.FormFactor == FormFactor.Laptop ? "Laptop im Akkubetrieb" : "Akkubetrieb") + pct,
                 "Im Akkubetrieb begrenzen Windows und der Hersteller die Leistung von CPU und Grafikkarte deutlich." + saver +
-                " Für volle Leistung das Netzteil anschließen. Am Energiesparplan nimmt der Booster im Akkubetrieb keine Änderungen vor.",
+                " Für volle Leistung das Netzteil anschließen. Am Energiesparplan nimmt 47 FRAMECORE im Akkubetrieb keine Änderungen vor.",
                 null));
         }
 

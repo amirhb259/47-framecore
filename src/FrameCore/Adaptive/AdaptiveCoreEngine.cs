@@ -237,8 +237,8 @@ public sealed class AdaptiveCoreEngine : IDisposable
     public void SetLimiterEnabled(bool on)
     {
         _limiterEnabled = on;
-        Log.Info(Src, on ? "SMART-Limiter erlaubt." : "SMART-Limiter ausgeschaltet.");
-        if (!on) RevertKind(CandidateKind.SmartLimiter, "Limiter in den Einstellungen ausgeschaltet – zurückgenommen.");
+        Log.Info(Src, on ? "Treiber-FPS-Limiter erlaubt." : "Treiber-FPS-Limiter nicht erlaubt.");
+        if (!on) RevertKind(CandidateKind.SmartLimiter, "Treiber-FPS-Limiter nicht mehr erlaubt – zurückgenommen.");
         Publish();
     }
 
@@ -267,7 +267,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
     }
 
     /// <summary>
-    /// Bumped whenever a change is reverted from outside the experiment loop (ELITE emergency stop, limiter switched off). A
+    /// Bumped whenever a change is reverted from outside the experiment loop (e.g. limiter switched off). A
     /// measurement window that spans such a revert compares two different system states – the experiment is discarded.
     /// </summary>
     private int _changeEpoch;
@@ -334,7 +334,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
         else if (keptLimiter != null) limiter = $"Aktiv: {keptLimiter.Candidate.LimiterFps} FPS über {lim?.Name ?? "Treiber"}";
         else if (lim == null) limiter = "Grafikkarte des Spiels noch nicht ermittelt";
         else if (!lim.Supported) limiter = "Nicht verfügbar: " + (lim.UnsupportedReason ?? "Schnittstelle fehlt");
-        else if (lim.ExistingCapFps is int cap) limiter = $"Eigenes Treiber-Limit aktiv ({cap} FPS) – SMART-Limiter bleibt aus";
+        else if (lim.ExistingCapFps is int cap) limiter = $"Eigenes Treiber-Limit aktiv ({cap} FPS) – Treiber-FPS-Limiter bleibt aus";
         else limiter = "Bereit (" + lim.Name + ")" + (_limiterNote is { } n ? " – " + n : "");
 
         long now = Environment.TickCount64;
@@ -998,7 +998,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
                     lim.VrrEnabled, lim.MinFps, lim.MaxFps);
                 lock (_state) _limiterNote = fps is null ? why : null;
                 if (fps is int f)
-                    list.Add(new Candidate(SmartLimiterId, CandidateKind.SmartLimiter, $"SMART-Limiter {f} FPS",
+                    list.Add(new Candidate(SmartLimiterId, CandidateKind.SmartLimiter, $"Treiber-FPS-Limiter {f} FPS",
                         $"Bildrate über {lim.Name} auf {f} FPS begrenzen ({why}) – gleichmäßigere Frametimes, keine Grafikänderung.",
                         3, NoTargets, f));
             }
@@ -1194,7 +1194,7 @@ public sealed class AdaptiveCoreEngine : IDisposable
     }
 
     // =====================================================================================================
-    // ELITE SYSTEM MODE candidates (only while the user activated the mode; each one A/B/A-tested like all others)
+    // ELITE SYSTEM MODE candidates (only while ELITE is part of the boost; each one A/B/A-tested like all others)
     // =====================================================================================================
     public const string EliteGpuPriorityId = FrameCore.Elite.EliteSystemMode.GpuPriorityId;
     public const string EliteCorePartitionId = FrameCore.Elite.EliteSystemMode.CorePartitionId;
@@ -1234,32 +1234,6 @@ public sealed class AdaptiveCoreEngine : IDisposable
             else
                 lock (_state) _notApplicable.Add(EliteCpuPowerId);
         }
-    }
-
-    /// <summary>
-    /// Takes back every kept Elite change (Elite mode switched off by the user or by the emergency stop). Entries that
-    /// cannot be restored right now stay journaled and are restored at session end at the latest. Returns the number of
-    /// changes reverted.
-    /// </summary>
-    public int RevertElite(string why)
-    {
-        List<KeptChange> elite;
-        lock (_state)
-        {
-            elite = _kept.Where(k => IsEliteKind(k.Candidate.Kind)).ToList();
-            foreach (var k in elite) _kept.Remove(k);
-        }
-        int n = 0;
-        foreach (var kept in elite)
-        {
-            if (Revert(kept.Candidate, kept.EntryIds)) n++;
-            AddRecord(new ExperimentRecord(Guid.NewGuid().ToString("N")[..12], kept.Candidate.Name, kept.Candidate.Description,
-                DateTime.UtcNow, ExperimentOutcome.Reverted, null, null, null, null, kept.DeltaPercent, why));
-        }
-        // Elite entries of a running experiment are reverted by that experiment (Apply refuses while inactive).
-        Interlocked.Increment(ref _changeEpoch); // Elite off (also emergency stop) changes the system state of any running window
-        Publish();
-        return n;
     }
 
     private bool Allowed(string id)

@@ -99,7 +99,7 @@ public class ThemeAndSettingsTests
     {
         var s = new AppSettings();
         Assert.True(s.AutoDetectGame);
-        Assert.Equal(AppSettings.DefaultEliteHotkey, s.EliteEmergencyHotkey);
+        Assert.Equal(AppSettings.DefaultEmergencyHotkey, s.EmergencyStopHotkey);
         Assert.True(s.CheckForUpdates);
         Assert.True(s.Notifications);
         Assert.False(s.StartWithWindows);
@@ -196,20 +196,20 @@ public class SettingsDependencyTests
     }
 
     [Theory]
-    [InlineData("Ctrl+Alt+Shift+E", AppSettings.DefaultEliteHotkey)]   // Strg + Alt = AltGr → corrected to the default
+    [InlineData("Ctrl+Alt+Shift+E", AppSettings.DefaultEmergencyHotkey)]   // Strg + Alt = AltGr → corrected to the default
     [InlineData("Ctrl+Shift+F9", "Ctrl+Shift+F9")]
-    [InlineData("kaputt", AppSettings.DefaultEliteHotkey)]
-    [InlineData("", AppSettings.DefaultEliteHotkey)]
+    [InlineData("kaputt", AppSettings.DefaultEmergencyHotkey)]
+    [InlineData("", AppSettings.DefaultEmergencyHotkey)]
     public void Elite_hotkey_is_validated(string stored, string expected)
     {
-        var s = new AppSettings { EliteEmergencyHotkey = stored }.Sanitize();
-        Assert.Equal(expected, s.EliteEmergencyHotkey);
+        var s = new AppSettings { EmergencyStopHotkey = stored }.Sanitize();
+        Assert.Equal(expected, s.EmergencyStopHotkey);
     }
 
     [Fact]
     public void Default_elite_hotkey_does_not_use_ctrl_alt()
     {
-        Assert.True(FrameCore.Overlay.HotkeyGesture.TryParse(AppSettings.DefaultEliteHotkey, out var g));
+        Assert.True(FrameCore.Overlay.HotkeyGesture.TryParse(AppSettings.DefaultEmergencyHotkey, out var g));
         Assert.False(g.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Control) && g.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Alt));
     }
 }

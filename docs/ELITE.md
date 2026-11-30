@@ -18,15 +18,16 @@ einbezogen:
    mindestens eine Elite-Maßnahme etwas, wird der Modus einbezogen. Jede Maßnahme muss sich wie alle anderen im
    A/B/A-Test beweisen.
 
-Ausschalten: **Notabschaltung `Strg+Umschalt+F12`** (systemweit, auch im Spiel; unter Einstellungen → Spiel & Boost
-änderbar; der übrige Boost läuft weiter), STOP oder Spiel schließen – jeweils mit sofortiger Rücknahme aller
-Elite-Änderungen.
+Beenden: STOP, Spiel schließen oder die **Notabschaltung `Strg + Umschalt + F12`** (systemweit, auch im Spiel, bei
+minimiertem Fenster und im Infobereich; unter Einstellungen → Spiel & Boost änderbar). Seit 2.7.0 beendet die
+Notabschaltung den **gesamten** Boost und setzt alle Änderungen zurück – nicht mehr nur die Elite-Maßnahmen. ELITE hat
+keinen eigenen Schalter: Es gehört zum Boost und endet mit ihm.
 
 **Koordination mit der übrigen Engine:** Elite-Prozessor-Energieverwaltung und Energieplan-Wechsel schreiben dieselben
 Energieeinstellungen. Elite-Kernaufteilung und CPU-Set-Begrenzung von Hintergrundprozessen setzen dieselben
 Standard-CPU-Sets. Beide Paare sind deshalb gegenseitig ausgeschlossen: Ist eine Maßnahme behalten, wird die andere
-nicht getestet. Eine Notabschaltung während einer Messung verwirft das laufende Experiment, weil sich der
-Systemzustand geändert hat.
+nicht getestet. Eine Notabschaltung während einer Messung beendet das laufende Experiment mit dem Boost; seine
+Änderungen werden wie alle anderen zurückgesetzt.
 
 ## Maßnahmen
 
@@ -84,7 +85,7 @@ Schnittstellen aus einem Benutzerprozess mit Administratorrechten.
 
 - **Änderungsjournal (write-ahead):** Jede Elite-Änderung wird mit ihrem Originalwert gespeichert, *bevor* sie
   angewendet wird (`EliteGpuPriority`, `EliteCpuSets`, `ElitePowerSetting`).
-- **Rücknahme** beim Ausschalten, per Notabschaltung, beim Beenden des Boosts, bei Spielende oder -absturz, durch den
+- **Rücknahme** per Notabschaltung, beim Beenden des Boosts, bei Spielende oder -absturz, durch den
   Wächterprozess bei einem Absturz der App, nach einem Neustart (einmalige Wiederherstellung bei der Anmeldung) und über
   `--restore-all` (auch bei der Deinstallation).
 - **Journal-Schutz:** Das Journal ist benutzerschreibbar; die Wiederherstellung akzeptiert daher nur Einträge, die die App

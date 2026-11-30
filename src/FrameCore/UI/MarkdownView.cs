@@ -211,7 +211,7 @@ public sealed class MarkdownView : StackPanel
             LineHeight = Math.Round(size * 1.45),
             LineStackingStrategy = LineStackingStrategy.BlockLineHeight
         };
-        TextOptions.SetTextFormattingMode(tb, TextFormattingMode.Display);
+        TextOptions.SetTextFormattingMode(tb, TextFormattingMode.Ideal);
         if (text is not null) tb.Text = text;
         return tb;
     }

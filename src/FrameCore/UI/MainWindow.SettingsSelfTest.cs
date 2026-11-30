@@ -47,18 +47,18 @@ public partial class MainWindow
         Check("Updatesuche aus schaltet Auto-Installation ab", !vm.AutoInstallUpdates);
 
         // Elite shortcut: overlay conflict, AltGr refusal, then a valid key
-        vm.CaptureEliteHotkeyCommand.Execute(null);
+        vm.CaptureEmergencyHotkeyCommand.Execute(null);
         vm.HandleSettingsCaptureKey(ModifierKeys.Control | ModifierKeys.Shift, Key.F10);
-        Check("Elite-Kürzel: Overlay-Konflikt abgelehnt", vm.IsCapturingEliteHotkey && vm.EliteHotkeyHint.Contains("Overlay"), vm.EliteHotkeyHint);
+        Check("Notabschaltung-Kürzel: Overlay-Konflikt abgelehnt", vm.IsCapturingEmergencyHotkey && vm.EmergencyHotkeyHint.Contains("Overlay"), vm.EmergencyHotkeyHint);
         vm.HandleSettingsCaptureKey(ModifierKeys.Control | ModifierKeys.Alt, Key.X);
-        Check("Elite-Kürzel: Strg + Alt abgelehnt", vm.IsCapturingEliteHotkey && vm.EliteHotkeyHint.Contains("AltGr"), vm.EliteHotkeyHint);
+        Check("Notabschaltung-Kürzel: Strg + Alt abgelehnt", vm.IsCapturingEmergencyHotkey && vm.EmergencyHotkeyHint.Contains("AltGr"), vm.EmergencyHotkeyHint);
         vm.HandleSettingsCaptureKey(ModifierKeys.Control | ModifierKeys.Shift, Key.F9);
-        Check("Elite-Kürzel gespeichert", !vm.IsCapturingEliteHotkey && vm.EliteHotkeyText == "Strg + Umschalt + F9", vm.EliteHotkeyText);
+        Check("Notabschaltung-Kürzel gespeichert", !vm.IsCapturingEmergencyHotkey && vm.EmergencyHotkeyCaptureText == "Strg + Umschalt + F9", vm.EmergencyHotkeyCaptureText);
 
         // overlay shortcut may not take the Elite key
         vm.OverlayEditor.CaptureHotkeyCommand.Execute("toggle");
         vm.HandleSettingsCaptureKey(ModifierKeys.Control | ModifierKeys.Shift, Key.F9);
-        Check("Overlay-Kürzel: Elite-Kombination abgelehnt", vm.OverlayEditor.CaptureHint.Contains("Elite"), vm.OverlayEditor.CaptureHint);
+        Check("Overlay-Kürzel: Elite-Kombination abgelehnt", vm.OverlayEditor.CaptureHint.Contains("Notabschaltung"), vm.OverlayEditor.CaptureHint);
         vm.HandleSettingsCaptureKey(ModifierKeys.None, Key.Escape);
         Check("Esc bricht die Aufnahme ab", !vm.IsSettingsCapturing);
 
@@ -79,7 +79,7 @@ public partial class MainWindow
         Check("Wiederhergestellt: Updatesuche aus", !vm.CheckForUpdates);
         Check("Wiederhergestellt: Benachrichtigungen aus", !vm.Notifications);
         Check("Wiederhergestellt: Nach Spielende schließen", vm.ExitAfterGameEnd);
-        Check("Wiederhergestellt: Elite-Kürzel", vm.EliteHotkeyText == "Strg + Umschalt + F9", vm.EliteHotkeyText);
+        Check("Wiederhergestellt: Elite-Kürzel", vm.EmergencyHotkeyCaptureText == "Strg + Umschalt + F9", vm.EmergencyHotkeyCaptureText);
         Check("Wiederhergestellt: Theme", ThemeManager.Current.Id == "purple", ThemeManager.Current.Id);
         Log.Info("SELFTEST", "verify abgeschlossen");
     }

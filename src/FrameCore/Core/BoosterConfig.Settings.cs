@@ -4,8 +4,8 @@ namespace FrameCore.Core;
 /// User preferences of the settings menu, persisted per Windows user in config.json (property <c>Settings</c>).
 /// Safety functions are deliberately NOT settings: restore at game end, crash recovery, watchdog and reboot recovery are
 /// always active.
-/// Defaults keep the previous behavior. The ELITE SYSTEM MODE has no auto setting on purpose – it is only ever switched on
-/// through its own confirmation dialog.
+/// Defaults keep the previous behavior. The ELITE SYSTEM MODE has no setting of its own: it is part of the unified boost and
+/// covered by the consent in the single start dialog.
 /// </summary>
 public sealed class AppSettings
 {
@@ -39,10 +39,15 @@ public sealed class AppSettings
     /// <summary>In-app notifications (toasts). Errors are always shown.</summary>
     public bool Notifications { get; set; } = true;
 
-    /// <summary>System-wide emergency stop of the ELITE SYSTEM MODE (RegisterHotKey format, e.g. "Ctrl+Shift+F12").</summary>
-    public string EliteEmergencyHotkey { get; set; } = DefaultEliteHotkey;
+    /// <summary>
+    /// System-wide emergency stop of the whole boost (RegisterHotKey format, e.g. "Ctrl+Shift+F12"): ends every optimization
+    /// and restores all changes. The JSON name is the one of versions ≤ 2.6 ("EliteEmergencyHotkey", when the key only
+    /// stopped the ELITE part) – existing configs keep their key, and an older version still reads it after a downgrade.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonPropertyName("EliteEmergencyHotkey")]
+    public string EmergencyStopHotkey { get; set; } = DefaultEmergencyHotkey;
 
-    public const string DefaultEliteHotkey = "Ctrl+Shift+F12";
+    public const string DefaultEmergencyHotkey = "Ctrl+Shift+F12";
 
     /// <summary>Theme id (see UI.ThemeManager.Themes).</summary>
     public string Theme { get; set; } = "crimson";
@@ -69,7 +74,7 @@ public sealed class AppSettings
         if (string.IsNullOrWhiteSpace(CustomAccent) || CustomAccent.Trim().TrimStart('#').Length != 6) CustomAccent = "#FF2038";
         // dependencies: an automatic boost needs consent and the automatic game detection that triggers it
         if (!AutoBoostConsentGiven || !AutoDetectGame) AutoBoostOnGameStart = false;
-        if (!FrameCore.Overlay.HotkeyGesture.TryParse(EliteEmergencyHotkey, out _)) EliteEmergencyHotkey = DefaultEliteHotkey;
+        if (!FrameCore.Overlay.HotkeyGesture.TryParse(EmergencyStopHotkey, out _)) EmergencyStopHotkey = DefaultEmergencyHotkey;
         if (!CheckForUpdates) AutoInstallUpdates = false;
         return this;
     }

@@ -100,25 +100,11 @@ public sealed class BoostSession : IDisposable
 
     // ------------------------------------------------------------------ ELITE SYSTEM MODE
 
-    /// <summary>True while the user-confirmed Elite mode is on.</summary>
+    /// <summary>True while the ELITE measures are part of this boost (consent in the start dialog, PC qualifies).</summary>
     public bool EliteActive => _elite.Active;
 
-    /// <summary>Raised (UI thread via the event channel) when the Elite mode is switched on or off.</summary>
+    /// <summary>Raised (UI thread via the event channel) when the ELITE measures are included or the session ends.</summary>
     public event Action<bool>? EliteChanged;
-
-    /// <summary>
-    /// What the Elite mode would do now (blocks ~2 s: DPC/ISR and process sampling). Only a running session with the
-    /// validated nanos world process can be elevated to Elite. Never throws.
-    /// </summary>
-    public FrameCore.Elite.EliteReadiness ProbeElite()
-    {
-        var game = _game;
-        if (!_active || game is null)
-            return new FrameCore.Elite.EliteReadiness("Der Boost läuft nicht – zuerst START drücken, während nanos world läuft.",
-                Array.Empty<FrameCore.Elite.EliteMeasure>());
-        // The session only ever starts for a process that passed the multi-stage validation (GameDetector/GameValidation).
-        return _elite.Probe(game, gameValidated: true);
-    }
 
     /// <summary>
     /// Unified boost: probes the ELITE SYSTEM MODE for this PC (~2 s) and switches it on when at least one measure applies.
@@ -145,33 +131,6 @@ public sealed class BoostSession : IDisposable
         {
             Log.Warn(Src, "ELITE SYSTEM MODE konnte nicht vorbereitet werden – Boost läuft ohne Elite-Maßnahmen", ex);
         }
-    }
-
-    /// <summary>Switches the Elite mode on (after the confirmation dialog). False when the session is not active.</summary>
-    public bool ActivateElite()
-    {
-        if (!_active || _game is null || _disposed) return false;
-        _elite.Activate();
-        Raise(() => EliteChanged?.Invoke(true));
-        return true;
-    }
-
-    /// <summary>
-    /// Switches the Elite mode off and reverts every kept Elite change at once (user or emergency stop). The rest of the
-    /// boost keeps running. Never throws.
-    /// </summary>
-    public int DeactivateElite(string why)
-    {
-        int n = 0;
-        try
-        {
-            _elite.Deactivate();
-            n = _core.RevertElite(why);
-            Log.Info(Src, $"ELITE SYSTEM MODE aus ({why}) – {n} Elite-Änderung(en) zurückgenommen.");
-        }
-        catch (Exception ex) { Log.Error(Src, "Elite-Abschaltung fehlgeschlagen – Rücknahme beim Sitzungsende", ex); }
-        Raise(() => EliteChanged?.Invoke(false));
-        return n;
     }
 
     public event Action<MetricsSnapshot>? MetricsUpdated;

@@ -89,7 +89,7 @@ public partial class WarningDialog : Window
         try
         {
             var dlg = new WarningDialog(cfg ?? new BoosterConfig());
-            dlg.SafetyLine.Text = $"Vollständig umkehrbar – bei STOP, Spielende, Absturz oder Neustart. Notabschaltung für ELITE: {emergencyHotkey}.";
+            dlg.SafetyLine.Text = $"Vollständig umkehrbar – bei STOP, Spielende, Absturz oder Neustart. Notabschaltung des gesamten Boosts: {emergencyHotkey}.";
             dlg.LimiterBox.Visibility = !offerLimiter || cfg?.EnableAdaptive == false ? Visibility.Collapsed : Visibility.Visible;
             bool ok = dlg.ShowCentered(owner);
             allowLimiter = ok && dlg.LimiterBox.IsChecked == true && dlg.LimiterBox.Visibility == Visibility.Visible;
@@ -189,7 +189,7 @@ public partial class WarningDialog : Window
                      "GPU-Scheduling-Priorität „Hoch“ für nanos world, Aufteilung der Prozessorkerne zwischen Spiel und " +
                      "aktiven Hintergrundprozessen (Rücksicht auf interruptlastige Kerne), Energieverwaltung des Prozessors " +
                      "(EPP, Boost, Kernparken; nur Netzbetrieb). Audio-, Eingabe-, Netzwerk-, Anzeige- und Sicherheitsprozesse " +
-                     "werden nie eingeschränkt. Notabschaltung jederzeit per Tastenkürzel.");
+                     "werden nie eingeschränkt.");
             list.Add("SMART FPS STABILIZER: erkennt Ruckler und ihre Ursache und prüft passende Maßnahmen an Ruckler-Rate und " +
                      "Frametime-Jitter; ein Wächter nimmt nachlassende Maßnahmen automatisch zurück.");
             list.Add("Treiber-FPS-Limiter (nur mit dem gesonderten Häkchen): Bildratenlimit über AMD ADLX, NVIDIA NVAPI oder " +

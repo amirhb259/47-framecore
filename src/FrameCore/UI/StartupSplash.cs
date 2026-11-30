@@ -367,7 +367,7 @@ public sealed class StartupSplash
 
         var statusRow = new Grid { Margin = new Thickness(0, 12, 0, 0) };
         _status = new TextBlock { FontFamily = uiFont, FontSize = 11.5, Foreground = Frozen(new SolidColorBrush(TextDim)), TextTrimming = TextTrimming.CharacterEllipsis, Text = _pendingStatus };
-        TextOptions.SetTextFormattingMode(_status, TextFormattingMode.Display);
+        TextOptions.SetTextFormattingMode(_status, TextFormattingMode.Ideal);
         statusRow.Children.Add(_status);
         statusRow.Children.Add(new TextBlock
         {

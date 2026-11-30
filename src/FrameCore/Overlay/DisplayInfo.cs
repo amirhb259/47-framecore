@@ -113,8 +113,65 @@ public enum GameDisplayMode
     Windowed,
     /// <summary>Borderless window covering the monitor ("Randloses Vollbild"): composed by DWM, overlays work.</summary>
     Borderless,
-    /// <summary>Exclusive full screen: the game owns the display output; Windows does not reliably show other windows on top.</summary>
+    /// <summary>
+    /// Full screen with Windows "Vollbildoptimierungen" (the default since Windows 10 1803, and always for DirectX 12): the
+    /// game runs a flip-model swap chain that DWM can compose, so a top-most overlay is shown on top of it.
+    /// </summary>
+    OptimizedFullscreen,
+    /// <summary>
+    /// True exclusive full screen (full-screen optimizations switched off for the game or globally): the game owns the
+    /// display output; no external window can be shown on top without hooking the game – the overlay moves to another
+    /// monitor or stays hidden.
+    /// </summary>
     ExclusiveFullscreen
+}
+
+/// <summary>
+/// Whether Windows "Vollbildoptimierungen" are switched off for the game – the only case in which an exclusive-full-screen
+/// game is not composed by DWM. Read-only registry access (nothing is ever changed):
+/// <list type="bullet">
+/// <item>per program: <c>AppCompatFlags\Layers</c> value for the exe path containing <c>DISABLEDXMAXIMIZEDWINDOWEDMODE</c>
+/// (Eigenschaften → Kompatibilität → „Vollbildoptimierungen deaktivieren“), HKCU and HKLM;</item>
+/// <item>globally: <c>HKCU\System\GameConfigStore\GameDVR_FSEBehaviorMode</c> = 2.</item>
+/// </list>
+/// </summary>
+public static class FullscreenOptimizations
+{
+    private const string LayersKey = @"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
+    private const string GameConfigKey = @"System\GameConfigStore";
+    public const string DisableFlag = "DISABLEDXMAXIMIZEDWINDOWEDMODE";
+
+    /// <summary>True: switched off (true exclusive full screen possible), false: on, null: unknown.</summary>
+    public static bool? AreDisabledFor(string? exePath)
+    {
+        try
+        {
+            using (var gameConfig = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(GameConfigKey))
+                if (IsGloballyDisabled(gameConfig?.GetValue("GameDVR_FSEBehaviorMode") as int?)) return true;
+            if (string.IsNullOrWhiteSpace(exePath)) return null;
+            foreach (var hive in new[] { Microsoft.Win32.Registry.CurrentUser, Microsoft.Win32.Registry.LocalMachine })
+            {
+                using var key = hive.OpenSubKey(LayersKey);
+                if (key is null) continue;
+                foreach (string name in key.GetValueNames())
+                    if (string.Equals(name, exePath, StringComparison.OrdinalIgnoreCase) && LayersDisable(key.GetValue(name) as string))
+                        return true;
+            }
+            return false;
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("Overlay", "Vollbildoptimierungen nicht lesbar: " + ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Layers value of a program, e.g. "~ DISABLEDXMAXIMIZEDWINDOWEDMODE HIGHDPIAWARE" (unit-tested).</summary>
+    public static bool LayersDisable(string? layers) =>
+        layers is not null && layers.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Any(t => string.Equals(t, DisableFlag, StringComparison.OrdinalIgnoreCase));
+
+    public static bool IsGloballyDisabled(int? fseBehaviorMode) => fseBehaviorMode == 2;
 }
 
 public sealed record GameWindowState(
@@ -173,18 +230,22 @@ public static class GameWindows
     /// Pure classification (unit-tested). Exclusive full screen is reported by the shell
     /// (<c>SHQueryUserNotificationState</c> = QUNS_RUNNING_D3D_FULL_SCREEN) while the game is in front, or – as a fallback
     /// for full-screen-optimised swap chains that the shell reports as a normal full-screen app – by the game's own
-    /// setting. A frameless window that covers its monitor is borderless; everything else is windowed.
+    /// setting. Full screen is only truly exclusive when Windows full-screen optimizations are off for the game
+    /// (<paramref name="optimizationsDisabled"/> = true); otherwise (on or unknown – on is the Windows default) DWM composes it
+    /// and the overlay works. A frameless window that covers its monitor is borderless; everything else is windowed.
     /// </summary>
-    public static GameDisplayMode Classify(GameWindowState? window, PxRect? monitor, int? configuredFullscreenMode)
+    public static GameDisplayMode Classify(GameWindowState? window, PxRect? monitor, int? configuredFullscreenMode,
+        bool? optimizationsDisabled = null)
     {
         if (window is null || monitor is null) return GameDisplayMode.Unknown;
+        var fullscreen = optimizationsDisabled == true ? GameDisplayMode.ExclusiveFullscreen : GameDisplayMode.OptimizedFullscreen;
         if (window.IsForeground && window.NotificationState == OverlayNative.QUNS_RUNNING_D3D_FULL_SCREEN)
-            return GameDisplayMode.ExclusiveFullscreen;
+            return fullscreen;
         var m = monitor.Value;
         bool coversMonitor = window.Bounds.Left <= m.Left && window.Bounds.Top <= m.Top &&
                              window.Bounds.Right >= m.Right && window.Bounds.Bottom >= m.Bottom;
         if (coversMonitor && !window.HasFrame)
-            return configuredFullscreenMode == 0 ? GameDisplayMode.ExclusiveFullscreen : GameDisplayMode.Borderless;
+            return configuredFullscreenMode == 0 ? fullscreen : GameDisplayMode.Borderless;
         return GameDisplayMode.Windowed;
     }
 }

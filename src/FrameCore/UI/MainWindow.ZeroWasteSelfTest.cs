@@ -40,10 +40,12 @@ public partial class MainWindow
             await Wait(2000);
             Check("Sichtbar: Anzeige wird aktualisiert", changes > 10, $"{changes} Änderungen in 2 s");
             int baseline = changes;
+            _vm.Overlay.DesktopPreview = true;   // overlay shown without a game window (desktop preview)
+            await Wait(400);
 
             foreach (var (name, hide, show) in new (string, Action, Action)[]
                      {
-                         ("Minimiert", () => WindowState = WindowState.Minimized, () => { WindowState = WindowState.Normal; Activate(); }),
+                         ("Minimiert", () => WindowState = WindowState.Minimized, () => { if (!IsVisible) Show(); WindowState = WindowState.Normal; Activate(); }),
                          ("Infobereich", Hide, () => { Show(); Activate(); }),
                      })
             {
@@ -58,6 +60,7 @@ public partial class MainWindow
                 Check($"{name}: Deko-Animationen gestoppt", !Aurora.IsRunning && !Particles.IsRunning && !AmbientClock.IsTicking);
                 Check($"{name}: Messung läuft weiter", _vm.MetricsVersion - versionBefore >= 8, $"{_vm.MetricsVersion - versionBefore} neue Messwerte");
                 Check($"{name}: Anzeige eingefroren", _vm.FpsText == fpsBefore);
+                Check($"{name}: Overlay läuft unabhängig weiter", _vm.Overlay.IsOverlayVisible);
 
                 show();
                 // synchronous with the state change: the newest snapshot is on screen without waiting for a tick

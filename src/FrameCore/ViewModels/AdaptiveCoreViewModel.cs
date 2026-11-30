@@ -166,7 +166,7 @@ public sealed class AdaptiveCoreViewModel : ObservableObject
         "oder bessere 1 % Lows bringt – ohne Frame-Daten nur, was Ready-Latenz oder Verdrängungen der Spiel-Threads " +
         "um mindestens 10 % senkt.";
     public const string ExperimentsEmptyDisabled =
-        "Adaptive Experimente sind in der Konfiguration deaktiviert (EnableAdaptive = false) – es wird nichts getestet " +
+        "Adaptive Experimente sind in der Konfiguration abgeschaltet – es wird nichts getestet " +
         "oder übernommen, die Kernel-Analyse läuft nur zur Anzeige.";
     public const string ActiveOptimizationsEmptyEnabled =
         "Keine – bisher hat keine Änderung einen messbaren Vorteil gebracht oder die Basislinie läuft noch.";
@@ -235,7 +235,7 @@ public sealed class AdaptiveCoreViewModel : ObservableObject
         HasStatus = false;
         PhaseText = IsEnabledByConfig
             ? "Startet mit dem Boost – zuerst wird eine Basislinie gemessen."
-            : "In der Konfiguration deaktiviert (EnableAdaptive = false).";
+            : "In der Konfiguration abgeschaltet.";
         SummaryText = IsEnabledByConfig ? "Noch keine Experimente" : "Deaktiviert";
         KeptCount = 0;
         ExperimentCount = 0;

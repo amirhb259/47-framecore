@@ -282,7 +282,7 @@ internal static class GameExitClassifier
         0xC0000142 => "DLL-Initialisierung fehlgeschlagen",
         0xC0000374 => "Heap beschädigt",
         0xC0000409 => "Stapelpuffer-Überlauf / Fail-Fast",
-        0xC000013A => "Abbruch per Strg+C",
+        0xC000013A => "Abbruch per Strg + C",
         0xC0000017 => "kein Speicher verfügbar",
         _ => null
     };

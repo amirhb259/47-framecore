@@ -176,7 +176,7 @@ public sealed class EliteSystemMode : IEliteActions
         try { ActiveChanged?.Invoke(true); } catch (Exception ex) { Log.Warn(Src, "ActiveChanged-Handler", ex); }
     }
 
-    /// <summary>Stops offering Elite measures. Reverting kept Elite changes is the engine's job (RevertElite).</summary>
+    /// <summary>Stops offering Elite measures (session end). Kept Elite changes are reverted with the rest of the session.</summary>
     public void Deactivate()
     {
         if (!_active) return;

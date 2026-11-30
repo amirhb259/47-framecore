@@ -276,9 +276,9 @@ public sealed class StutterAnalyzer
         StutterCause.Memory => "Die Engine senkt testweise die Speicherpriorität speicherhungriger Hintergrundprogramme. Dauerhaft hilft nur " +
                                "mehr freier Arbeitsspeicher (Programme schließen oder RAM aufrüsten). RAM wird nie „bereinigt“.",
         StutterCause.Vram => "Ruckler entstehen, wenn Texturen aus dem vollen Grafikspeicher verdrängt werden. Das lässt sich nur über " +
-                             "die Texturqualität oder Auflösung im Spiel lösen – der Booster ändert keine Grafikeinstellungen.",
+                             "die Texturqualität oder Auflösung im Spiel lösen – 47 FRAMECORE ändert keine Grafikeinstellungen.",
         StutterCause.StorageContention => "Die Engine drosselt testweise die Programme mit der meisten Datenträgerlast; Indizierung und " +
-                                          "Updates sind während des Boosts pausiert.",
+                                          "Update-Dienste werden während des Boosts pausiert, sofern das Pausieren von Diensten aktiv ist.",
         StutterCause.GameStreaming => "Das Spiel lädt gerade viel nach. Die Engine hält den Datenträger frei (Drosselung anderer Programme); " +
                                      "liegt das Spiel auf einer HDD, hilft eine SSD am meisten.",
         StutterCause.CpuContention => "Die Engine testet EcoQoS und niedrigere Priorität für die gemessenen Hintergrundprogramme bzw. " +
@@ -287,7 +287,7 @@ public sealed class StutterAnalyzer
                                       "Live-Hintergründe).",
         _ => "Keines der gemessenen Systemsignale fällt mit den Rucklern zusammen. Typisch sind Shader- bzw. PSO-Kompilierung und " +
              "Streaming der Engine – das lässt sich von außen nicht beheben. Den Shader-Cache des Treibers nicht löschen; nach einem " +
-             "Treiber-Update verschwinden solche Ruckler meist nach der ersten Spielzeit."
+             "Treiber-Update verschwinden solche Ruckler meist nach der ersten Spielsitzung."
     };
 
     private static string EvidenceText(StutterCause c, CauseScore? s, double perMin)
@@ -341,6 +341,7 @@ public static class LatencyDiagnostics
         parts.Add(mode switch
         {
             FrameCore.Overlay.GameDisplayMode.ExclusiveFullscreen => "Exklusives Vollbild",
+            FrameCore.Overlay.GameDisplayMode.OptimizedFullscreen => "Vollbild (Windows-optimiert)",
             FrameCore.Overlay.GameDisplayMode.Borderless => "Randloses Vollbild",
             FrameCore.Overlay.GameDisplayMode.Windowed => "Fenstermodus",
             _ => "Anzeigemodus unbekannt"
@@ -362,10 +363,10 @@ public static class LatencyDiagnostics
             issues.Add($"VSync ohne variable Bildwiederholrate: bis zu ein Bild zusätzliche Latenz, und unter {(refreshHz is > 1 ? refreshHz + " FPS" : "der Bildwiederholrate")} springt die Bildrate auf die Hälfte.");
         if (vsync && vrr == true && refreshHz is > 1 && frames is { Fps: > 0 } fv && fv.Fps >= refreshHz.Value - 2)
             issues.Add("VSync greift an der Obergrenze des VRR-Bereichs (zusätzliche Latenz). Ein Limit wenige FPS unter der " +
-                       "Bildwiederholrate vermeidet das – der Smart-Limiter kann das testen.");
+                       "Bildwiederholrate vermeidet das – der Treiber-FPS-Limiter kann das testen, wenn er im Startdialog erlaubt wurde.");
         if (gpuUtil >= 97 && !ownLimiterActive && frames is { Fps: > 0 })
             issues.Add("GPU dauerhaft voll ausgelastet: Bilder stauen sich in der Render-Warteschlange (höhere Eingabelatenz). Ohne " +
-                       "Grafikänderung hilft ein Limit knapp unter der erreichbaren Bildrate (Smart-Limiter, optional).");
+                       "Grafikänderung hilft ein Limit knapp unter der erreichbaren Bildrate (Treiber-FPS-Limiter, optional im Startdialog).");
         if (dpcIsrMaxCpu >= 15)
             issues.Add($"Hohe Treiber-Interruptlast auf einem Kern ({dpcIsrMaxCpu.Value.ToString("0", De)} %) – kann Eingaben und Bilder verzögern.");
         if (readyP99Us >= 1000)

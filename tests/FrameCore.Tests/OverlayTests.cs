@@ -202,17 +202,42 @@ public class GameDisplayModeTests
         new(new IntPtr(1), bounds, fg, false, frame, quns);
 
     [Fact]
-    public void Shell_reports_exclusive_fullscreen() =>
-        Assert.Equal(GameDisplayMode.ExclusiveFullscreen,
-            GameWindows.Classify(Win(Mon, quns: OverlayNative.QUNS_RUNNING_D3D_FULL_SCREEN), Mon, null));
+    public void Shell_fullscreen_is_composed_unless_optimizations_are_off()
+    {
+        var w = Win(Mon, quns: OverlayNative.QUNS_RUNNING_D3D_FULL_SCREEN);
+        // Windows default (full-screen optimizations on or unknown): DWM composes the swap chain → overlay works
+        Assert.Equal(GameDisplayMode.OptimizedFullscreen, GameWindows.Classify(w, Mon, null));
+        Assert.Equal(GameDisplayMode.OptimizedFullscreen, GameWindows.Classify(w, Mon, null, optimizationsDisabled: false));
+        // optimizations switched off → true exclusive full screen
+        Assert.Equal(GameDisplayMode.ExclusiveFullscreen, GameWindows.Classify(w, Mon, null, optimizationsDisabled: true));
+    }
 
     [Fact]
     public void Frameless_window_covering_the_monitor_is_borderless() =>
         Assert.Equal(GameDisplayMode.Borderless, GameWindows.Classify(Win(Mon, quns: OverlayNative.QUNS_BUSY), Mon, 1));
 
     [Fact]
-    public void Game_setting_exclusive_wins_for_fullscreen_optimised_swapchains() =>
-        Assert.Equal(GameDisplayMode.ExclusiveFullscreen, GameWindows.Classify(Win(Mon, quns: OverlayNative.QUNS_BUSY), Mon, 0));
+    public void Game_setting_fullscreen_wins_for_fullscreen_optimised_swapchains()
+    {
+        Assert.Equal(GameDisplayMode.OptimizedFullscreen, GameWindows.Classify(Win(Mon, quns: OverlayNative.QUNS_BUSY), Mon, 0));
+        Assert.Equal(GameDisplayMode.ExclusiveFullscreen, GameWindows.Classify(Win(Mon, quns: OverlayNative.QUNS_BUSY), Mon, 0, true));
+    }
+
+    [Theory]
+    [InlineData("~ DISABLEDXMAXIMIZEDWINDOWEDMODE", true)]
+    [InlineData("~ HIGHDPIAWARE disabledxmaximizedwindowedmode RUNASADMIN", true)]
+    [InlineData("~ HIGHDPIAWARE", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Full_screen_optimizations_flag_is_read_from_the_compatibility_layers(string? layers, bool disabled) =>
+        Assert.Equal(disabled, FullscreenOptimizations.LayersDisable(layers));
+
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(0, false)]
+    [InlineData(null, false)]
+    public void Global_game_dvr_switch_disables_full_screen_optimizations(int? mode, bool disabled) =>
+        Assert.Equal(disabled, FullscreenOptimizations.IsGloballyDisabled(mode));
 
     [Fact]
     public void Framed_or_smaller_window_is_windowed()
