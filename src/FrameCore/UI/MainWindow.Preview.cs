@@ -89,11 +89,14 @@ public partial class MainWindow
     {
         var root = (FrameworkElement)window.Content;
         var dpi = VisualTreeHelper.GetDpi(window);
+        // ZB_UI_SNAPSHOT_SCALE=2: vector UI rendered at twice the resolution (sharp README screenshots on HiDPI screens).
+        double s = double.TryParse(Environment.GetEnvironmentVariable("ZB_UI_SNAPSHOT_SCALE"),
+            System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sc) && sc is >= 1 and <= 4 ? sc : 1;
         // Render() applies the element's offset (dialog shadow margin) – size the bitmap to include it.
         var m = root.Margin;
-        int w = (int)Math.Round((root.ActualWidth + m.Left + m.Right) * dpi.DpiScaleX);
-        int h = (int)Math.Round((root.ActualHeight + m.Top + m.Bottom) * dpi.DpiScaleY);
-        var rtb = new RenderTargetBitmap(w, h, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        int w = (int)Math.Round((root.ActualWidth + m.Left + m.Right) * dpi.DpiScaleX * s);
+        int h = (int)Math.Round((root.ActualHeight + m.Top + m.Bottom) * dpi.DpiScaleY * s);
+        var rtb = new RenderTargetBitmap(w, h, dpi.PixelsPerInchX * s, dpi.PixelsPerInchY * s, PixelFormats.Pbgra32);
         rtb.Render(root);
         var enc = new PngBitmapEncoder();
         enc.Frames.Add(BitmapFrame.Create(rtb));

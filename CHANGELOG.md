@@ -1,6 +1,6 @@
 # Changelog
 
-Alle nennenswerten Änderungen an 47 ZENKAI BOOSTER. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
+Alle nennenswerten Änderungen an 47 FRAMECORE. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
 Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 Der Abschnitt einer Version wird beim Release automatisch in das signierte Update-Manifest und in die Release-Notizen übernommen.
 
@@ -94,7 +94,7 @@ Der Abschnitt einer Version wird beim Release automatisch in das signierte Updat
   das Limit nicht im laufenden Spiel, wird das erkannt und angezeigt. Ein selbst gesetztes Treiber-Limit hat immer
   Vorrang. Das Limit wird wie jede Änderung im Journal gesichert und beim Beenden, nach Abstürzen und bei der
   Deinstallation zurückgesetzt.
-- **Lizenzbedingungen:** 47 ZENKAI BOOSTER steht unter einer proprietären Freeware-Lizenz (`LICENSE.md`) – die Nutzung ist und
+- **Lizenzbedingungen:** Die Software steht unter einer proprietären Freeware-Lizenz (`LICENSE.md`) – die Nutzung ist und
   bleibt kostenlos; Weitergabe, Veränderung und kommerzielle Vermarktung sind ohne Zustimmung nicht gestattet.
 - **Zustimmung bei der Installation:** Der Installer zeigt die Lizenzbedingungen an; installiert wird erst nach „Ich akzeptiere
   die Vereinbarung“. Eine Kopie liegt als `LIZENZ.md` im Installationsordner.

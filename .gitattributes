@@ -1,4 +1,4 @@
-# Normalise line endings in the repository; check out with platform defaults unless overridden.
+# 47 FRAMECORE – line endings in the repository; check out with platform defaults unless overridden.
 * text=auto
 
 *.cs      text eol=crlf
@@ -12,6 +12,7 @@
 *.yml     text eol=lf
 *.yaml    text eol=lf
 *.md      text
+*.svg     text eol=lf
 *.json    text
 
 # Binary assets
